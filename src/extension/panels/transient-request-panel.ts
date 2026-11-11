@@ -1,9 +1,7 @@
 /**
- * Opens a WebviewPanel for a transient (in-memory) request.
- *
- * Unlike regular requests that open via the custom editor provider (requires a file on disk),
- * transient requests use a standalone WebviewPanel. The panel loads the same React app
- * and sends main:set-view to render the request from Redux state.
+ * Custom editor for a transient (in-memory) request, opened as a virtual `bruno-transient:` document.
+ * Being a custom document gives it the same dirty dot, save-on-close prompt and Save All as a saved
+ * request. Renders the request from Redux state via main:set-view.
  */
 
 import * as vscode from 'vscode';
@@ -36,10 +34,32 @@ interface IpcMessage {
   requestId?: string;
 }
 
+interface TransientMeta {
+  itemName: string;
+  collectionUid: string;
+  collectionPath: string;
+  /** Given when no item is stored yet: the webview then builds it. */
+  create?: NewTransientRequest;
+}
+
+const TRANSIENT_SCHEME = 'bruno-transient';
+
+// Max wait for the webview to answer a VS Code initiated save.
+const SAVE_HANDSHAKE_MS = 5_000;
+
+// If the tab is still open this long after a VS Code initiated save, treat it as Save All.
+const CLOSE_AFTER_SAVE_MS = 500;
+
 // Track open transient panels by item uid
 const transientPanels = new Map<string, vscode.WebviewPanel>();
 
+// Needed when the editor is resolved, and when Undo reopens a closed panel
+const transientMeta = new Map<string, TransientMeta>();
+
 const savedPanels = new Set<string>();
+
+// VS Code initiated saves awaiting the webview's transient:save-request
+const pendingSaves = new Map<string, { resolve: (saved: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
 
 /** An open transient request: what the extension knows at open, and the item once the webview reports it. */
 interface OpenTransient {
@@ -94,8 +114,114 @@ export async function openScratchRequest(context: vscode.ExtensionContext, creat
   );
 }
 
+// The item name labels the tab; the uid keeps the URI unique.
+function transientUri(itemUid: string, itemName: string): vscode.Uri {
+  return vscode.Uri.from({ scheme: TRANSIENT_SCHEME, path: `/${itemUid}/${itemName}` });
+}
+
+function itemUidFromUri(uri: vscode.Uri): string {
+  return uri.path.split('/')[1] ?? '';
+}
+
+class TransientRequestDocument implements vscode.CustomDocument {
+  isDirty = false;
+
+  constructor(readonly uri: vscode.Uri, readonly itemUid: string) {}
+
+  dispose(): void {}
+}
+
+export class TransientRequestEditorProvider implements vscode.CustomEditorProvider<TransientRequestDocument> {
+  public static readonly viewType = 'bruno.transientRequest';
+
+  private readonly onDidChangeEmitter = new vscode.EventEmitter<vscode.CustomDocumentContentChangeEvent<TransientRequestDocument>>();
+  readonly onDidChangeCustomDocument = this.onDidChangeEmitter.event;
+
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  openCustomDocument(uri: vscode.Uri): TransientRequestDocument {
+    return new TransientRequestDocument(uri, itemUidFromUri(uri));
+  }
+
+  resolveCustomEditor(document: TransientRequestDocument, panel: vscode.WebviewPanel): void {
+    const meta = transientMeta.get(document.itemUid);
+    // In-memory only, so a tab restored after a reload has nothing to show.
+    if (!meta || !openTransients.has(document.itemUid)) {
+      panel.dispose();
+      return;
+    }
+    setupTransientPanel(this.context, panel, document, meta, this);
+  }
+
+  markDirty(document: TransientRequestDocument): void {
+    if (document.isDirty) return;
+    document.isDirty = true;
+    this.onDidChangeEmitter.fire({ document });
+  }
+
+  // A custom document only goes clean via save or revert, and revert acts on the active editor.
+  async markClean(document: TransientRequestDocument, panel: vscode.WebviewPanel): Promise<void> {
+    if (!document.isDirty) return;
+    if (panel.active) {
+      await vscode.commands.executeCommand('workbench.action.files.revert');
+    }
+  }
+
+  async saveCustomDocument(document: TransientRequestDocument): Promise<void> {
+    // Like a saved request, auto-save only clears the dirty marker (no folder picker while typing).
+    const autoSave = vscode.workspace.getConfiguration('files', document.uri).get<string>('autoSave');
+    if (autoSave && autoSave !== 'off') {
+      document.isDirty = false;
+      return;
+    }
+
+    const panel = transientPanels.get(document.itemUid);
+    if (!panel) return;
+
+    // The draft lives in the webview; ask it to send the item back.
+    const saved = await new Promise<boolean>((resolve) => {
+      pendingSaves.get(document.itemUid)?.resolve(false);
+      const timer = setTimeout(() => settlePendingSave(document.itemUid, false), SAVE_HANDSHAKE_MS);
+      pendingSaves.set(document.itemUid, { resolve, timer });
+      stateManager.sendTo(panel.webview, 'main:trigger-save');
+    });
+
+    if (!saved) {
+      // Keeps the tab open and dirty (e.g. folder picker dismissed).
+      throw new vscode.CancellationError();
+    }
+    document.isDirty = false;
+  }
+
+  async saveCustomDocumentAs(): Promise<void> {
+    throw new Error('Save As is not supported for transient requests');
+  }
+
+  async revertCustomDocument(document: TransientRequestDocument): Promise<void> {
+    document.isDirty = false;
+  }
+
+  async backupCustomDocument(
+    _document: TransientRequestDocument,
+    context: vscode.CustomDocumentBackupContext
+  ): Promise<vscode.CustomDocumentBackup> {
+    // Not restored across reloads; nothing to write.
+    return { id: context.destination.toString(), delete: () => {} };
+  }
+}
+
+function settlePendingSave(itemUid: string, saved: boolean): void {
+  const pending = pendingSaves.get(itemUid);
+  if (!pending) {
+    return;
+  }
+  clearTimeout(pending.timer);
+  pendingSaves.delete(itemUid);
+  pending.resolve(saved);
+}
+
 export async function openTransientRequestPanel(
-  context: vscode.ExtensionContext,
+  _context: vscode.ExtensionContext,
   itemUid: string,
   itemName: string,
   collectionUid: string,
@@ -117,21 +243,32 @@ export async function openTransientRequestPanel(
   // Reopened within the Undo grace period, the entry still holds the item; keep it.
   openTransients.set(itemUid, { ...openTransients.get(itemUid), collectionUid, name: itemName });
 
-  const panel = vscode.window.createWebviewPanel(
-    'bruno.transientRequest',
-    itemName,
-    vscode.ViewColumn.One,
-    {
-      ...WebviewHelper.getWebviewOptions(context.extensionUri),
-      retainContextWhenHidden: true
-    }
-  );
+  transientMeta.set(itemUid, { itemName, collectionUid, collectionPath, create });
 
+  await vscode.commands.executeCommand(
+    'vscode.openWith',
+    transientUri(itemUid, itemName),
+    TransientRequestEditorProvider.viewType,
+    { viewColumn: vscode.ViewColumn.One, preview: false }
+  );
+}
+
+function setupTransientPanel(
+  context: vscode.ExtensionContext,
+  panel: vscode.WebviewPanel,
+  document: TransientRequestDocument,
+  meta: TransientMeta,
+  provider: TransientRequestEditorProvider
+): void {
+  const { itemUid } = document;
+  const { itemName, collectionUid, collectionPath, create } = meta;
+  // Taken while the panel is alive: once it is disposed, reading `panel.webview` throws.
+  const webview = panel.webview;
+
+  webview.options = WebviewHelper.getWebviewOptions(context.extensionUri);
   panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'bruno-icon.png');
 
   transientPanels.set(itemUid, panel);
-  // Taken while the panel is alive: once it is disposed, reading `panel.webview` throws.
-  const webview = panel.webview;
   webview.html = WebviewHelper.getHtmlForWebview(webview, context.extensionUri);
   stateManager.addWebview(webview);
   stateManager.setActiveEditorWebview(webview);
@@ -143,13 +280,18 @@ export async function openTransientRequestPanel(
   });
 
   panel.onDidDispose(() => {
+    settlePendingSave(itemUid, false);
+
     // The panel is gone either way; only the item is kept for the restore.
     stateManager.removeWebview(webview);
-    transientPanels.delete(itemUid);
+    if (transientPanels.get(itemUid) === panel) {
+      transientPanels.delete(itemUid);
+    }
 
     if (savedPanels.has(itemUid)) {
       savedPanels.delete(itemUid);
       openTransients.delete(itemUid);
+      transientMeta.delete(itemUid);
       return;
     }
 
@@ -167,6 +309,7 @@ export async function openTransientRequestPanel(
       (_progress, token) => new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           openTransients.delete(itemUid);
+          transientMeta.delete(itemUid);
           resolve();
         }, GRACE_MS);
 
@@ -249,7 +392,19 @@ export async function openTransientRequestPanel(
       try {
         let result: unknown;
 
-        if (hasHandler(channel)) {
+        // No file to mark dirty, so the draft drives this document's dirty state.
+        const dirtyPayload = channel === 'renderer:set-dirty-state'
+          ? (args?.[0] as { itemUid?: string; isDirty?: boolean } | undefined)
+          : undefined;
+
+        if (dirtyPayload?.itemUid === itemUid) {
+          if (dirtyPayload.isDirty) {
+            provider.markDirty(document);
+          } else {
+            await provider.markClean(document, panel);
+          }
+          result = { success: true };
+        } else if (hasHandler(channel)) {
           result = await handleInvoke(channel, args || []);
         } else {
           result = null;
@@ -310,7 +465,7 @@ export async function openTransientRequestPanel(
         }
         // Handle save transient request — args[0] is the serialized item data
         if (channel === 'transient:save-request' && args?.[0]) {
-          await saveTransientRequest(panel, itemUid, args[0] as Record<string, unknown>);
+          await handleSaveRequest(panel, document, provider, args[0] as Record<string, unknown>);
         }
         if (channel === 'transient:item-updated' && args?.[0]) {
           const { itemUid: updatedUid, item } = args[0] as { itemUid: string; item: Record<string, unknown> };
@@ -344,17 +499,85 @@ export function closeTransientPanel(itemUid: string): void {
   }
 }
 
+// Handles transient:save-request, answering either a VS Code save (close prompt, Save All) or Bruno's own save.
+async function handleSaveRequest(
+  panel: vscode.WebviewPanel,
+  document: TransientRequestDocument,
+  provider: TransientRequestEditorProvider,
+  itemData: Record<string, unknown>
+): Promise<void> {
+  const { itemUid } = document;
+  const pending = pendingSaves.get(itemUid);
+  if (pending) {
+    // Webview answered; don't time out the folder picker.
+    clearTimeout(pending.timer);
+  }
+
+  const saved = await saveTransientRequest(panel, itemUid, itemData);
+
+  // The panel may have closed during the write, and a restore within the grace period
+  // reopens the same item uid: only the panel that still owns the item is the saved one,
+  // and a disposed panel's view column cannot be read.
+  const owned = transientPanels.get(itemUid) === panel;
+  if (saved && owned) {
+    savedPanels.add(itemUid);
+  }
+  const viewColumn = owned ? panel.viewColumn : undefined;
+
+  if (pending) {
+    let disposed = !owned;
+    const disposeListener = panel.onDidDispose(() => { disposed = true; });
+    settlePendingSave(itemUid, !!saved);
+    if (saved) {
+      // The close prompt closes the tab itself; swap in the saved file only if it stays open (Save All).
+      setTimeout(() => {
+        disposeListener.dispose();
+        if (!disposed) {
+          openSavedRequest(panel, saved, viewColumn);
+        }
+      }, CLOSE_AFTER_SAVE_MS);
+    } else {
+      disposeListener.dispose();
+    }
+    return;
+  }
+
+  if (saved) {
+    if (owned) {
+      // Clear the dot so closing the panel doesn't raise the save prompt.
+      await provider.markClean(document, panel);
+    }
+    await openSavedRequest(owned ? panel : undefined, saved, viewColumn);
+  }
+}
+
+async function openSavedRequest(
+  panel: vscode.WebviewPanel | undefined,
+  saved: { file: vscode.Uri; name: string },
+  viewColumn: vscode.ViewColumn | undefined
+): Promise<void> {
+  await vscode.commands.executeCommand(
+    'vscode.openWith',
+    saved.file,
+    'bruno.requestEditor',
+    { viewColumn: viewColumn ?? vscode.ViewColumn.Active, preview: false }
+  );
+  panel?.dispose();
+
+  vscode.window.showInformationMessage(`Request saved as "${saved.name}"`);
+}
+
 /**
  * Save a transient request to disk.
  * Asks the sidebar for a collection (the Scratch one it lives in is hidden), shows a
- * folder picker, asks for a name, writes the file, closes the panel, and opens the
- * saved file in the regular editor.
+ * folder picker, asks for a name and writes the file. Returns the saved file, or
+ * undefined if cancelled or failed.
  */
 async function saveTransientRequest(
   panel: vscode.WebviewPanel,
   itemUid: string,
   itemData: Record<string, unknown>
-): Promise<void> {
+): Promise<{ file: vscode.Uri; name: string } | undefined> {
   // Step 1: Pick a collection, a folder and a name
   const item = openTransients.get(itemUid)?.item;
   const defaultName = (item?.name as string) || 'Untitled';
@@ -365,7 +588,7 @@ async function saveTransientRequest(
   );
 
   if (!target) {
-    return;
+    return undefined;
   }
 
   const result = await showSaveRequestPicker(target.uri, defaultName, {
@@ -373,7 +596,7 @@ async function saveTransientRequest(
     ignore: target.ignore
   });
 
-  if (!result) return;
+  if (!result) return undefined;
 
   const { folder, name } = result;
 
@@ -388,13 +611,13 @@ async function saveTransientRequest(
       'Overwrite',
       'Cancel'
     );
-    if (overwrite !== 'Overwrite') return;
+    if (overwrite !== 'Overwrite') return undefined;
   }
 
   // The prompts stay up after the panel is closed; a request that is gone is not saved.
   if (transientPanels.get(itemUid) !== panel) {
-    return
-  };
+    return undefined;
+  }
 
   try {
     // A transient request starts at seq 0; saved, it takes its place after the folder's requests.
@@ -415,28 +638,9 @@ async function saveTransientRequest(
       data: requestData
     });
 
-    // The panel may have closed during the write, and a restore within the grace period
-    // reopens the same item uid: only the panel that still owns the item is the saved one,
-    // and a disposed panel's view column cannot be read.
-    const owned = transientPanels.get(itemUid) === panel;
-    if (owned) {
-      savedPanels.add(itemUid);
-    }
-
-    const viewColumn = owned ? panel.viewColumn ?? vscode.ViewColumn.Active : vscode.ViewColumn.Active;
-    await vscode.commands.executeCommand(
-      'vscode.openWith',
-      file,
-      'bruno.requestEditor',
-      { viewColumn, preview: false }
-    );
-
-    if (owned) {
-      panel.dispose();
-    }
-
-    vscode.window.showInformationMessage(`Request saved as "${name}"`);
+    return { file, name };
   } catch (err: any) {
     vscode.window.showErrorMessage(`Failed to save request: ${err.message}`);
+    return undefined;
   }
 }
