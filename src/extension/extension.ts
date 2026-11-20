@@ -179,7 +179,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('bruno.openTransientRequest',
       (itemUid: string, itemName: string, collectionUid: string, collectionPath: string, create?: NewTransientRequest) => {
-        openTransientRequestPanel(context, itemUid, itemName, collectionUid, collectionPath, create);
+        openTransientRequestPanel(itemUid, itemName, collectionUid, collectionPath, create);
       }
     )
   );
