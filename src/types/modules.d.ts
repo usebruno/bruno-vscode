@@ -60,11 +60,6 @@ declare module 'file-saver' {
   export function saveAs(data: Blob | File | string, filename?: string, options?: object): void;
 }
 
-declare module 'codemirror' {
-  const CodeMirror: unknown;
-  export default CodeMirror;
-}
-
 declare module 'codemirror-graphql/*' {
   const content: unknown;
   export default content;

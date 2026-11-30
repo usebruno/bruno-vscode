@@ -1,14 +1,8 @@
 import React from 'react';
+import CodeMirror from 'codemirror';
+// Types only (showHint, HintFunction, ShowHintOptions); the add-on itself is loaded in setup.ts.
+import type {} from 'codemirror/addon/hint/show-hint';
 import { mockDataFunctions } from '@usebruno/common';
-
-// CodeMirror touches `document` on load, so it is skipped without a DOM; this lets the unit tests
-// (Vitest, node environment) import the hint logic, which doesn't use CodeMirror.
-let CodeMirror: any;
-const SERVER_RENDERED = typeof window === 'undefined' || (global as Record<string, any>)['PREVENT_CODEMIRROR_RENDER'] === true;
-
-if (!SERVER_RENDERED) {
-  CodeMirror = require('codemirror');
-}
 
 interface AllVariables {
   process?: {
@@ -769,8 +763,18 @@ export const setupAutoComplete = (editor: any, options: AutoCompleteOptions = {}
   };
 };
 
-if (!SERVER_RENDERED && !CodeMirror.commands.autocomplete) {
-  CodeMirror.commands.autocomplete = (cm: any, hint: any, options: any) => {
+declare module 'codemirror' {
+  interface CommandActions {
+    autocomplete?: (
+      cm: CodeMirror.Editor,
+      hint: CodeMirror.HintFunction | CodeMirror.AsyncHintFunction,
+      options?: Partial<CodeMirror.ShowHintOptions>
+    ) => void;
+  }
+}
+
+if (!CodeMirror.commands.autocomplete) {
+  CodeMirror.commands.autocomplete = (cm, hint, options) => {
     cm.showHint({ hint, ...options });
   };
 }

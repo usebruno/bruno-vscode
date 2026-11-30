@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { getAutoCompleteHints } from './autocomplete';
+
+// CodeMirror needs a DOM to load; the hint logic under test doesn't use it.
+vi.mock('codemirror', () => ({ default: { commands: {} } }));
 
 const ALL_API_GROUPS = ['req', 'res', 'bru'];
 
