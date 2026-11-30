@@ -775,21 +775,18 @@ const loadItemTreeFromDisk = async (
   itemPathname: string,
   collectionPath: string
 ): Promise<{ item: RunnableItem; collection: Record<string, unknown> } | undefined> => {
-  // True when `target` is strictly inside the collection. Names like `..foo.bru` are allowed;
-  // only `..` itself or `../...` escapes.
+  // True when `target` is strictly inside the collection ('' is the collection root itself).
+  // Names like `..foo.bru` are allowed; only `..` itself or `../...` escapes.
   const isInsideCollection = (target: string) => {
     const relative = path.relative(collectionPath, target);
 
-    return Boolean(relative)
+    return relative !== ''
       && relative !== '..'
       && !relative.startsWith(`..${path.sep}`)
       && !path.isAbsolute(relative);
   };
 
-  if (!isInsideCollection(itemPathname)) {
-    return undefined;
-  }
-  if (!(await doesItExist(vscode.Uri.file(itemPathname)))) {
+  if (!isInsideCollection(itemPathname) || !(await doesItExist(vscode.Uri.file(itemPathname)))) {
     return undefined;
   }
 
@@ -1160,7 +1157,8 @@ const registerNetworkIpc = (): void => {
           status: result.status,
           statusText: result.statusText,
           headers: result.headers,
-          data: result.data,
+          // The post-response script may have replaced it via res.setBody().
+          data: innerResponse.data,
           responseTime: result.duration
         };
       };
@@ -2138,7 +2136,8 @@ const registerNetworkIpc = (): void => {
                 status: result.status,
                 statusText: result.statusText,
                 headers: result.headers,
-                data: result.data,
+                // The post-response script may have replaced it via res.setBody().
+                data: innerResponse.data,
                 responseTime: result.duration
               };
             };

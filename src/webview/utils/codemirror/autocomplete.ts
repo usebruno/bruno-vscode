@@ -1,6 +1,8 @@
 import React from 'react';
 import { mockDataFunctions } from '@usebruno/common';
 
+// CodeMirror touches `document` on load, so it is skipped without a DOM; this lets the unit tests
+// (Vitest, node environment) import the hint logic, which doesn't use CodeMirror.
 let CodeMirror: any;
 const SERVER_RENDERED = typeof window === 'undefined' || (global as Record<string, any>)['PREVENT_CODEMIRROR_RENDER'] === true;
 
