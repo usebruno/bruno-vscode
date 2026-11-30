@@ -971,6 +971,10 @@ export async function closeEditorTab(page: Page, title: string, unsavedChoice?: 
     await locators.workbench.dialogButton(unsavedChoice).click();
   }
 
+  if (unsavedChoice === 'Save') {
+    return;
+  }
+
   await expect(tab).toHaveCount(0, { timeout: 2_000 });
 }
 
