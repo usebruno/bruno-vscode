@@ -591,12 +591,9 @@ export interface CollectionAddOauth2CredentialsByUrlPayload extends CollectionUi
   debugInfo?: { data: unknown[] };
 }
 
-export interface CollectionClearOauth2CredentialsByUrlPayload extends CollectionUidPayload {
-  url: string;
-  credentialsId: string;
-}
-
-export interface CollectionClearOauth2CredentialsByCredentialsIdPayload extends CollectionUidPayload {
+/** Without a url, clears every entry for the credentialsId (bru.resetOauth2Credential). */
+export interface CollectionClearOauth2CredentialsPayload extends CollectionUidPayload {
+  url?: string;
   credentialsId: string;
 }
 

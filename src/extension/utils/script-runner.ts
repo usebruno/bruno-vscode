@@ -138,24 +138,23 @@ const emitScriptVariableUpdates = (
   }
 };
 
-const resetOauth2Credentials = (credentialIds: string[] | undefined, request: unknown, context: ScriptContext): void => {
-  if (!credentialIds?.length) {
-    return;
-  }
+/** The request fields that bru.resetOauth2Credential() clears. */
+export interface OAuth2CredentialRequest {
+  oauth2Credentials?: { credentialsId?: string } | null;
+  oauth2CredentialVariables?: Record<string, unknown>;
+}
 
-  const req = request as {
-    oauth2Credentials?: { credentialsId?: string } | null;
-    oauth2CredentialVariables?: Record<string, unknown>;
-  };
+const resetOauth2Credentials = (credentialIds: string[], request: OAuth2CredentialRequest, context: ScriptContext): void => {
   for (const credentialsId of credentialIds) {
     clearOauth2Credentials({ collectionUid: context.collectionUid, credentialsId });
-    if (req.oauth2Credentials?.credentialsId === credentialsId) {
-      req.oauth2Credentials = null;
+    if (request.oauth2Credentials?.credentialsId === credentialsId) {
+      request.oauth2Credentials = null;
     }
     const prefix = `$oauth2.${credentialsId}.`;
-    for (const key of Object.keys(req.oauth2CredentialVariables || {})) {
+    const credentialVariables = request.oauth2CredentialVariables || {};
+    for (const key of Object.keys(credentialVariables)) {
       if (key.startsWith(prefix)) {
-        delete req.oauth2CredentialVariables![key];
+        delete credentialVariables[key];
       }
     }
     broadcastToAllWebviews('main:credentials-clear', { collectionUid: context.collectionUid, credentialsId });
@@ -163,7 +162,7 @@ const resetOauth2Credentials = (credentialIds: string[] | undefined, request: un
 };
 
 export const runPreRequestScript = async (
-  request: unknown,
+  request: OAuth2CredentialRequest,
   context: ScriptContext
 ): Promise<ScriptRunResult> => {
   const script = get(request, 'script.req', '') as string;
@@ -198,7 +197,7 @@ export const runPreRequestScript = async (
     );
 
     emitScriptVariableUpdates(result, context, envVarsBefore);
-    resetOauth2Credentials(result.oauth2CredentialsToReset, request, context);
+    resetOauth2Credentials(result.oauth2CredentialsToReset ?? [], request, context);
 
     emitScriptTestResults('main:pre-request-test-results', (result as any).results, context);
 
@@ -299,7 +298,7 @@ export const runPostResponseVars = (
 };
 
 export const runPostResponseScript = async (
-  request: unknown,
+  request: OAuth2CredentialRequest,
   response: unknown,
   context: ScriptContext
 ): Promise<ScriptRunResult> => {
@@ -335,7 +334,7 @@ export const runPostResponseScript = async (
     );
 
     emitScriptVariableUpdates(result, context, envVarsBefore);
-    resetOauth2Credentials(result.oauth2CredentialsToReset, request, context);
+    resetOauth2Credentials(result.oauth2CredentialsToReset ?? [], request, context);
 
     emitScriptTestResults('main:post-response-test-results', (result as any).results, context);
 

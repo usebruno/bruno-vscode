@@ -40,7 +40,7 @@ import { hasPlatformSupport } from 'utils/common/platform';
 import { globalEnvironmentsUpdateEvent, updateGlobalEnvironments } from 'providers/ReduxStore/slices/global-environments';
 import {
   collectionAddOauth2CredentialsByUrl,
-  collectionClearOauth2CredentialsByCredentialsId,
+  collectionClearOauth2Credentials,
   updateCollectionLoadingState,
   updateCollectionPathname,
   testResultsReceived,
@@ -472,7 +472,7 @@ const useIpcEvents = () => {
     });
 
     const removeCollectionOauth2CredentialsClearListener = ipcRenderer.on('main:credentials-clear', (val: unknown) => {
-      dispatch(collectionClearOauth2CredentialsByCredentialsId(val as { collectionUid: string; credentialsId: string }));
+      dispatch(collectionClearOauth2Credentials(val as { collectionUid: string; credentialsId: string }));
     });
 
     const removeCollectionOauth2CredentialsUpdatesListener = ipcRenderer.on('main:credentials-update', (val: unknown) => {

@@ -1,6 +1,15 @@
 
 import { AxiosResponse, AxiosError } from 'axios';
 import decomment from 'decomment';
+import * as vscode from 'vscode';
+import fs from 'fs';
+import path from 'path';
+import qs from 'qs';
+import { Readable } from 'stream';
+import { v4 as uuidv4 } from 'uuid';
+import { cloneDeep, get, filter, forOwn } from 'lodash';
+import { utils as brunoUtilsRaw } from '@usebruno/common';
+import type { NetworkLogEntry, RequestSent, ResponseTimeline, ScriptErrorContext, ScriptMetadata } from '@bruno-types';
 import { registerHandler, sendToWebview, broadcastToAllWebviews } from '../handlers';
 import { prepareRequest, setAuthHeaders, applyWsseHeader, BrunoRequest as PrepareRequestType } from './prepare-request';
 import { interpolateVars } from './interpolate-vars';
@@ -31,9 +40,6 @@ import {
 } from '../../utils/collection';
 import { getCollectionFormat } from '../../utils/filesystem';
 import { doesItExist, readText } from '../../utils/file';
-import * as vscode from 'vscode';
-import fs from 'fs';
-import path from 'path';
 import { parseRequest, parseFolder } from '../../utils/parse';
 import { registerOAuth2Handlers, applyOAuth2ToRequest } from './oauth2-handlers';
 import {
@@ -43,18 +49,12 @@ import {
   runTests,
   runAssertions,
   runOnFailHandler,
-  OnFailHandler
+  OnFailHandler,
+  OAuth2CredentialRequest
 } from '../../utils/script-runner';
-import type { ScriptErrorContext, ScriptMetadata } from '@bruno-types';
 import { RequestCancelledError } from '../../utils/errors';
-import { v4 as uuidv4 } from 'uuid';
-import { cloneDeep, get, filter, forOwn } from 'lodash';
-import { Readable } from 'stream';
 import { registerWsEventHandlers } from './ws-event-handlers';
 import { registerGrpcEventHandlers } from './grpc-event-handlers';
-import { utils as brunoUtilsRaw } from '@usebruno/common';
-import type { NetworkLogEntry, RequestSent, ResponseTimeline } from '@bruno-types';
-import qs from 'qs';
 
 // Type assertion for @usebruno/common utils (no type definitions available)
 const brunoUtils = brunoUtilsRaw as {
@@ -137,7 +137,7 @@ const parseDataFromResponse = (
   return { data: parsedData, dataBuffer: dataBufferBase64 };
 };
 
-interface BrunoRequest {
+interface BrunoRequest extends OAuth2CredentialRequest {
   uid?: string;
   /** The sandbox names the compiled script after this, so stack frames resolve. */
   pathname?: string;
@@ -818,7 +818,13 @@ const resolveRunRequestItem = async (
 ): Promise<{ item: Item | RunnableItem; collection: Record<string, unknown>; itemPathname: string }> => {
   let itemPathname = path.join(collectionPath, relativeItemPathname);
   if (!itemPathname.endsWith('.bru') && !itemPathname.endsWith('.yml')) {
-    itemPathname = `${itemPathname}.${getCollectionFormat(collectionPath) === 'yml' ? 'yml' : 'bru'}`;
+    let format = 'bru';
+    try {
+      format = getCollectionFormat(collectionPath);
+    } catch {
+      // No bruno.json/opencollection.yml on disk; keep the .bru default so the in-memory lookup still runs.
+    }
+    itemPathname = `${itemPathname}.${format === 'yml' ? 'yml' : 'bru'}`;
   }
 
   const found = findItemInCollectionByPathname(collection as never, itemPathname);
@@ -2473,7 +2479,7 @@ const registerNetworkIpc = (): void => {
           type: 'testrun-ended',
           collectionUid,
           folderUid,
-          ...(stopRunnerExecution && { statusText: 'collection run was terminated!' }),
+          ...(stopRunnerExecution ? { statusText: 'collection run was terminated!' } : {}),
           runCompletionTime: new Date().toISOString()
         });
 

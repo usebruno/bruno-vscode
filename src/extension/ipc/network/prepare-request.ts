@@ -161,58 +161,64 @@ const EDGEGRID_FIELDS = [
 const pick = (source: unknown, path: string, fields: string[]): Record<string, unknown> =>
   Object.fromEntries(fields.map((field) => [field, get(source, `${path}.${field}`)]));
 
-const applyAuthConfig = (target: Record<string, unknown> & { headers: Record<string, string> }, auth: Record<string, unknown>): void => {
+/** The headers and request fields an auth mode adds; setAuthHeaders merges them into the request. */
+const getAuthConfig = (auth: { mode?: unknown }): { headers: Record<string, string>; fields: Record<string, unknown> } => {
+  const headers: Record<string, string> = {};
+  const fields: Record<string, unknown> = {};
+
   switch (auth.mode) {
     case 'awsv4':
-      target.awsv4config = pick(auth, 'awsv4', ['accessKeyId', 'secretAccessKey', 'sessionToken', 'service', 'region', 'profileName']);
+      fields.awsv4config = pick(auth, 'awsv4', ['accessKeyId', 'secretAccessKey', 'sessionToken', 'service', 'region', 'profileName']);
       break;
     case 'basic':
-      target.basicAuth = pick(auth, 'basic', ['username', 'password']);
+      fields.basicAuth = pick(auth, 'basic', ['username', 'password']);
       break;
     case 'bearer':
-      target.headers['Authorization'] = `Bearer ${get(auth, 'bearer.token', '')}`;
+      headers['Authorization'] = `Bearer ${get(auth, 'bearer.token', '')}`;
       break;
     case 'digest':
-      target.digestConfig = pick(auth, 'digest', ['username', 'password']);
+      fields.digestConfig = pick(auth, 'digest', ['username', 'password']);
       break;
     case 'ntlm':
-      target.ntlmConfig = pick(auth, 'ntlm', ['username', 'password', 'domain']);
+      fields.ntlmConfig = pick(auth, 'ntlm', ['username', 'password', 'domain']);
       break;
     case 'oauth1':
-      target.oauth1config = pick(auth, 'oauth1', OAUTH1_FIELDS);
+      fields.oauth1config = pick(auth, 'oauth1', OAUTH1_FIELDS);
       break;
     case 'oauth2': {
       const grantType = get(auth, 'oauth2.grantType') as string;
-      const fields = OAUTH2_FIELDS_BY_GRANT[grantType];
-      if (fields) {
-        target.oauth2 = {
+      const grantFields = OAUTH2_FIELDS_BY_GRANT[grantType];
+      if (grantFields) {
+        fields.oauth2 = {
           grantType,
-          ...pick(auth, 'oauth2', fields),
+          ...pick(auth, 'oauth2', grantFields),
           additionalParameters: get(auth, 'oauth2.additionalParameters', { authorization: [], token: [], refresh: [] })
         };
       }
       break;
     }
     case 'wsse':
-      target.wsse = pick(auth, 'wsse', ['username', 'password']);
+      fields.wsse = pick(auth, 'wsse', ['username', 'password']);
       break;
     case 'apikey': {
-      const apiKeyAuth = auth.apikey as { key?: string; value?: string; placement?: string } | undefined;
+      const apiKeyAuth = get(auth, 'apikey') as { key?: string; value?: string; placement?: string } | undefined;
       if (!apiKeyAuth?.key) {
         break;
       }
       if (apiKeyAuth.placement === 'header') {
-        target.headers[apiKeyAuth.key] = apiKeyAuth.value || '';
-        target.apiKeyHeaderName = apiKeyAuth.key;
+        headers[apiKeyAuth.key] = apiKeyAuth.value || '';
+        fields.apiKeyHeaderName = apiKeyAuth.key;
       } else if (apiKeyAuth.placement === 'queryparams') {
-        target.apiKeyAuthValueForQueryParams = apiKeyAuth;
+        fields.apiKeyAuthValueForQueryParams = apiKeyAuth;
       }
       break;
     }
     case 'akamai-edgegrid':
-      target.edgeGridConfig = pick(auth, 'akamaiEdgegrid', EDGEGRID_FIELDS);
+      fields.edgeGridConfig = pick(auth, 'akamaiEdgegrid', EDGEGRID_FIELDS);
       break;
   }
+
+  return { headers, fields };
 };
 
 const setAuthHeaders = <T extends { headers: Record<string, string> }>(
@@ -220,13 +226,16 @@ const setAuthHeaders = <T extends { headers: Record<string, string> }>(
   request: { auth?: { mode?: string } },
   collectionRoot: unknown
 ): T => {
-  const target = axiosRequest as unknown as Record<string, unknown> & { headers: Record<string, string> };
   const collectionAuth = get(collectionRoot, 'request.auth') as Record<string, unknown> | undefined;
-  if (collectionAuth && request.auth?.mode === 'inherit') {
-    applyAuthConfig(target, collectionAuth);
-  } else if (request.auth) {
-    applyAuthConfig(target, request.auth as Record<string, unknown>);
+  const auth = collectionAuth && request.auth?.mode === 'inherit' ? collectionAuth : request.auth;
+  if (!auth) {
+    return axiosRequest;
   }
+
+  const { headers, fields } = getAuthConfig(auth);
+  Object.assign(axiosRequest.headers, headers);
+  Object.assign(axiosRequest, fields);
+
   return axiosRequest;
 };
 

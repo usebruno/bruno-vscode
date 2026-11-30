@@ -1,7 +1,12 @@
 import React from 'react';
 import { mockDataFunctions } from '@usebruno/common';
 
-const CodeMirror = require('codemirror');
+let CodeMirror: any;
+const SERVER_RENDERED = typeof window === 'undefined' || (global as Record<string, any>)['PREVENT_CODEMIRROR_RENDER'] === true;
+
+if (!SERVER_RENDERED) {
+  CodeMirror = require('codemirror');
+}
 
 interface AllVariables {
   process?: {
@@ -762,7 +767,7 @@ export const setupAutoComplete = (editor: any, options: AutoCompleteOptions = {}
   };
 };
 
-if (!CodeMirror.commands.autocomplete) {
+if (!SERVER_RENDERED && !CodeMirror.commands.autocomplete) {
   CodeMirror.commands.autocomplete = (cm: any, hint: any, options: any) => {
     cm.showHint({ hint, ...options });
   };
