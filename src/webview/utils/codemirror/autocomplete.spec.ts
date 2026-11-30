@@ -1,8 +1,26 @@
 import { describe, it, expect, vi } from 'vitest';
-import { getAutoCompleteHints } from './autocomplete';
 
-// CodeMirror needs a DOM to load; the hint logic under test doesn't use it.
-vi.mock('codemirror', () => ({ default: { commands: {} } }));
+// CodeMirror needs a DOM to load; the hint logic under test doesn't use it. autocomplete.ts loads it
+// with require(), which vi.mock can't intercept, so the stub is served from Node's module loader.
+vi.hoisted(() => {
+  void mock('codemirror', { commands: {} });
+});
+
+// Node's internal loader behind require(); @types/node doesn't declare it. Only `request` is used here.
+declare module 'module' {
+  namespace Module {
+    let _load: (request: string, ...rest: unknown[]) => unknown;
+  }
+}
+
+async function mock(mockedUri: string, stub: unknown): Promise<void> {
+  const { Module } = await import('module');
+  const originalLoad = Module._load;
+
+  Module._load = (request, ...rest) => (request === mockedUri ? stub : originalLoad(request, ...rest));
+}
+
+const { getAutoCompleteHints } = await import('./autocomplete');
 
 const ALL_API_GROUPS = ['req', 'res', 'bru'];
 

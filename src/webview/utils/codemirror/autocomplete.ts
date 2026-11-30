@@ -1,7 +1,5 @@
 import React from 'react';
-import CodeMirror from 'codemirror';
-// Types only (showHint, HintFunction, ShowHintOptions); the add-on itself is loaded in setup.ts.
-import type {} from 'codemirror/addon/hint/show-hint';
+const CodeMirror = require('codemirror');
 import { mockDataFunctions } from '@usebruno/common';
 
 interface AllVariables {
@@ -763,18 +761,8 @@ export const setupAutoComplete = (editor: any, options: AutoCompleteOptions = {}
   };
 };
 
-declare module 'codemirror' {
-  interface CommandActions {
-    autocomplete?: (
-      cm: CodeMirror.Editor,
-      hint: CodeMirror.HintFunction | CodeMirror.AsyncHintFunction,
-      options?: Partial<CodeMirror.ShowHintOptions>
-    ) => void;
-  }
-}
-
 if (!CodeMirror.commands.autocomplete) {
-  CodeMirror.commands.autocomplete = (cm, hint, options) => {
+  CodeMirror.commands.autocomplete = (cm: any, hint: any, options: any) => {
     cm.showHint({ hint, ...options });
   };
 }
