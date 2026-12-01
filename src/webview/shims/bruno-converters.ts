@@ -24,30 +24,6 @@ export interface OpenCollection {
 }
 
 /**
- * Convert OpenAPI spec to Bruno collection format
- * Note: Stubbed - actual conversion should happen on extension side
- */
-export async function openApiToBruno(data: any, options: any = {}): Promise<BrunoCollection> {
-  throw new Error('OpenAPI import is not yet supported in VS Code extension. Please use the desktop app for this feature.');
-}
-
-/**
- * Convert Insomnia collection to Bruno format
- * Note: Stubbed - actual conversion should happen on extension side
- */
-export async function insomniaToBruno(data: any): Promise<BrunoCollection> {
-  throw new Error('Insomnia import is not yet supported in VS Code extension. Please use the desktop app for this feature.');
-}
-
-/**
- * Convert Postman collection to Bruno format
- * Note: Stubbed - actual conversion should happen on extension side
- */
-export async function postmanToBruno(data: any): Promise<BrunoCollection> {
-  throw new Error('Postman import is not yet supported in VS Code extension. Please use the desktop app for this feature.');
-}
-
-/**
  * Convert Postman environment to Bruno format
  */
 export function postmanToBrunoEnvironment(data: any): any {
@@ -103,28 +79,3 @@ export function brunoToOpenCollection(collection: BrunoCollection): OpenCollecti
     extensions: {}
   };
 }
-
-/**
- * Convert OpenCollection format to Bruno collection
- * Note: Stubbed - actual conversion should happen on extension side
- */
-export async function openCollectionToBruno(data: OpenCollection): Promise<BrunoCollection> {
-  throw new Error('OpenCollection import is not yet supported in VS Code extension. Please use the desktop app for this feature.');
-}
-
-/**
- * Convert WSDL to Bruno collection
- * Note: Stubbed - actual conversion should happen on extension side
- */
-export async function wsdlToBruno(wsdlData: string): Promise<BrunoCollection> {
-  throw new Error('WSDL import is not yet supported in VS Code extension. Please use the desktop app for this feature.');
-}
-
-/**
- * Postman translation utilities
- */
-export const postmanTranslation = {
-  translatePostmanScripts: async () => {
-    throw new Error('Postman script translation is not yet supported in VS Code extension.');
-  }
-};

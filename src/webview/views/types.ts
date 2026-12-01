@@ -31,7 +31,6 @@ export type ViewType =
   | 'new-request'          // Create new request
   | 'export-collection'
   | 'clone-collection'     // Clone collection
-  | 'import-collection'    // Import collection
   | 'preferences'          // App preferences
   | 'empty';               // No content (blank state)
 
@@ -124,10 +123,6 @@ export const VIEW_CONFIGS: Record<ViewType, ViewConfig> = {
   'clone-collection': {
     viewType: 'clone-collection',
     requiresCollection: true,
-  },
-  'import-collection': {
-    viewType: 'import-collection',
-    requiresCollection: false,
   },
   'preferences': {
     viewType: 'preferences',

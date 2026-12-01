@@ -1,11 +1,8 @@
 import * as _ from 'lodash';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import * as vscode from 'vscode';
-import * as fsExtra from 'fs-extra';
 import AdmZip from 'adm-zip';
-import extractZip from 'extract-zip';
 import type { BrunoVariableDataType } from '@usebruno/common/utils';
 import { jsonToDotenv } from '@usebruno/common/utils';
 import type { BrunoCollection } from '@bruno-types';
@@ -28,7 +25,6 @@ import {
   removePath,
   getPaths,
   generateUniqueName,
-  makeFolderNameUnique,
   isDotEnvFile,
   isValidDotEnvFilename,
   isBrunoConfigFile,
@@ -69,11 +65,6 @@ const {
 } = require('@usebruno/filestore');
 
 const {
-  postmanToBruno: postmanToBrunoConverter,
-  openApiToBruno: openApiToBrunoConverter,
-  insomniaToBruno: insomniaToBrunoConverter,
-  wsdlToBruno: wsdlToBrunoConverter,
-  openCollectionToBruno: openCollectionToBrunoConverter,
   brunoToPostman: brunoToPostmanConverter
 } = require('@usebruno/converters');
 
@@ -1200,215 +1191,14 @@ const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
     }
   });
 
-  /**
-   * @deprecated Local-disk only (Node fs/path). The native sidebar uses `writeCollection` in
-   * src/extension/utils/import.ts, which lays out the same files through workspace.fs and so works on remotes.
-   */
-  const importCollection = async (
-    collection: any,
-    collectionLocation: string,
-    format: string
-  ): Promise<string> => {
-    try {
-      const collectionName = makeFolderNameUnique(collection.name || 'Imported Collection', collectionLocation)
-      const collectionFolderName = sanitizeName(collectionName);
-      const dirPath = path.join(collectionLocation, collectionFolderName);
-      collection.name = collectionName;
-
-      if (!fs.existsSync(dirPath)) {
-        await createDirectory(dirPath);
-      }
-
-      const uid = generateUidBasedOnHash(dirPath);
-
-      // Use existing brunoConfig from collection if available, otherwise create new
-      let brunoConfig: BrunoConfig = collection.brunoConfig || defaultBrunoConfig(collectionName, format === 'yml' ? 'yml' : 'bru');
-
-      if (format === 'yml') {
-        const content = await stringifyCollection(collection.root || defaultCollectionRoot(collectionName), brunoConfig, { format });
-        await writeFile(path.join(dirPath, 'opencollection.yml'), content);
-      } else {
-        const content = await stringifyJson(brunoConfig);
-        await writeFile(path.join(dirPath, 'bruno.json'), content);
-
-        // Write collection.bru for BRU format (contains collection root settings)
-        const collectionContent = await stringifyCollection(collection.root || defaultCollectionRoot(collectionName), brunoConfig, { format });
-        await writeFile(path.join(dirPath, 'collection.bru'), collectionContent);
-      }
-
-      if (collection.environments && Array.isArray(collection.environments)) {
-        const envDir = path.join(dirPath, 'environments');
-        if (!fs.existsSync(envDir)) {
-          await createDirectory(envDir);
-        }
-        for (const env of collection.environments) {
-          if (env.name && env.variables) {
-            const envContent = await stringifyEnvironment(env, { format });
-            const ext = format === 'yml' ? 'yml' : 'bru';
-            await writeFile(path.join(envDir, `${sanitizeName(env.name)}.${ext}`), envContent);
-          }
-        }
-      }
-
-      const getFilenameWithFormat = (item: any, fmt: string): string => {
-        if (item?.filename) {
-          const ext = path.extname(item.filename);
-          if (ext === '.bru' || ext === '.yml') {
-            return item.filename.replace(ext, `.${fmt}`);
-          }
-          return item.filename;
-        }
-        return `${item.name}.${fmt}`;
-      };
-
-      // Recursively write items (requests and folders)
-      const writeItems = async (items: any[], parentDir: string) => {
-        if (!items || !Array.isArray(items)) return;
-
-        for (const item of items) {
-          const isRequestType = ['http-request', 'graphql-request', 'grpc-request', 'ws-request'].includes(item.type);
-          if (!isRequestType && (item.type === 'folder' || (item.items && Array.isArray(item.items) && item.items.length > 0))) {
-            const folderName = sanitizeName(item?.filename || item?.name || 'folder');
-            const folderDir = path.join(parentDir, folderName);
-            if (!fs.existsSync(folderDir)) {
-              await createDirectory(folderDir);
-            }
-
-            if (item?.root?.meta?.name) {
-              try {
-                item.root.meta.seq = item.seq;
-                const folderContent = await stringifyFolder(item.root, { format });
-                const ext = format === 'yml' ? 'yml' : 'bru';
-                await writeFile(path.join(folderDir, `folder.${ext}`), folderContent);
-              } catch (_) {
-                // Skip folder config if serialization fails
-              }
-            }
-
-            await writeItems(item.items, folderDir);
-          } else if (isRequestType) {
-            const filename = sanitizeName(getFilenameWithFormat(item, format));
-            try {
-              const requestContent = await stringifyRequestViaWorker(item, { format });
-              await writeFile(path.join(parentDir, filename), requestContent);
-            } catch (err) {
-              console.error(`[Import] Failed to write request "${item.name}":`, err);
-              // Continue with remaining items
-            }
-          } else if (item.type === 'js') {
-            const filename = sanitizeName(item?.filename || `${item.name}.js`);
-            await writeFile(path.join(parentDir, filename), item.fileContent || '');
-          }
-        }
-      };
-
-      await writeItems(collection.items, dirPath);
-
-      const lastOpenedStore = new LastOpenedCollections();
-      lastOpenedStore.add(dirPath);
-
-      const workspacePath = defaultWorkspaceManager.getDefaultWorkspacePath();
-      if (workspacePath) {
-        try {
-          await addToWorkspaceYml(workspacePath, { name: collectionName, path: dirPath });
-          const workspaceConfig = readWorkspaceConfig(workspacePath);
-          const wsUid = defaultWorkspaceManager.getDefaultWorkspaceUid();
-          const configForClient = prepareWorkspaceConfigForClient(workspaceConfig, workspacePath, true);
-          broadcastToAllWebviews('main:workspace-config-updated', posixifyPath(workspacePath), wsUid, configForClient);
-        } catch (err) {
-          console.error('[Collection IPC] Error adding collection to workspace:', err);
-        }
-      }
-
-      broadcastToAllWebviews('main:collection-opened', posixifyPath(dirPath), uid, brunoConfig, true);
-      emit('main:collection-opened', dirPath, uid, brunoConfig);
-
-      return dirPath;
-    } catch (error) {
-      throw error;
-    }
-  };
-
   // Additional handlers to be implemented:
   // - renderer:save-multiple-requests
   // - renderer:copy-environment
   // - renderer:export-collection
 
-  registerHandler('renderer:import-collection', async (args) => {
-    const [uploadedContent, collectionLocation, format = 'yml'] = args as [BrunoCollection | BrunoCollection[], string, string];
-    const collections = Array.isArray(uploadedContent) ? uploadedContent : [uploadedContent]
-
-    const items: Array<{ uid: string; name: string; path: string }> = [];
-    const failures: Array<{ uid: string; name: string; message: string }> = [];
-
-    for (const collection of collections) {
-      try {
-        const dirPath = await importCollection(collection, collectionLocation, format);
-        items.push({ uid: collection.uid, name: collection.name, path: dirPath });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error(`[Import] Failed to import collection "${collection?.name}":`, error);
-        failures.push({ uid: collection?.uid, name: collection?.name, message });
-      }
-    }
-
-    return { success: { count: items.length, items }, failures };
-  });
-
   // --- Collection format conversion handlers ---
   // These run on the extension (Node.js) side because @usebruno/converters
   // uses worker_threads which are not available in the webview (browser).
-
-  registerHandler('renderer:convert-postman-to-bruno', async (args) => {
-    const [postmanCollection] = args as [any];
-    try {
-      const result = await postmanToBrunoConverter(postmanCollection);
-      return result?.collection ?? result;
-    } catch (error) {
-      console.error('[Collection IPC] Error converting Postman to Bruno:', error);
-      throw error;
-    }
-  });
-
-  registerHandler('renderer:convert-openapi-to-bruno', async (args) => {
-    const [openapiSpec, options] = args as [any, any];
-    try {
-      return await openApiToBrunoConverter(openapiSpec, options || {});
-    } catch (error) {
-      console.error('[Collection IPC] Error converting OpenAPI to Bruno:', error);
-      throw error;
-    }
-  });
-
-  registerHandler('renderer:convert-insomnia-to-bruno', async (args) => {
-    const [insomniaCollection] = args as [any];
-    try {
-      return await insomniaToBrunoConverter(insomniaCollection);
-    } catch (error) {
-      console.error('[Collection IPC] Error converting Insomnia to Bruno:', error);
-      throw error;
-    }
-  });
-
-  registerHandler('renderer:convert-wsdl-to-bruno', async (args) => {
-    const [wsdlData] = args as [string];
-    try {
-      return await wsdlToBrunoConverter(wsdlData);
-    } catch (error) {
-      console.error('[Collection IPC] Error converting WSDL to Bruno:', error);
-      throw error;
-    }
-  });
-
-  registerHandler('renderer:convert-opencollection-to-bruno', async (args) => {
-    const [openCollectionData] = args as [any];
-    try {
-      return await openCollectionToBrunoConverter(openCollectionData);
-    } catch (error) {
-      console.error('[Collection IPC] Error converting OpenCollection to Bruno:', error);
-      throw error;
-    }
-  });
 
   registerHandler('renderer:convert-bruno-to-postman', async (args) => {
     const [collection] = args as [BrunoCollection];
@@ -1417,60 +1207,6 @@ const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
     } catch (error) {
       console.error('[Collection IPC] Error converting Bruno to Postman:', error);
       throw error;
-    }
-  });
-
-  // --- ZIP collection import handlers ---
-
-  // Receives base64-encoded ZIP data from webview, saves to temp file,
-  // validates it's a Bruno collection, and returns the temp path.
-  registerHandler('renderer:validate-and-save-zip', async (args) => {
-    const [base64Data, fileName] = args as [string, string];
-    try {
-      const tempDir = path.join(os.tmpdir(), `bruno_zip_upload_${Date.now()}`);
-      await fsExtra.ensureDir(tempDir);
-      const tempZipPath = path.join(tempDir, sanitizeName(fileName) || 'collection.zip');
-
-      const buffer = Buffer.from(base64Data, 'base64');
-      fs.writeFileSync(tempZipPath, buffer);
-
-      // Validate it's a Bruno collection ZIP
-      const zip = new AdmZip(tempZipPath);
-      const entries = zip.getEntries().map((e) => e.entryName);
-      const valid = entries.some(
-        (name) =>
-          name === 'bruno.json'
-          || name === 'opencollection.yml'
-          || /^[^/]+\/bruno\.json$/.test(name)
-          || /^[^/]+\/opencollection\.yml$/.test(name)
-      );
-
-      if (!valid) {
-        await fsExtra.remove(tempDir).catch(() => { });
-      }
-
-      return { valid, tempZipPath: valid ? tempZipPath : '' };
-    } catch (error) {
-      console.error('[Collection IPC] Error validating ZIP:', error);
-      return { valid: false, tempZipPath: '' };
-    }
-  });
-
-  registerHandler('renderer:is-bruno-collection-zip', async (args) => {
-    const [zipFilePath] = args as [string];
-    try {
-      const zip = new AdmZip(zipFilePath);
-      const entries = zip.getEntries().map((e) => e.entryName);
-
-      return entries.some(
-        (name) =>
-          name === 'bruno.json'
-          || name === 'opencollection.yml'
-          || /^[^/]+\/bruno\.json$/.test(name)
-          || /^[^/]+\/opencollection\.yml$/.test(name)
-      );
-    } catch {
-      return false;
     }
   });
 
@@ -1506,141 +1242,6 @@ const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
     await zip.writeZipPromise(saveUri.fsPath);
 
     return saveUri.fsPath;
-  });
-
-  registerHandler('renderer:import-collection-zip', async (args) => {
-    const [zipFilePath, collectionLocation] = args as [string, string];
-
-    try {
-      if (!fs.existsSync(zipFilePath)) {
-        throw new Error('ZIP file does not exist');
-      }
-
-      if (!collectionLocation || !fs.existsSync(collectionLocation)) {
-        throw new Error('Collection location does not exist');
-      }
-
-      const tempDir = path.join(os.tmpdir(), `bruno_zip_import_${Date.now()}`);
-      await fsExtra.ensureDir(tempDir);
-
-      // Validates that no symlinks point outside the base directory
-      const validateNoExternalSymlinks = (dir: string, baseDir: string) => {
-        const entries = fs.readdirSync(dir, { withFileTypes: true });
-        for (const entry of entries) {
-          const fullPath = path.join(dir, entry.name);
-          const stat = fs.lstatSync(fullPath);
-
-          if (stat.isSymbolicLink()) {
-            const linkTarget = fs.readlinkSync(fullPath);
-            const resolvedTarget = path.resolve(path.dirname(fullPath), linkTarget);
-            if (!resolvedTarget.startsWith(baseDir + path.sep) && resolvedTarget !== baseDir) {
-              throw new Error(`Security error: Symlink "${entry.name}" points outside extraction directory`);
-            }
-          }
-
-          if (stat.isDirectory() && !stat.isSymbolicLink()) {
-            validateNoExternalSymlinks(fullPath, baseDir);
-          }
-        }
-      };
-
-      try {
-        await extractZip(zipFilePath, { dir: tempDir });
-
-        validateNoExternalSymlinks(tempDir, tempDir);
-
-        const extractedItems = fs.readdirSync(tempDir);
-        let collectionDir = tempDir;
-
-        if (extractedItems.length === 1) {
-          const singleItem = path.join(tempDir, extractedItems[0]);
-          const singleItemStat = fs.lstatSync(singleItem);
-          if (singleItemStat.isDirectory() && !singleItemStat.isSymbolicLink()) {
-            collectionDir = singleItem;
-          }
-        }
-
-        const brunoJsonPath = path.join(collectionDir, 'bruno.json');
-        const openCollectionYmlPath = path.join(collectionDir, 'opencollection.yml');
-
-        if (!fs.existsSync(brunoJsonPath) && !fs.existsSync(openCollectionYmlPath)) {
-          throw new Error('Invalid collection: Neither bruno.json nor opencollection.yml found in the ZIP file');
-        }
-
-        // Ensure config files are not symlinks
-        if (fs.existsSync(brunoJsonPath) && fs.lstatSync(brunoJsonPath).isSymbolicLink()) {
-          throw new Error('Security error: bruno.json cannot be a symbolic link');
-        }
-        if (fs.existsSync(openCollectionYmlPath) && fs.lstatSync(openCollectionYmlPath).isSymbolicLink()) {
-          throw new Error('Security error: opencollection.yml cannot be a symbolic link');
-        }
-
-        let collectionName = 'Imported Collection';
-        let brunoConfig: BrunoConfig = defaultBrunoConfig(collectionName, 'bru');
-
-        if (fs.existsSync(openCollectionYmlPath)) {
-          try {
-            const content = fs.readFileSync(openCollectionYmlPath, 'utf8');
-            const parsed = parseCollection(content, { format: 'yml' });
-            brunoConfig = parsed.brunoConfig || brunoConfig;
-            collectionName = brunoConfig.name || collectionName;
-          } catch (e) {
-            console.error(`Error parsing opencollection.yml at ${openCollectionYmlPath}:`, e);
-          }
-        } else if (fs.existsSync(brunoJsonPath)) {
-          try {
-            brunoConfig = JSON.parse(fs.readFileSync(brunoJsonPath, 'utf8'));
-            collectionName = brunoConfig.name || collectionName;
-          } catch (e) {
-            console.error(`Error parsing bruno.json at ${brunoJsonPath}:`, e);
-          }
-        }
-
-        let sanitizedCollectionName = sanitizeName(collectionName);
-        if (!sanitizedCollectionName) {
-          sanitizedCollectionName = `untitled-${Date.now()}`;
-        }
-        let finalCollectionPath = path.join(collectionLocation, sanitizedCollectionName);
-        let counter = 1;
-        while (fs.existsSync(finalCollectionPath)) {
-          finalCollectionPath = path.join(collectionLocation, `${sanitizedCollectionName} (${counter})`);
-          counter++;
-        }
-
-        await fsExtra.move(collectionDir, finalCollectionPath);
-        if (tempDir !== collectionDir) {
-          await fsExtra.remove(tempDir).catch(() => { });
-        }
-
-        const uid = generateUidBasedOnHash(finalCollectionPath);
-
-        const lastOpenedStore = new LastOpenedCollections();
-        lastOpenedStore.add(finalCollectionPath);
-
-        const workspacePath = defaultWorkspaceManager.getDefaultWorkspacePath();
-        if (workspacePath) {
-          try {
-            await addToWorkspaceYml(workspacePath, { name: collectionName, path: finalCollectionPath });
-            const workspaceConfig = readWorkspaceConfig(workspacePath);
-            const wsUid = defaultWorkspaceManager.getDefaultWorkspaceUid();
-            const configForClient = prepareWorkspaceConfigForClient(workspaceConfig, workspacePath, true);
-            broadcastToAllWebviews('main:workspace-config-updated', posixifyPath(workspacePath), wsUid, configForClient);
-          } catch (err) {
-            console.error('[Collection IPC] Error adding ZIP collection to workspace:', err);
-          }
-        }
-
-        broadcastToAllWebviews('main:collection-opened', posixifyPath(finalCollectionPath), uid, brunoConfig, true);
-        emit('main:collection-opened', finalCollectionPath, uid, brunoConfig);
-
-        return finalCollectionPath;
-      } catch (error) {
-        await fsExtra.remove(tempDir).catch(() => { });
-        throw error;
-      }
-    } catch (error) {
-      throw error;
-    }
   });
 
   registerHandler('sidebar:get-collection-tree', async (args) => {
@@ -2022,49 +1623,6 @@ get {
       }
 
       return { success: true, newPath };
-    } catch (error) {
-      throw error;
-    }
-  });
-
-  registerHandler('sidebar:import-collection', async (args) => {
-    const [format] = args as [string];
-
-    try {
-      let filters: { [key: string]: string[] } = {};
-      switch (format) {
-        case 'postman':
-          filters = { 'Postman Collection': ['json'] };
-          break;
-        case 'insomnia':
-          filters = { 'Insomnia Export': ['json', 'yaml', 'yml'] };
-          break;
-        case 'openapi':
-          filters = { 'OpenAPI Specification': ['json', 'yaml', 'yml'] };
-          break;
-        case 'bruno':
-          filters = { 'Bruno Collection': ['json'] };
-          break;
-        default:
-          filters = { 'All Files': ['*'] };
-      }
-
-      const uris = await vscode.window.showOpenDialog({
-        canSelectFiles: true,
-        canSelectFolders: false,
-        canSelectMany: false,
-        filters,
-        title: `Import ${format.charAt(0).toUpperCase() + format.slice(1)} Collection`
-      });
-
-      if (!uris || uris.length === 0) {
-        return { success: false, canceled: true };
-      }
-
-      // TODO: Implement actual import using @usebruno/converters
-      vscode.window.showWarningMessage(`Import from ${format} not yet fully implemented`);
-
-      return { success: false, error: 'Not implemented' };
     } catch (error) {
       throw error;
     }

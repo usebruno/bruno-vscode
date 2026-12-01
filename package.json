@@ -919,7 +919,6 @@
     "decomment": "^0.9.5",
     "dompurify": "^3.2.4",
     "escape-html": "^1.0.3",
-    "extract-zip": "^2.0.1",
     "fast-fuzzy": "^1.12.0",
     "fast-json-format": "^0.3.0",
     "file-dialog": "^0.0.8",

@@ -140,7 +140,6 @@ try {
 const INTERACTIVE_INVOKE_CHANNELS = new Set<string>([
   'renderer:browse-files',
   'renderer:browse-directory',
-  'renderer:import-collection',
   'renderer:open-workspace-dialog',
   'renderer:load-gql-schema-file'
 ]);
