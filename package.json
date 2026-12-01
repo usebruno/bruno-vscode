@@ -888,7 +888,6 @@
     "opentype.js": "^2.0.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.1",
-    "ts-migrate": "^0.1.35",
     "tsx": "^4.21.0",
     "typescript": "^5.4.0",
     "vitest": "^4.1.2"
@@ -943,6 +942,7 @@
     "jsonpath-plus": "^10.0.0",
     "jsonschema": "^1.4.1",
     "know-your-http-well": "^0.5.0",
+    "linkify-it": "^6.1.0",
     "lodash": "^4.18.1",
     "markdown-it": "^15.0.3",
     "markdown-it-replace-link": "^1.2.2",
