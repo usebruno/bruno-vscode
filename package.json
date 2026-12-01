@@ -979,5 +979,11 @@
     "uuid": "^9.0.0",
     "xml-formatter": "^3.5.0",
     "yup": "^0.32.11"
+  },
+  "overrides": {
+    "jshint": {
+      "lodash": "$lodash",
+      "minimatch": "^3.1.5"
+    }
   }
 }
