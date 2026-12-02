@@ -9,7 +9,7 @@
  */
 
 import { ipcRenderer } from 'utils/ipc';
-import { findItemInCollection, findCollectionByUid, isItemARequest, isItemAFolder } from 'utils/collections';
+import { findItemInCollection, findCollectionByUid, isItemARequest, isItemAFolder, hasRequestChanges } from 'utils/collections';
 
 // Actions that create drafts (make items dirty)
 const draftCreatingActions = [
@@ -172,7 +172,8 @@ export const vscodeDirtyStateMiddleware = ({
           const filePath = getItemFilePath(item);
           console.log('[VSCodeDirtyState] Found item, filePath:', filePath);
           if (filePath) {
-            notifyDirtyState(filePath, itemUid, collectionUid, 'request', true);
+            const isDirty = (item as any).isTransient ? hasRequestChanges(item) : true;
+            notifyDirtyState(filePath, itemUid, collectionUid, 'request', isDirty);
           } else {
             console.warn('[VSCodeDirtyState] Item has no pathname! Item:', {
               uid: item.uid,

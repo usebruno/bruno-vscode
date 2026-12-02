@@ -34,8 +34,6 @@ interface IpcMessage {
   requestId?: string;
 }
 
-const TRANSIENT_SCHEME = 'bruno-transient';
-
 // Max wait for the webview to answer a VS Code initiated save.
 const SAVE_HANDSHAKE_MS = 5_000;
 
@@ -105,11 +103,6 @@ export async function openScratchRequest(context: vscode.ExtensionContext, creat
   );
 }
 
-// The item name labels the tab; the uid keeps the URI unique.
-function transientUri(itemUid: string, itemName: string): vscode.Uri {
-  return vscode.Uri.from({ scheme: TRANSIENT_SCHEME, path: `/${itemUid}/${itemName}` });
-}
-
 function itemUidFromUri(uri: vscode.Uri): string {
   return uri.path.split('/')[1] ?? '';
 }
@@ -134,13 +127,25 @@ export class TransientRequestEditorProvider implements vscode.CustomEditorProvid
 
   constructor(private readonly context: vscode.ExtensionContext) {}
 
-  openCustomDocument(uri: vscode.Uri): TransientRequestDocument {
+  async openCustomDocument(uri: vscode.Uri, openContext: vscode.CustomDocumentOpenContext): Promise<TransientRequestDocument> {
     const itemUid = itemUidFromUri(uri);
     const document = new TransientRequestDocument(uri, itemUid, () => {
       if (this.documents.get(itemUid) === document) {
         this.documents.delete(itemUid);
       }
     });
+
+    // Reopened after a quit or reload with unsaved changes: the backup holds the request.
+    if (openContext.backupId && !openTransients.has(itemUid)) {
+      try {
+        const backup = await vscode.workspace.fs.readFile(vscode.Uri.parse(openContext.backupId));
+        openTransients.set(itemUid, JSON.parse(Buffer.from(backup).toString('utf8')) as OpenTransient);
+        document.isDirty = true;
+      } catch (error) {
+        console.error('TransientRequestPanel: Could not restore backup:', error);
+      }
+    }
+
     this.documents.set(itemUid, document);
     return document;
   }
@@ -157,7 +162,7 @@ export class TransientRequestEditorProvider implements vscode.CustomEditorProvid
 
   markDirty(itemUid: string): void {
     const document = this.documents.get(itemUid);
-    if (!document || document.isDirty) {
+    if (!document) {
       return;
     }
     document.isDirty = true;
@@ -179,11 +184,9 @@ export class TransientRequestEditorProvider implements vscode.CustomEditorProvid
   }
 
   async saveCustomDocument(document: TransientRequestDocument): Promise<void> {
-    // Like a saved request, auto-save only clears the dirty marker (no folder picker while typing).
     const autoSave = vscode.workspace.getConfiguration('files', document.uri).get<string>('autoSave');
     if (autoSave && autoSave !== 'off') {
-      document.isDirty = false;
-      return;
+      throw new vscode.CancellationError();
     }
 
     const panel = transientPanels.get(document.itemUid);
@@ -216,11 +219,19 @@ export class TransientRequestEditorProvider implements vscode.CustomEditorProvid
   }
 
   async backupCustomDocument(
-    _document: TransientRequestDocument,
+    document: TransientRequestDocument,
     context: vscode.CustomDocumentBackupContext
   ): Promise<vscode.CustomDocumentBackup> {
-    // Not restored across reloads; nothing to write.
-    return { id: context.destination.toString(), delete: () => {} };
+    const open = openTransients.get(document.itemUid);
+    if (open) {
+      await vscode.workspace.fs.writeFile(context.destination, Buffer.from(JSON.stringify(open), 'utf8'));
+    }
+    return {
+      id: context.destination.toString(),
+      delete: () => {
+        vscode.workspace.fs.delete(context.destination).then(undefined, () => {});
+      }
+    };
   }
 }
 
@@ -232,6 +243,12 @@ function settlePendingSave(itemUid: string, saved: boolean): void {
   clearTimeout(pending.timer);
   pendingSaves.delete(itemUid);
   pending.resolve(saved);
+}
+
+function cancelPendingSaves(): void {
+  for (const itemUid of [...pendingSaves.keys()]) {
+    settlePendingSave(itemUid, false);
+  }
 }
 
 export async function openTransientRequestPanel(
@@ -258,7 +275,7 @@ export async function openTransientRequestPanel(
 
   await vscode.commands.executeCommand(
     'vscode.openWith',
-    transientUri(itemUid, itemName),
+    vscode.Uri.from({ scheme: 'bruno-transient', path: `/${itemUid}/${itemName}` }),
     TransientRequestEditorProvider.viewType,
     { viewColumn: vscode.ViewColumn.One, preview: false }
   );
@@ -290,10 +307,15 @@ function setupTransientPanel(
   });
 
   panel.onDidDispose(() => {
+    stateManager.removeWebview(webview);
+
+    if (transientPanels.get(itemUid) !== panel) {
+      return;
+    }
+
     settlePendingSave(itemUid, false);
 
     // The panel is gone either way; only the item is kept for the restore.
-    stateManager.removeWebview(webview);
     transientPanels.delete(itemUid);
 
     if (savedPanels.has(itemUid)) {
@@ -505,6 +527,14 @@ export function closeTransientPanel(itemUid: string): void {
   }
 }
 
+let savePromptQueue: Promise<unknown> = Promise.resolve();
+
+function queueSavePrompt<T>(prompt: () => Promise<T>): Promise<T> {
+  const run = savePromptQueue.then(prompt);
+  savePromptQueue = run.catch(() => {});
+  return run;
+}
+
 // Handles transient:save-request, answering either a VS Code save (close prompt, Save All) or Bruno's own save.
 async function handleSaveRequest(
   panel: vscode.WebviewPanel,
@@ -525,48 +555,55 @@ async function handleSaveRequest(
     }
   };
 
-  let saved: Awaited<ReturnType<typeof saveTransientRequest>>;
   try {
-    saved = await saveTransientRequest(panel, itemUid, itemData);
+    await queueSavePrompt(async () => {
+      if (transientPanels.get(itemUid) !== panel || (pending && pendingSaves.get(itemUid) !== pending)) {
+        return;
+      }
+
+      if (pending) {
+        panel.reveal(undefined, true);
+      }
+      const saved = await saveTransientRequest(panel, itemUid, itemData);
+
+      // The panel may have closed during the write, and a restore within the grace period
+      // reopens the same item uid: only the panel that still owns the item is the saved one,
+      // and a disposed panel's view column cannot be read.
+      const owned = transientPanels.get(itemUid) === panel;
+      if (saved && owned) {
+        savedPanels.add(itemUid);
+      }
+      const viewColumn = owned ? panel.viewColumn : undefined;
+
+      if (pending) {
+        let disposed = !owned;
+        const disposeListener = panel.onDidDispose(() => { disposed = true; });
+        settle(!!saved);
+        if (!saved) {
+          cancelPendingSaves();
+        }
+        if (saved) {
+          // The close prompt closes the tab itself; swap in the saved file only if it stays open (Save All).
+          await new Promise((resolve) => setTimeout(resolve, CLOSE_AFTER_SAVE_MS));
+          if (!disposed) {
+            await openSavedRequest(panel, saved, viewColumn);
+          }
+        }
+        disposeListener.dispose();
+        return;
+      }
+
+      if (saved) {
+        if (owned) {
+          // Clear the dot so closing the panel doesn't raise the save prompt.
+          await provider.markClean(itemUid);
+        }
+        await openSavedRequest(owned ? panel : undefined, saved, viewColumn);
+      }
+    });
   } catch (error) {
-    // Its timer is cleared, so without this the VS Code save would never finish.
     settle(false);
     throw error;
-  }
-
-  // The panel may have closed during the write, and a restore within the grace period
-  // reopens the same item uid: only the panel that still owns the item is the saved one,
-  // and a disposed panel's view column cannot be read.
-  const owned = transientPanels.get(itemUid) === panel;
-  if (saved && owned) {
-    savedPanels.add(itemUid);
-  }
-  const viewColumn = owned ? panel.viewColumn : undefined;
-
-  if (pending) {
-    let disposed = !owned;
-    const disposeListener = panel.onDidDispose(() => { disposed = true; });
-    settle(!!saved);
-    if (saved) {
-      // The close prompt closes the tab itself; swap in the saved file only if it stays open (Save All).
-      setTimeout(() => {
-        disposeListener.dispose();
-        if (!disposed) {
-          openSavedRequest(panel, saved, viewColumn);
-        }
-      }, CLOSE_AFTER_SAVE_MS);
-    } else {
-      disposeListener.dispose();
-    }
-    return;
-  }
-
-  if (saved) {
-    if (owned) {
-      // Clear the dot so closing the panel doesn't raise the save prompt.
-      await provider.markClean(itemUid);
-    }
-    await openSavedRequest(owned ? panel : undefined, saved, viewColumn);
   }
 }
 
@@ -603,7 +640,7 @@ async function saveTransientRequest(
 
   const target = await vscode.commands.executeCommand<CollectionRoot | undefined>(
     'bruno.sidebar.pickCollection',
-    'Collection to save the request in'
+    `Collection to save "${defaultName}" in`
   );
 
   if (!target) {
@@ -611,7 +648,7 @@ async function saveTransientRequest(
   }
 
   const result = await showSaveRequestPicker(target.uri, defaultName, {
-    title: `Save request to ${basename(target.uri)}`,
+    title: `Save "${defaultName}" to ${basename(target.uri)}`,
     ignore: target.ignore
   });
 
