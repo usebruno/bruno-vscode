@@ -32,7 +32,6 @@ const Preferences = lazy(() => import('components/Preferences'));
 // Simple form-only views stay eager — they're small and are the primary target
 // of the "open panel fast" optimization.
 import CreateCollectionView from 'components/CreateCollectionView';
-import ImportCollectionView from 'components/ImportCollectionView';
 import NewRequestView from 'components/NewRequestView';
 import ExportCollectionView from 'components/ExportCollectionView';
 import CloneCollectionView from 'components/CloneCollectionView';
@@ -269,10 +268,6 @@ const ViewContainer: React.FC<ViewContainerProps> = ({ viewData }) => {
 
   if (viewType === 'create-collection') {
     return <CreateCollectionView />;
-  }
-
-  if (viewType === 'import-collection') {
-    return <ImportCollectionView />;
   }
 
   if (viewType === 'new-request') {
