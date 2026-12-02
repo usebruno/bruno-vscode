@@ -510,6 +510,28 @@ export class NativeSidebar {
     await this.quickInputBox().waitFor({ state: 'hidden', timeout: 15_000 });
   }
 
+  /**
+   * Search requests by name. The tree filters as the text is typed; Enter keeps
+   * the filter and closes the search box.
+   */
+  async searchRequests(text: string): Promise<void> {
+    await this.titleAction('Search Requests');
+
+    const box = this.quickInputBox();
+    await box.waitFor({ state: 'visible', timeout: 15_000 });
+
+    await box.fill(text);
+    await this.page.keyboard.press('Enter');
+    await box.waitFor({ state: 'hidden', timeout: 10_000 });
+  }
+
+  /** Clear the active search with the view title's Clear Search action, which only shows while a filter is on. */
+  async clearSearch(): Promise<void> {
+    await this.titleActionButton('Clear Search').waitFor({ state: 'visible', timeout: 10_000 });
+    await this.titleAction('Clear Search');
+    await this.titleActionButton('Clear Search').waitFor({ state: 'hidden', timeout: 10_000 });
+  }
+
   async newTransientRequest(type: TransientRequestKind, curl?: string): Promise<Frame> {
     const before = this.page.frames();
 
