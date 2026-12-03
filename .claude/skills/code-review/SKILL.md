@@ -28,14 +28,20 @@ faster and each reviewer stays scoped to one concern. Each lens lives in its own
      branch moves mid-review.
    - **Working tree** (when asked to review unstaged or staged work): capture the diff **once**
      to a scratch file and hand every reviewer that path, since the tree can shift mid-review.
-     Append the untracked files with `git diff --no-index`, which leaves the index (and whatever
-     the user has staged) untouched:
+     Pick the tracked-file diff from what was asked: `git diff --cached` for staged work,
+     `git diff` for unstaged work, `git diff HEAD` for both (it nets the two, so a staged edit
+     undone on disk drops out of it). Untracked files are never staged, so for unstaged or all
+     work append them with `git diff --no-index`, which leaves the index (and whatever the user
+     has staged) untouched; a staged-only review leaves that line out:
      ```bash
      { git diff HEAD; git ls-files --others --exclude-standard -z \
        | xargs -0 -I{} git diff --no-index -- /dev/null {}; } > "$SCRATCH/review.diff"
      ```
      Reviewers read this frozen diff for their globs plus the on-disk files for context.
-2. **Enumerate changed files** — `git diff --name-only $BASE..$HEAD_SHA` (or `HEAD`). Skip a lens
+2. **Enumerate changed files** — `git diff --name-only $BASE..$HEAD_SHA`, or in working-tree
+   mode the snapshot's own diff command with `--name-only` plus, when untracked files are in it,
+   `git ls-files --others --exclude-standard`, so a lens whose only change is a new file still
+   runs. Skip a lens
    whose scope is untouched (no `src/webview/**` change → skip `webview.md`; no `tests/e2e/**`
    change → skip `e2e-tests.md`). Never skip the lenses scoped to all files, and never skip
    `app-parity.md` for a small diff — a one-file change is exactly the shape it catches.
