@@ -83,7 +83,8 @@ prop for colours (a hardcoded colour breaks the other themes; `themes/vscode.ts`
 UI the e2e tests drive carries stable `data-testid` attributes; renaming or dropping one breaks
 `tests/e2e/utils/page/locators.ts` and updates it in the same change. Every test id is unique on
 the page: an element rendered in a loop or once per item carries the item's name or index in its id
-(`import-collection-row-${name}`), never a bare id shared by its siblings.
+(`environment-item-${env.name}`, `dotenv-file-${file.filename}`), never a bare id shared by its
+siblings.
 
 ## Dead code and unit tests
 

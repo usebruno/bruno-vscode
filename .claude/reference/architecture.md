@@ -114,8 +114,6 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
   `rsbuild.webview.config.mjs` builds `src/webview/index.tsx` to `dist/webview/` with React,
   styled-components, Sass and Node-polyfill plugins and the path aliases; `WebviewHelper` injects
   the emitted scripts in rsbuild's order (chunk dependency order).
-- `tsconfig.json` covers `src/` with `strict: false` and `noImplicitAny: true`;
-  `tests/e2e/tsconfig.json` covers the tests. `npm run typecheck` runs both.
 - Debug: `.vscode/launch.json` → "Run Bruno Extension" (extension host with
   `--extensionDevelopmentPath`, source maps from `dist/`).
 - Unit tests: vitest, `src/**/*.{spec,test}.ts`, Node environment, `vscode` aliased to
@@ -125,7 +123,8 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
 
 ## Key dependencies (verify in `package.json` before assuming)
 
-- VS Code engine `^1.80.0` (`@types/vscode ^1.80`): an API newer than 1.80 needs an engine bump.
+- VS Code engine `^1.82.0`, but `@types/vscode` is still `^1.80`: an API newer than 1.80 needs the
+  types bumped, and one newer than 1.82 the engine too.
 - `@usebruno/*` at exact versions (`common`, `converters`, `filestore`, `js`, `lang`, `requests`,
   `schema`, `vm2`), bumped together by Dependabot's `usebruno` group.
 - Webview: react 19, `@reduxjs/toolkit ^1.8` (**v1**), `react-redux ^7`,
