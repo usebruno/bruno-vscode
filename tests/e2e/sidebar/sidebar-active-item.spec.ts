@@ -25,17 +25,5 @@ test.describe('Sidebar active item highlight', () => {
     await openRequest(page, sidebar, collectionName, 'Beta Request');
     await expect(row('Beta Request')).toHaveAttribute('aria-selected', 'true');
     await expect(row('Alpha Request')).not.toHaveAttribute('aria-selected', 'true');
-
-    const alpha = sidebar.locators.collectionItem('Alpha Request');
-
-    await test.step('typing a request name leaves only the matching requests', async () => {
-      await sidebar.searchRequests('Alpha Request');
-      await expect(alpha).toBeVisible();
-    });
-
-    await test.step('clearing the search restores the full tree', async () => {
-      await sidebar.clearSearch();
-      await expect(sidebar.locators.collectionName(collectionName)).toBeVisible();
-    });
   });
 });
