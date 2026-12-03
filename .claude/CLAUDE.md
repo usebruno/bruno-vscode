@@ -23,7 +23,7 @@ native, or a light webview the host can rebuild on demand. What to do and what t
 
 ```bash
 npm run build            # extension (esbuild) + webview (rsbuild) into dist/
-npm run dev              # both in watch mode; then F5 "Run Bruno Extension"
+npm run dev              # both in watch mode (POSIX shells; on Windows run dev:extension and dev:webview in two terminals); then F5 "Run Bruno Extension"
 npm run typecheck        # tsc for src/ and for tests/e2e (CI runs this)
 npm run test             # vitest unit tests, src/**/*.{spec,test}.ts (CI runs this)
 npm run test:e2e -- tests/e2e/sidebar/sidebar-actions.test.ts   # one Playwright spec
@@ -50,8 +50,9 @@ read by hand against `CODING_STANDARDS.md`: match the surrounding file.
   `src/extension/webview/helper.ts`.
 - **Files**: new extension code uses `vscode.workspace.fs` / `vscode.Uri` and
   `src/extension/utils/file.ts`, so it works on any URI scheme (remote, WSL, virtual workspaces).
-  `src/extension/utils/filesystem.ts` and the request runtime (`src/extension/ipc/network/`) are
-  Node-bound by design. Watchers: `src/extension/app/*-watcher.ts` over `createFileSystemWatcher`.
+  `src/extension/utils/filesystem.ts`, the watchers and the request runtime
+  (`src/extension/ipc/network/`) are Node-bound by design (the list lives in
+  `.claude/rules/cross-platform.md`). Watchers: `src/extension/app/*-watcher.ts` over `createFileSystemWatcher`.
 - **Persistence**: `src/extension/store/*` on `ExtensionContext.globalState` and
   `globalStorageUri`, the electron-store replacement. Collections stay on disk as `.bru` / `.yml`,
   parsed and written by `@usebruno/filestore`.

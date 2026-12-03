@@ -8,12 +8,14 @@ Review the diff against **`.claude/rules/testing.md`** and the `tests/e2e` block
 **`.coderabbit.yaml`** (read both; `docs/playwright-testing-guide.md` is the long form). Report
 violations with `file:line`, severity:
 
-- **blocker** — `test.only`; `page.pause()`; an `expect` inside `tests/e2e/utils/page/*` other
-  than `expect(...).toPass()` as a retry around a flaky interaction; `page.waitForTimeout` or a
+- **blocker** — `test.only`; `page.pause()`; an `expect` inside `tests/e2e/utils/page/*` outside
+  the shared checks of `assertions.ts`, other than `expect(...).toPass()` as a retry around a
+  flaky interaction; `page.waitForTimeout` or a
   sleep; `for (;;)` or a poll without a deadline.
 - **blocker** — a new flow added as a spec of its own when its area has a combined test
   (`sidebar/sidebar-actions.test.ts`, `collection/collection-lifecycle.test.ts`) it could join as
-  a step; anything added to `runSuites`, `sample-suite.ts` or a `suites/` folder; a `@deprecated`
+  a step, unless the flow cannot share a window (another VS Code setting, another workspace shape,
+  an external dependency) and the PR says so; anything added to `runSuites`, `sample-suite.ts` or a `suites/` folder; a `@deprecated`
   spec extended.
 - **suggestion** — raw selectors in a spec instead of `buildCommonLocators`, the actions or the
   sidebar driver; a driver that validates the test's intent or refuses what the extension allows;

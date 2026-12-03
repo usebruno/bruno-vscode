@@ -21,7 +21,8 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   visible, so the panel is rebuildable without `retainContextWhenHidden`.
 - **Flag** a new `retainContextWhenHidden`, a new panel whose content exists only in the webview,
   and new state the host could hold but a webview keeps for itself. The seven existing retained
-  panels (`panels/*`, `editors/bruno-editor-provider.ts`) are work in progress, not a finding on
+  panels (`panels/*`, and the custom editor, whose option is set where `extension.ts` registers
+  it) are work in progress, not a finding on
   code the change does not touch.
 
 ## Files and URIs
@@ -29,8 +30,9 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
 - New code reaches files through `vscode.workspace.fs` and `vscode.Uri` (`Uri.joinPath`,
   `uri.path`) and the helpers in `utils/file.ts` (`readText`, `writeText`, `doesItExist`,
   `isInside`, `isSameDir`, `basename`, `dirname`, `getNextSequenceNumber`). `uri.fsPath` is for
-  handing a local path to a Node API that needs one, never for string handling. `utils/filesystem.ts`
-  and `ipc/network/` are the Node-bound exceptions, as is the collection watcher that feeds them.
+  handing a local path to a Node API that needs one, never for string handling. `utils/filesystem.ts`,
+  the watchers (`app/*-watcher.ts`) and `ipc/network/` are the Node-bound exceptions (the list
+  lives in `.claude/rules/cross-platform.md`).
   This discipline also keeps a future web extension host possible for everything outside the
   request runtime; a `browser` entry is a separate decision that needs a browser runtime first.
 - A collection's config is `opencollection.yml`, `opencollection.yaml` or `bruno.json`: resolve it
@@ -76,9 +78,10 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
 
 ## Commands, menus, keybindings, dialogs
 
-- A new command needs its `package.json` entry, its `when` clauses and, if it must be reachable
-  from the palette, a `commandPalette` entry. A menu-only command is not in the palette, and the
-  e2e tests run it from the menu.
+- A new command needs its `package.json` entry and its `when` clauses. A contributed command is in
+  the palette by default; a `menus.commandPalette` entry only restricts that, and a menu-only
+  command is hidden with `"when": "false"` there. The e2e tests run a hidden command from its
+  menu.
 - Keybindings scope on `activeCustomEditorId`, `activeWebviewPanelId` or
   `focusedView == bruno.nativeSidebarView && !inputFocus`. The save shortcut routes through
   `stateManager.lastActiveEditorWebview`, so a new panel kind registers itself there.
@@ -93,8 +96,11 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   registered from `registerIpcHandlers` in `extension.ts`; a handler file that is never called
   from there registers nothing. The legacy unprefixed network channels (`send-http-request`, …)
   mirror the desktop app; new channels take the `renderer:` prefix.
-- `sendToWebview` answers the webview that made the current invoke (the handler registry sets
-  `currentWebview` around each call); `broadcastToAllWebviews` is for global events such as
+- `sendToWebview` answers the webview that made the current invoke: each webview owner (a panel,
+  the custom editor) sets `currentWebview` before `handleInvoke` and clears it afterwards; the
+  handler registry does not. The value is shared, so an invoke that overlaps can redirect a push
+  made after an `await`, and a cleared value falls back to every webview.
+  `broadcastToAllWebviews` is for global events such as
   collection changes. Pushes are `main:*`; feature-prefixed channels (`sidebar:*`, `transient:*`)
   carry the rest. Payload types are the shared ones in `src/utils` and `src/bruno-types`.
 - A handler validates its own arguments: nothing filters channels or payloads before it. It throws

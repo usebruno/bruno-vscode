@@ -47,9 +47,6 @@
 
 - Multiple expressions per line in JSX are fine – flexibility is nice.
 
-Remember, these rules are here to make our codebase harmonious. If something doesn't fit perfectly, let's chat about it. Happy coding! 🚀
-
-
 ## Tests
 
 - Add tests for any new functionality or meaningful changes. If code is added, removed, or significantly modified, corresponding tests should be updated or created.
@@ -97,7 +94,7 @@ Rules:
    - Replace hardcoded absolute paths with `tmpDir` and the fixtures folder next to the spec.
    - Replace sleeps with waits for actual VS Code signals; no `page.waitForTimeout`, no `for (;;)`.
 
-4. New flows go into the area's combined test (`tests/e2e/sidebar/sidebar-actions.test.ts` and `tests/e2e/collection/collection-lifecycle.test.ts` are the references) as a `test.step` built on that test's `createSetup` and `ctx`. A new spec is for a new area, or a flow that cannot share a window.
+4. New flows go into the area's combined test (`tests/e2e/sidebar/sidebar-actions.test.ts` and `tests/e2e/collection/collection-lifecycle.test.ts`; the sidebar test is the reference for the step shape) as a `test.step` built on that test's `createSetup` and `ctx`. A new spec is for a new area, or a flow that cannot share a window.
 
 5. Every step follows the same shape:
    - Arrange: the workspace from `createSetup`, plus what the step itself needs.
@@ -105,7 +102,7 @@ Rules:
    - Assert: the observable outcome, with `expect` in the spec.
    - Cleanup: the step removes what it created, so the next step starts from the setup's state.
 
-6. Locators and actions live in the page modules under `tests/e2e/utils/page/*` — never inline raw selectors in a spec. Drivers synchronise with `locator.waitFor` and bounded polls and do not assert; `expect` belongs in the spec. See the **Page modules** and **Rules** sections of `docs/playwright-testing-guide.md`.
+6. Locators and actions live in the page modules under `tests/e2e/utils/page/*` — never inline raw selectors in a spec. Drivers synchronise with `locator.waitFor` and bounded polls and do not assert; `expect` belongs in the spec, or in the shared checks of `assertions.ts`. See the **Page modules** and **Rules** sections of `docs/playwright-testing-guide.md`.
 
 When reviewing a test file:
 - Tell behavioural tests from non-behavioural ones.
@@ -125,8 +122,8 @@ When reviewing a test file:
 - MUST: Avoid `useEffect` unless absolutely needed. Prefer derived state, event handlers.
 - SHOULD: Memoize only when necessary (`useMemo`/`useCallback`), and prefer moving logic into hooks first.
 - MUST: Do not use namespace access for hooks in app code (e.g., `React.useCallback`, `React.useMemo`, `React.useState`). Import hooks directly.
-  - Correct: `import { useCallback, useMemo, useState } from "react";`
-  - Avoid: `import * as React from "react";` then `React.useCallback(...)`
+  - Correct: `import { useCallback, useMemo, useState } from 'react';`
+  - Avoid: `import * as React from 'react';` then `React.useCallback(...)`
 - Add `data-testid` to testable elements for Playwright. Every test id is unique on the page: an element rendered in a loop or once per item carries the item's name or some identifier in its id, never a bare id shared by its siblings.
 - Co-locate utilities that are truly component-specific next to the component, otherwise place shared items under a common folder
 - Avoid mixed controlled and uncontrolled state in React components. A component is either controlled or uncontrolled. State needs a single source of truth instead of being computed by props and then recomputed internally.
@@ -150,3 +147,5 @@ When reviewing a test file:
 - MUST: If a mutation requires a copy, make that copy at the call site - copy only the data that will actually be mutated, as shallowly as possible.
 - Prefer in-place updates of owned draft/local state, immutable updates of the changed path only (`{ ...obj, field: next }`, array spreads, etc.), or a targeted clone of the subtree being edited — not a defensive deep clone of the whole object graph inside helpers.
 - Existing `cloneDeep` call sites may remain until touched; when modifying such code, replace the deep clone with a call-site copy of the minimal data needed.
+
+Remember, these rules are here to make our codebase harmonious. If something doesn't fit perfectly, let's chat about it. Happy coding! 🚀

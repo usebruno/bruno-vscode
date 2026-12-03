@@ -16,15 +16,17 @@ paths:
 npm run build                                                     # tests load dist/
 npm run test:e2e -- tests/e2e/sidebar/sidebar-actions.test.ts     # one spec
 npm run test:e2e -- tests/e2e/export --workers=2 --reporter=line  # one area, checks timing
-npm run test:e2e -- tests/e2e/export --grep "Postman"             # one step by title
 npm run typecheck                                                 # also type-checks tests/e2e
 ```
+
+`--grep` filters test titles, not `test.step` titles, so it cannot isolate one step of a
+combined test.
 
 **Never run the whole suite locally**, and do not ask to: one VS Code window per worker and
 fifty-odd specs tie up the machine, and CI does not run e2e either. Run the spec you touched and
 the specs that share the driver or action you changed, and name them when handing over.
-`npm run test:e2e:ui` / `:debug` take a spec path after `--`; OAuth2 specs need
-`npm run test:keycloak:up` (Docker).
+`npm run test:e2e:ui` / `:debug` take a spec path after `--`; OAuth2 specs start Keycloak
+themselves through Docker (`ensureKeycloakUp`) and skip without it.
 
 Config (`playwright.config.ts`): `testDir` `tests/e2e`, test timeout 120 s, expect timeout 15 s,
 **one worker by default**, retries and the HTML reporter on CI only, trace on first retry, the
@@ -38,7 +40,7 @@ test server (`tests/e2e/server/index.ts`, `http://127.0.0.1:8081`) as `webServer
 | `workbench` | worker | One window shared by the tests in the worker; each must leave it as it found it |
 | `tmpDir` | test | Temp folder, removed after the test; collections made here show as *opened* collections |
 | `pageWithCollections` | test | `page` with the spec's `fixtures/collection(s)` copied to a temp dir and opened |
-| `vscodeSettings` | option | Extra VS Code settings for the window, via `test.use` |
+| `vscodeSettings` | option | Extra VS Code settings for a `page` window, via `test.use`; `workbench` ignores it |
 
 The window always has `files.simpleDialog.enable` and custom dialog / menu style, so dialogs and
 context menus are workbench DOM and can be driven. Native OS dialogs cannot.
@@ -46,7 +48,8 @@ context menus are workbench DOM and can be driven. Native OS dialogs cannot.
 ## Shape: one window, one setup, many steps
 
 - A new flow goes into its area's combined test (`tests/e2e/sidebar/sidebar-actions.test.ts`,
-  `tests/e2e/collection/collection-lifecycle.test.ts` are the references) as a `test.step` built
+  `tests/e2e/collection/collection-lifecycle.test.ts`; the sidebar test is the reference for the
+  step shape, the lifecycle test predates it) as a `test.step` built
   on that test's `createSetup` (`tests/e2e/e2e-helper.ts`) and `ctx` (`tests/e2e/context.ts`).
   A new spec is for a new area, or a flow that cannot share a window (another VS Code setting,
   another workspace shape, a long external dependency).
@@ -58,18 +61,20 @@ context menus are workbench DOM and can be driven. Native OS dialogs cannot.
   stating the behaviour as the first line,
   assertions inside the step, `// Cleanup` at the end of a step that created something, and
   per-collection loops wrapped in a `${format.toUpperCase()} collection` step using the `format`
-  already destructured. Enough steps for a readable report, not one per line.
+  already destructured. Enough steps for a readable report, not one per line. Steps in the test
+  body that only group a `verify*` function (`'Collection functionalities'`, `'Export'`) are named
+  for the area.
 
 ## Page modules (`tests/e2e/utils/page/`)
 
-- `locators.ts` — `buildCommonLocators`, grouped by UI section; `actions.ts` / `assertions.ts` —
-  exported actions; `sidebar/index.ts` — the sidebar driver (`openBrunoSidebar(page)`);
+- `locators.ts` — `buildCommonLocators`, grouped by UI section; `actions.ts` — exported actions;
+  `assertions.ts` — shared checks (`verifyRequestPane`, `sendRequestAndVerify`); `sidebar/index.ts` — the sidebar driver (`openBrunoSidebar(page)`);
   `webviews.ts` — `activeEditor`, `getWebviewFrame`, IPC mocks. Read a module's `export`s for
   the current set before writing a helper.
 - **No raw selectors in specs.** A new UI section gets a locator group or module linked into
   `buildCommonLocators`.
-- **Assertions in specs, waits in drivers.** `expect` belongs in the spec. Code under
-  `utils/page/` synchronises with `locator.waitFor`, `page.waitForFunction` or a bounded poll and
+- **Assertions in specs, waits in drivers.** `expect` belongs in the spec, or in the shared checks
+  of `assertions.ts`. Other code under `utils/page/` synchronises with `locator.waitFor`, `page.waitForFunction` or a bounded poll and
   does not assert; `expect(...).toPass()` there only as a retry around a flaky interaction such as
   a context menu. A driver does not validate the test's intent: it does what the extension allows
   and waits for the result.
@@ -90,7 +95,8 @@ context menus are workbench DOM and can be driven. Native OS dialogs cannot.
 - Context menus are driven by keyboard and retried; a repaint can close one.
 - VS Code focuses a webview after showing it, which closes a quick pick: a shortcut that opens a
   prompt is sent only once the webview iframe holds focus after a tab switch.
-- Commands reachable only from a menu (Collapse All) are run from that menu, not the palette.
+- Commands hidden from the palette (`menus.commandPalette` with `"when": "false"`) are run from
+  their menu; Collapse All is run from the view title's overflow menu, where the user meets it.
 
 ## Parallel safety, data, hygiene
 

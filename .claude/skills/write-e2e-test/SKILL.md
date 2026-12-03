@@ -20,7 +20,8 @@ trust the repo. The tests drive a real VS Code window over CDP with the extensio
    flow is a **step in that test**, built on its `createSetup` workspace and `ctx`, placed where it
    falls in the user's day (see, work, reorder, export, remove, import). Only start a new test
    when the area has none, and a one-flow spec only when the flow cannot share a window (another
-   VS Code setting via `vscodeSettings`, another workspace shape, Keycloak).
+   VS Code setting via `vscodeSettings`, which only the `page` fixture applies, another workspace
+   shape, Keycloak).
 2. **Never** add to `runSuites`, `sample-suite.ts` or a `suites/` folder, and never extend a
    `@deprecated` spec: they are references on their way out.
 
@@ -35,7 +36,8 @@ trust the repo. The tests drive a real VS Code window over CDP with the extensio
    writing a helper. A missing action goes into the page module, waits with `locator.waitFor` /
    `page.waitForFunction` for the DOM change that proves it is done, and does not assert.
 5. **Assert** in the spec with `expect`, on what the user sees: the tree row, the editor pane,
-   the file on disk (`ctx.getCollection(name).location`), the exported artefact. Assert the
+   the file on disk (under `path.join(ctx.getCollection(name).location, name)`, since `location`
+   is the folder the collection was created in), the exported artefact. Assert the
    unique value this step wrote, not a substring the fixture already carries.
 6. **Clean up** at the end of the step so the next step starts from the setup's state; put the
    cleanup under a `// Cleanup` comment.
@@ -51,7 +53,8 @@ trust the repo. The tests drive a real VS Code window over CDP with the extensio
    rows into view); the quick input is one widget; the simple file dialog needs its prefill and,
    for a file, the row before Enter; a prompt opened right after a tab switch closes when the
    webview takes focus; menu-only commands run from the menu.
-10. **Run it**: `npm run test:e2e -- tests/e2e/<area>/<file>.test.ts`, then the area folder with
+10. **Run it**: `npm run test:e2e -- tests/e2e/<area>/<filename>` (the spec's own `.test.ts` or
+    `.spec.ts` name), then the area folder with
     `--workers=2` to catch waits that only hold on an idle machine. Debug from
     `test-results/<test>/error-context.md` first, then `--trace on`. Never run the whole suite.
 

@@ -21,15 +21,16 @@ How the end-to-end tests work, how to run the ones you need, how to write new on
 
 The e2e tests run the extension inside a real VS Code. The fixture downloads the pinned VS Code build into `.vscode-test/` (version in `tests/e2e/utils/vscode-executable.ts`), launches it with `--extensionDevelopmentPath` pointing at this repo, so the extension under test is whatever `dist/` holds, and connects Playwright to the window over the Chrome DevTools Protocol. From there a test drives the workbench DOM like any page: the sidebar tree, quick picks, dialogs and context menus are VS Code's own DOM, and the request editor and other panels are webviews reached through their iframes.
 
-Each worker gets one VS Code window with a fresh user data folder, a fresh empty extensions folder (so only Bruno runs), and a temporary workspace.
+The `workbench` fixture gives each worker one VS Code window; the `page` fixture launches one per test. Every window has a fresh user data folder, a fresh empty extensions folder (so only Bruno runs), and a temporary workspace.
 
-A test server (`tests/e2e/server/index.ts`) starts with the run and serves the endpoints requests point at: `http://127.0.0.1:8081` for HTTP and WebSocket, a gRPC server on the next port, digest and OAuth2 helpers. The OAuth2 suites also need Keycloak, started with `npm run test:keycloak:up` (Docker) and stopped by the global teardown.
+A test server (`tests/e2e/server/index.ts`) starts with the run and serves the endpoints requests point at: `http://127.0.0.1:8081` for HTTP and WebSocket, a gRPC server on the next port, digest and OAuth2 helpers. The OAuth2 suites also need Keycloak: they start it themselves through Docker (`ensureKeycloakUp`) and skip when that fails. The global teardown stops a container the specs started; one started by hand with `npm run test:keycloak:up` is left running.
 
 ## Prerequisites
 
 - Node 22 and `npm ci`.
 - A built extension: `npm run build`, or `node esbuild.extension.mjs` for the extension host and `npm run build:webview` for the webview. The tests load `dist/`, so rebuild after every change to `src/` or the tests run yesterday's code.
 - Docker, only for the OAuth2 tests.
+- OpenSSL on `PATH`: the test server generates the client-certificate (mTLS) certificates with `openssl` when it starts, so without it every run fails with `Error: spawnSync openssl ENOENT`. macOS and most Linux distributions ship it. On Windows, Git for Windows includes one; check with `Test-Path "C:\Program Files\Git\usr\bin\openssl.exe"` and, if it returns `True`, add the folder for the session with `$env:Path = "C:\Program Files\Git\usr\bin;$env:Path"` (or permanently under **Edit environment variables for your account** → **Path**), then confirm with `openssl version`. Otherwise install OpenSSL and add the folder holding `openssl.exe` to `PATH`.
 - Nothing else: the VS Code download and the test server are handled by the run.
 
 ## Running tests
@@ -42,16 +43,13 @@ npm run test:e2e -- tests/e2e/sidebar/sidebar-actions.test.ts
 npm run test:e2e -- tests/e2e/sidebar --workers=2 --reporter=line
 ```
 
-```bash
-npm run test:e2e -- tests/e2e/export --grep "Postman"
-```
-
 Useful commands and options:
 
+- `--grep "<text>"` runs the tests whose title matches. It filters test titles, not `test.step` titles, so it cannot isolate one step of a combined test.
 - `--reporter=line` keeps the output short; the default `list` reporter is fine for one spec.
 - `npm run test:e2e:ui` opens Playwright's UI mode and `npm run test:e2e:debug` pauses at the first step with the inspector; pass a spec path after `--` to limit either to it.
 - `--trace on` records a trace for every test; the config records one only on the first retry, and retries only on CI.
-- `VSCODE_PATH=/path/to/Code` runs against another VS Code build; `CURSOR_PATH` does the same for Cursor (`npm run test:e2e:cursor`).
+- `VSCODE_PATH=/path/to/Code` runs against another VS Code build; `CURSOR_PATH` does the same for Cursor (`npm run test:e2e:cursor`). Both forms, and the `test:e2e:cursor` script, are macOS/Linux shell syntax; in PowerShell set `$env:VSCODE_PATH = "..."` before `npm run test:e2e`.
 - `npm run test:server` starts the test server on its own when you want to hit it by hand.
 
 ## Directory structure
@@ -87,12 +85,12 @@ Spec files end in `.spec.ts` or `.test.ts`; both are collected. Folders under `t
 
 ### One window, one setup, many steps
 
-A test is a single `test` that covers a whole area, as `tests/e2e/sidebar/sidebar-actions.test.ts` and `tests/e2e/collection/collection-lifecycle.test.ts` do. That is the pattern to follow; `runSuites` and the `suites/` folders still in the tree are an older shape on its way out, so no new test uses them. Launching VS Code is the expensive part of every test, so flows that can share a window and a workspace are clubbed into one test rather than spread over specs that each open the extension again. The older one-flow specs those two tests replaced are kept only as deprecated references, each with a comment pointing at the step that now covers it.
+A test is a single `test` that covers a whole area, as `tests/e2e/sidebar/sidebar-actions.test.ts` and `tests/e2e/collection/collection-lifecycle.test.ts` do. That is the pattern to follow, and the sidebar test is the reference for the step shape below (the lifecycle test predates it); `runSuites` and the `suites/` folders still in the tree are an older shape on its way out, so no new test uses them. Launching VS Code is the expensive part of every test, so flows that can share a window and a workspace are clubbed into one test rather than spread over specs that each open the extension again. The older one-flow specs those two tests replaced are kept only as deprecated references, each with a comment pointing at the step that now covers it.
 
 The standard those tests set:
 
 - **One `createSetup` builds the workspace**, through the UI, from a declarative config: collections with their format, folders, requests, settings, auth and environments. It returns `{ sidebar, ctx }`: the sidebar driver and a `Context` that knows every collection it created, by name, with its location and format. Nothing is created by hand that `createSetup` can describe.
-- **One function per concern**, `verifyCollections`, `verifyFolderFunctionalities`, `verifyReorder`, `verifyExport`, each taking `(page, setup)` and reading what it needs from `ctx`. The test body is the list of steps, one line each:
+- **One function per concern**, `verifyCollections`, `verifyFolderFunctionalities`, `verifyReorder`, `verifyExport`, each taking what it needs, mostly `(page, setup)`, and reading the rest from `ctx`; the ones that build a workspace (`verifyCollections`, `verifyImports`) take a location instead. The test body is the list of steps, one line each:
 
 ```typescript
 test('Sidebar actions: welcome view, collections, folders, requests, ...', async ({ workbench, tmpDir }) => {
@@ -126,7 +124,7 @@ From `tests/e2e/utils/fixtures`:
 | `tmpDir` | test | A temporary folder, removed after the test. Collections created in it are outside the workspace, so the sidebar lists them as opened collections that can be removed again. |
 | `pageWithCollections` | test | `page` with the spec's `fixtures/collection` or `fixtures/collections` folder copied to a temp dir and opened in the sidebar. |
 | `context` | test | The Playwright browser context behind `page`. |
-| `vscodeSettings` | option | Extra VS Code settings for the window, set with `test.use`. |
+| `vscodeSettings` | option | Extra VS Code settings for a `page` window, set with `test.use`. `workbench` launches with fixed settings and ignores it. |
 
 The window always has `files.simpleDialog.enable`, `window.dialogStyle: custom` and `window.menuStyle: custom`, so file dialogs, dialogs and menus are rendered inside the workbench DOM and can be driven. Native OS dialogs cannot.
 
@@ -135,14 +133,15 @@ The window always has `files.simpleDialog.enable`, `window.dialogStyle: custom` 
 Specs never hold raw selectors. Three layers do:
 
 - **Locators** live in `buildCommonLocators` (`tests/e2e/utils/page/locators.ts`), grouped by section: `workbench`, `requestUrl`, `auth`, `body`, `grpc`, `timeline`, and so on. Given the sidebar driver it also exposes `sidebar`. A new section is a new group, or a new file whose builder is linked into `buildCommonLocators`, never inline selectors in a spec.
-- **Actions** in `actions.ts` and `assertions.ts` do a thing and wait for its result: `createCollection`, `importCollection`, `sendRequest`, `saveTransientRequest`, `exportPostmanCollection`, `verifyRequestPane`. Most sidebar actions are thin wrappers over the driver.
+- **Actions** in `actions.ts` do a thing and wait for its result: `createCollection`, `importCollection`, `sendRequest`, `saveTransientRequest`, `exportPostmanCollection`. Most sidebar actions are thin wrappers over the driver.
+- **Shared checks** in `assertions.ts` (`verifyRequestPane`, `verifyResponsePane`, `sendRequestAndVerify`) hold the `expect`s several specs would otherwise repeat; it is the one page module that asserts.
 - **The sidebar driver** (`tests/e2e/utils/page/sidebar/index.ts`) is a page object for the tree: row locators by accessible name, expand and collapse, context menu entries, the import review, file dialogs, the save-request picker, drag and drop, Collapse All. `openBrunoSidebar(page)` returns it. Webviews are reached through `activeEditor(page)` and `getWebviewFrame` in `webviews.ts`.
 
 A driver method may be permissive: it must not stop a tester from doing something the extension allows, even if the result is odd. What it must do is wait for the UI to settle before returning, so the next step and the spec's assertion see a stable state.
 
 ## Rules
 
-- **Assertions stay in specs.** `expect` is the pass/fail decision and belongs where the test's intent is visible. Drivers and actions synchronise with `locator.waitFor`, `page.waitForFunction` and polls; they do not assert. The one accepted use of `expect(...).toPass()` inside a driver is as a retry loop around a flaky UI interaction such as a context menu that a repaint closes.
+- **Assertions stay in specs.** `expect` is the pass/fail decision and belongs where the test's intent is visible, or in the shared checks of `assertions.ts`. Drivers and actions synchronise with `locator.waitFor`, `page.waitForFunction` and polls; they do not assert. The one accepted use of `expect(...).toPass()` inside a driver is as a retry loop around a flaky UI interaction such as a context menu that a repaint closes.
 - **Every wait has a sign.** Do not sleep. Find the DOM change that proves the step is done: the row that appears, the attribute that flips, the dialog that hides, the `aria-setsize` that changes. Timeouts are generous (10 to 20 seconds) because VS Code can be slow under load, but the wait ends as soon as the sign shows.
 - **No `for (;;)` loops.** A poll has a deadline and a reason in its error message.
 - **Drivers are not the place for the test's business.** They know rows, menus and dialogs; they do not know what a "collection with two requests" should look like.
@@ -163,7 +162,7 @@ These are the behaviours that cost the most time to learn. Drivers already handl
 
 **Context menus.** Entries are reached by keyboard: open, move focus to the entry, Enter. A repaint can close a menu mid-way, so the driver retries the whole open-focus-enter sequence.
 
-**Commands.** A command is in the palette only if contributed there. Collapse All, for one, exists only in the view title's overflow menu, so drivers run it from that menu.
+**Commands.** A contributed command is in the palette unless a `menus.commandPalette` entry hides it (`"when": "false"`); a hidden command is run from its menu. Drivers run a command the way the user meets it: Collapse All, for one, from the view title's overflow menu.
 
 **Webviews.** A panel is two nested iframes; `getWebviewFrame` finds the right one by a marker element and `activeEditor` gives the active editor's frame. VS Code focuses a webview a moment after showing it, and that late focus closes any quick pick the host just opened: after switching to a webview tab, wait until the iframe holds focus before sending a shortcut that opens a prompt. The webview's own content never grabs focus beyond what the app does.
 
@@ -191,6 +190,6 @@ Common causes, in the order to check them: the wait has the wrong sign; a prompt
 
 ## Configuration
 
-`playwright.config.ts`: `testDir` is `tests/e2e`; test timeout 120 seconds (`test.slow()` triples it for the long sidebar test); expect timeout 15 seconds; one worker; retries and the HTML reporter on CI only; trace on first retry; the test server as `webServer`, reused if already running.
+`playwright.config.ts`: `testDir` is `tests/e2e`; test timeout 120 seconds (`test.slow()` triples it for the long sidebar test); expect timeout 15 seconds; one worker; retries and the HTML reporter on CI only; trace on first retry; the test server as `webServer`, reused if already running (off CI only).
 
 `tests/e2e/tsconfig.json` type-checks the tests separately from the extension.

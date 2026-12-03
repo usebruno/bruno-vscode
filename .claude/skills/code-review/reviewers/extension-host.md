@@ -4,8 +4,8 @@
 
 Adopt the reviewer persona and return findings in the output contract defined in `_contract.md`.
 
-Review the diff against **`.claude/rules/extension-host.md`** (read it; it points to the
-*Direction* section of `.claude/CLAUDE.md`). Report violations with `file:line`, severity:
+Review the diff against **`.claude/rules/extension-host.md`** (read it, and the *Direction*
+section of `.claude/CLAUDE.md`). Report violations with `file:line`, severity:
 
 - **blocker** — a `WebviewPanel` member read after disposal or inside `onDidDispose`; state
   written after an awaited prompt without re-checking that the item or panel is still the one the
@@ -18,7 +18,8 @@ Review the diff against **`.claude/rules/extension-host.md`** (read it; it point
   picker that ignores `CollectionRoot.ignore`.
 - **suggestion** — new `node:fs` / `node:path` or `uri.fsPath` string handling outside
   `utils/filesystem.ts`, the watchers and `ipc/network/`; a `defaultUri` missing on a dialog; a
-  command without its `package.json` entry, `when` clause or `commandPalette` entry; a new panel
+  command without its `package.json` entry or `when` clause, or a menu-only command not hidden
+  from the palette (`menus.commandPalette` with `"when": "false"`); a new panel
   kind not registered with `stateManager` for the save shortcut; a prompt opened right after a
   panel is revealed (VS Code's deferred focus closes it).
 - **suggestion** — a full `fire()` where `fire(element)` would do; a handler that refreshes the

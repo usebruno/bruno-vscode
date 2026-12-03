@@ -16,7 +16,8 @@ never as artifacts of the task or session that produced them.
 
 Nothing enforces the mechanical style here: there is no ESLint or Prettier config and
 `npm run lint` matches no files. So 2-space indent, single quotes (double for JSX/TSX attributes),
-semicolons, spacing around arrows and no space before call parens are read by hand — match the
+semicolons, no trailing commas, parentheses around arrow parameters, spacing around arrows and
+no space before call parens are read by hand — match the
 surrounding file, and note a deviation briefly rather than dwelling. Two rules are always worth
 raising:
 
