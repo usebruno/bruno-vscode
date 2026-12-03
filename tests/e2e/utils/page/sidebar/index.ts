@@ -42,6 +42,8 @@ export interface SidebarLocators {
   /** Every request and folder row currently shown, in display order. */
   collectionItems(): Locator;
   folder(name: string): Locator;
+  /** The message the tree shows while a search filter is on, e.g. `Showing requests matching "bru-r1"`. */
+  searchMessage(text: string): Locator;
   preferencesButton(): Locator;
 }
 
@@ -178,6 +180,7 @@ export class NativeSidebar {
       collectionItem: (name) => this.itemRow(name),
       collectionItems: () => this.row(/^(Folder|App|.* request) /),
       folder: (name) => this.itemRow(name),
+      searchMessage: (text) => this.page.locator('.part.sidebar').getByText(`Showing requests matching "${text}"`),
       preferencesButton: () => this.page.locator('.part.statusbar').getByRole('button', { name: 'Bruno Preferences' })
     };
   }
@@ -510,16 +513,18 @@ export class NativeSidebar {
     await this.quickInputBox().waitFor({ state: 'hidden', timeout: 15_000 });
   }
 
-  /**
-   * Search requests by name. The tree filters as the text is typed; Enter keeps
-   * the filter and closes the search box.
-   */
-  async searchRequests(text: string): Promise<void> {
+  /** Click the Search Requests icon in the view title and resolve to its input box, so the caller can check it before typing. */
+  async selectSearchIcon(): Promise<Locator> {
     await this.titleAction('Search Requests');
 
     const box = this.quickInputBox();
     await box.waitFor({ state: 'visible', timeout: 15_000 });
 
+    return box;
+  }
+
+  /** Type `text` into the open search box. The tree filters as it is typed; Enter keeps the filter and closes the box. */
+  async searchRequests(box: Locator, text: string): Promise<void> {
     await box.fill(text);
     await this.page.keyboard.press('Enter');
     await box.waitFor({ state: 'hidden', timeout: 10_000 });

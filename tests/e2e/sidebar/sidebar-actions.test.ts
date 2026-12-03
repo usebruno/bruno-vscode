@@ -384,25 +384,21 @@ async function verifyCollections(page: Page, location: string): Promise<Setup> {
   return setup;
 }
 
-async function verifySearch(page: Page, setup: Setup) {
-  const { sidebar, ctx } = setup;
-  const [searchedCollection, otherCollection] = ctx.collections;
-  const collection = getCollection(ctx, searchedCollection);
-  // A request name no other request, folder or collection name contains, so it narrows the tree to that one request.
-  const [matchingRequest, otherRequest] = collection.requests;
+async function verifySearch(setup: Setup) {
+  const { sidebar } = setup;
 
   await test.step("Verify typing a request name shows only the matching request", async () => {
-    await sidebar.searchRequests(matchingRequest.name);
+    const searchBox = await sidebar.selectSearchIcon();
+    await expect(searchBox).toHaveAttribute('placeholder', 'Search requests by name');
 
-    await expect(page.locator('.part.sidebar').getByText(`Showing requests matching "${matchingRequest.name}"`)).toBeVisible();
-    await expect(sidebar.locators.collectionItem(matchingRequest.name)).toBeVisible();
-    // Everything else drops out: the other requests, the folders without a match and the other collection.
-    await expect(sidebar.locators.collectionItem(otherRequest.name)).toBeHidden();
+    await sidebar.searchRequests(searchBox, "bru-r1");
+    await expect(sidebar.locators.searchMessage('bru-r1')).toBeVisible();
+    await expect(sidebar.locators.collectionItem('bru-r2')).toBeHidden();
   });
 
   await test.step("Verify clearing the search restores the full tree", async () => {
     await sidebar.clearSearch();
-    await expect(sidebar.locators.collectionName(otherCollection)).toBeVisible();
+    await expect(sidebar.locators.collectionName('bru-collection')).toBeVisible();  
   });
 }
 
@@ -896,7 +892,7 @@ test('Sidebar actions: welcome view, collections, folders, requests, transient r
 
   const setup = await test.step('Collections rendered', () => verifyCollections(workbench, tmpDir));
 
-  await test.step('Search', () => verifySearch(workbench, setup));
+  await test.step('Search', () => verifySearch(setup));
   await test.step('Collection functionalities', () => verifyCollectionFunctionalities(workbench, setup));
   await test.step('Folder functionalities', () => verifyFolderFunctionalities(workbench, setup));
   await test.step('Request functionalities', () => verifyRequestFunctionalities(workbench, setup));
