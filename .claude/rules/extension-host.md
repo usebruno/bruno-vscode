@@ -1,0 +1,121 @@
+---
+paths:
+  - "src/extension/**/*"
+---
+
+# Extension Host
+
+VS Code API code, the request runtime and the host side of the webview protocol. It outlives the UI
+it drives, and it runs wherever VS Code runs a Node extension host: locally, or on the far machine
+over SSH, WSL, a container or a tunnel (`extensionKind: ["workspace"]`, no `browser` entry), with
+the workspace possibly a virtual filesystem. Read it with `.claude/rules/cross-platform.md` (URI
+schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
+
+## The host owns state (the migration, in this scope)
+
+- **A new screen is native first**: a tree view, quick pick, input box, VS Code dialog, status bar
+  item, or a custom editor over a `TextDocument`. The native sidebar
+  (`views/NativeSidebarViewProvider.ts` + `commands/sidebar-commands.ts`) is the reference.
+- **Otherwise a light webview**: the host sends the data it renders, the webview posts user actions
+  back, and the host can send everything again on `onDidChangeViewState` when the panel becomes
+  visible, so the panel is rebuildable without `retainContextWhenHidden`.
+- **Flag** a new `retainContextWhenHidden`, a new panel whose content exists only in the webview,
+  and new state the host could hold but a webview keeps for itself. The seven existing retained
+  panels (`panels/*`, `editors/bruno-editor-provider.ts`) are work in progress, not a finding on
+  code the change does not touch.
+
+## Files and URIs
+
+- New code reaches files through `vscode.workspace.fs` and `vscode.Uri` (`Uri.joinPath`,
+  `uri.path`) and the helpers in `utils/file.ts` (`readText`, `writeText`, `doesItExist`,
+  `isInside`, `isSameDir`, `basename`, `dirname`, `getNextSequenceNumber`). `uri.fsPath` is for
+  handing a local path to a Node API that needs one, never for string handling. `utils/filesystem.ts`
+  and `ipc/network/` are the Node-bound exceptions, as is the collection watcher that feeds them.
+  This discipline also keeps a future web extension host possible for everything outside the
+  request runtime; a `browser` entry is a separate decision that needs a browser runtime first.
+- A collection's config is `opencollection.yml`, `opencollection.yaml` or `bruno.json`: resolve it
+  with `findCollectionConfig`, never by deriving a file name from the format. `CollectionRoot`
+  already carries `uri`, `name`, `format` and `ignore`: pass it along instead of probing the disk
+  again, and apply its `ignore` list wherever folders are listed or offered, pickers included.
+- The extension's own writes come back as watcher events and cause a debounced repaint
+  (`REFRESH_DEBOUNCE_MS`); sidebar commands never refresh the tree by hand, and a flow that reveals
+  or selects after writing must tolerate the second repaint.
+- Clicks that navigate never write to the working tree. Creating a missing config or settings file
+  is a job for the explicit command, behind a flag the click path does not pass.
+- Request `seq` follows the desktop app: the next number is the sibling count plus one.
+
+## Lifecycles and prompts
+
+- A `WebviewPanel`'s members (`webview`, `viewColumn`) throw once the panel is disposed: take
+  references while it is alive, and never touch them in the `onDidDispose` handler.
+- Quick picks, input boxes, dialogs and message buttons outlive the panel or item that opened them.
+  After every awaited prompt, and again after the awaited work that follows it, re-check that the
+  thing the flow started on still exists and is still the same one (for example
+  `transientPanels.get(uid) === panel`) before writing files or recording state. A flow that resumes
+  for a reopened or restored item under the same key must not mark the new one with the old one's
+  outcome.
+- Keyed state that outlives its panel (restore grace periods, saved-panel sets) is cleaned on every
+  exit path; a reopen is given everything needed to rebuild the item, never assumed to be stored.
+- Every registration goes into `context.subscriptions`; the activation-level disposable in
+  `extension.ts` tears down the state manager, watchers and providers. Do not reach for `process`
+  or module-level timers that outlive deactivation.
+
+## Tree view
+
+- `TreeItem.id` is stable across refreshes (the URI string) so expansion and selection survive.
+  `treeView.reveal` is asynchronous and runs after the refresh it needs.
+- `_onDidChangeTreeData.fire(element)` repaints one node; `fire()` re-reads every expanded node.
+  Prefer the element when the changed file is known: the full re-read is what makes watcher
+  updates on big collections slow.
+- `accessibilityInformation`, `description` and `contextValue` are a row's contract with menus,
+  screen readers and the e2e drivers (`Collection <name>`, `Folder <name>`,
+  `HTTP GET request <name>`). A row whose icon cannot show a value (a custom HTTP method) shows it
+  in `description`.
+- Context keys the provider sets (`bruno.sidebar.*`) drive `when` clauses in `package.json`; read
+  the provider's constants before adding another.
+
+## Commands, menus, keybindings, dialogs
+
+- A new command needs its `package.json` entry, its `when` clauses and, if it must be reachable
+  from the palette, a `commandPalette` entry. A menu-only command is not in the palette, and the
+  e2e tests run it from the menu.
+- Keybindings scope on `activeCustomEditorId`, `activeWebviewPanelId` or
+  `focusedView == bruno.nativeSidebarView && !inputFocus`. The save shortcut routes through
+  `stateManager.lastActiveEditorWebview`, so a new panel kind registers itself there.
+- `showOpenDialog` / `showSaveDialog` take a full `defaultUri`; a bare file name opens the dialog
+  at the filesystem root.
+- VS Code focuses a webview after showing it, which closes a quick pick the host just opened:
+  open prompts before revealing a panel, or after the focus has settled.
+
+## Host–webview protocol
+
+- Handlers live in `ipc/<domain>.ts` as `registerHandler('renderer:<verb>', async (args) => …)`,
+  registered from `registerIpcHandlers` in `extension.ts`; a handler file that is never called
+  from there registers nothing. The legacy unprefixed network channels (`send-http-request`, …)
+  mirror the desktop app; new channels take the `renderer:` prefix.
+- `sendToWebview` answers the webview that made the current invoke (the handler registry sets
+  `currentWebview` around each call); `broadcastToAllWebviews` is for global events such as
+  collection changes. Pushes are `main:*`; feature-prefixed channels (`sidebar:*`, `transient:*`)
+  carry the rest. Payload types are the shared ones in `src/utils` and `src/bruno-types`.
+- A handler validates its own arguments: nothing filters channels or payloads before it. It throws
+  on failure and the webview's `invoke` rejects; a user-facing error raised outside an invoke
+  (collection load, script failure) is pushed on `main:display-error`.
+- A listener that needs a collection in the webview store waits for it with the existing helper
+  (`whenCollectionLoads`), never its own retry loop.
+
+## Persistence
+
+- Stores in `store/*` sit on `ExtensionContext.globalState` (set through each store's
+  `setExtensionContext` at activation); scratch files go under `globalStorageUri`. Old keys are
+  migrated in `migration/*`, so a renamed key needs a migration, not a silent reset.
+- Preferences, global environments, cookies, OAuth2 and secrets each have a store module; read it
+  before adding a key, and never log a value from one.
+
+## Tooling and assets
+
+- Build-only libraries go in `devDependencies` (`opentype.js` for `scripts/build-method-icons.mjs`
+  is the precedent). Assets (icons, fonts, images) live in `media/`; `package.json`
+  contributions and `extensionUri` joins point there.
+- The extension bundle is esbuild (`esbuild.extension.mjs`) with `vscode` external and Node
+  built-ins left to the runtime; a new native or platform-specific dependency must survive that
+  bundling and the `.vsix` packaging (`npm run package`).
