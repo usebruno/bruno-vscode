@@ -18,41 +18,25 @@ faster and each reviewer stays scoped to one concern. Each lens lives in its own
 
 ## How to review (orchestration)
 
-1. **Freeze what is reviewed as a pair of Git object IDs, `FROM` and `TO`.** Review only what
-   changed — never untouched code. Every mode below ends in such a pair, and everything a
-   reviewer reads comes from it: the diff (`git diff "$FROM" "$TO" -- <globs>`), the changed paths
-   (`git diff --name-only "$FROM" "$TO"`) and the code around a change (`git show "${TO}:<path>"`,
-   `git grep <pattern> "$TO"`). Never the working tree: it can change mid-review, and it can hold
-   edits that are not part of what is reviewed. Object IDs never change, so every reviewer sees
-   the same bytes. (Write `"${TO}:<path>"` with braces: zsh reads `$TO:h…` as a modifier.)
-   - **Committed range** (default). Update the base first (`git fetch` and confirm the local
-     `main` is current): a stale base inflates the diff with already-merged changes and wastes a
-     full fan-out. Then `FROM=$(git merge-base main HEAD)` and `TO=$(git rev-parse HEAD)`: the
-     same range as `main...HEAD`, pinned.
-   - **Uncommitted work.** Build trees of the staged and the working state from a throwaway copy
-     of the index, so the real index (and whatever the user has staged) is never touched:
-     ```bash
-     TMP_INDEX=$(mktemp) && cp "$(git rev-parse --git-path index)" "$TMP_INDEX"
-     HEAD_SHA=$(git rev-parse HEAD)
-     STAGED=$(GIT_INDEX_FILE="$TMP_INDEX" git write-tree)  # what a commit now would contain
-     GIT_INDEX_FILE="$TMP_INDEX" git add -A                  # + unstaged and untracked, minus ignored
-     WORK=$(GIT_INDEX_FILE="$TMP_INDEX" git write-tree)
-     rm -f "$TMP_INDEX"
-     ```
-     Staged work is `FROM=$HEAD_SHA TO=$STAGED`; unstaged work, untracked files included, is
-     `FROM=$STAGED TO=$WORK`. A review of all uncommitted work is both pairs, reviewed and
-     reported separately: a single `HEAD`-to-`WORK` diff would hide a staged edit that an
-     unstaged one reverses.
-2. **Enumerate changed files** — `git diff --name-only "$FROM" "$TO"` for each pair. Skip a lens
+1. **Fix what is reviewed before fanning out.** Review only what changed — never untouched code.
+   The reviewers run in parallel and must all see the same input, so settle it once and hand
+   them commit or tree IDs, never `main`, `HEAD` or the files on disk, which can move mid-review.
+   - **Committed range** (default): the branch against the point where it left `main`. Make sure
+     the local `main` is current first: a stale base pulls already-merged changes into the diff
+     and wastes a full fan-out.
+   - **Uncommitted work**: snapshot the staged and the working state without touching the user's
+     index — what they have staged is theirs. When both are in scope, review them as two diffs,
+     `HEAD` to staged and staged to working: one net diff hides a staged edit that an unstaged
+     one reverts. If the snapshot fails, stop rather than review part of it.
+2. **Enumerate changed files** from the same IDs, counting both paths of a moved file. Skip a lens
    whose scope is untouched (no `src/webview/**` change → skip `webview.md`; no `tests/e2e/**`
    change → skip `e2e-tests.md`). Never skip the lenses scoped to all files, and never skip
    `app-parity.md` for a small diff — a one-file change is exactly the shape it catches.
 3. **Fan out the reviewers in parallel.** In a *single message*, launch one `Agent`
    (subagent_type `Explore` or `general-purpose`) per in-scope reviewer. Give each this briefing:
-   - The resolved `FROM` and `TO` IDs (both pairs, labelled staged and unstaged, for a review of
-     all uncommitted work), the rule that the diff, the paths and the surrounding code all come
-     from those IDs and not from the working tree, and the file globs it owns (the reviewer
-     file's "Scope" line).
+   - The IDs from step 1 (both diffs, labelled staged and unstaged, for all uncommitted work),
+     that the surrounding code is read from the revision under review rather than from disk, and
+     the file globs it owns (the reviewer file's "Scope" line).
    - "Read `.claude/skills/code-review/reviewers/_contract.md` for the shared persona and output
      contract, then `.claude/skills/code-review/reviewers/<file>` and any rule or source file it
      points to (`CODING_STANDARDS.md`, `.claude/rules/*.md`, `.claude/CLAUDE.md`), which hold

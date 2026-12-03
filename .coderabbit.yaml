@@ -73,5 +73,12 @@ reviews:
         - Parallel safety. Every test works at two workers: no shared temp folders, no fixed ports beyond the test server's, no dependence on another test's collections or window state; `workbench` is shared within a worker, so a test leaves the window as it found it.
         - Hygiene. No `test.only`, `page.pause()` or leftover debug logging; `test.skip` and `test.fixme` carry a reason; fixture files live under the area's `fixtures/` folder and anything that cannot be committed (a zip) is built at run time; requests target `TEST_SERVER_LOCAL_URL` first and the hosted testbench only for what the local server lacks, with a missing endpoint added to `tests/e2e/server`.
         - Verification. The PR says which specs ran; a change to a driver or action names the specs that exercise it. The full suite is not run locally.
+    - path: '.claude/**'
+      instructions: |
+        Instructions for AI agents (Claude Code rules, skills and reviewer lenses), not code that runs. The agent reading them knows Git, the shell and TypeScript, sees each command's output and stops on errors, so these files state the project's decisions and constraints and leave the commands to the agent. Review them for:
+        - Facts that are wrong about this repo: a path, symbol, script, setting or behaviour that does not match the code.
+        - Instructions that would lead an agent to cause harm or a wrong result: touching the user's staging or uncommitted work, losing data, exposing secrets, skipping a check the rules require.
+        - Contradictions with another rule, `CODING_STANDARDS.md` or this file.
+        Do not ask for shell-level hardening (exit codes, quoting, the failure modes of individual commands), for edge cases an agent handles by reading the output, or for commands where a stated goal is enough.
 chat:
   auto_reply: true
