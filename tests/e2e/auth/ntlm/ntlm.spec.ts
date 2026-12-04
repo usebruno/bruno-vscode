@@ -33,7 +33,7 @@ test.describe('NTLM auth', () => {
     await importCollection(sidebar, path.resolve(__dirname, 'fixtures/ntlm-collection.json'), tmpDir, collectionName);
     // Each request opens in its own webview, which would cover the next one's Send button, so close it first.
     let openTab: string | undefined;
-    const sendTo = async (requestName: string, expectedStatus: number) => {
+    const sendTo = async (requestName: string, expectedStatus: Parameters<typeof sendRequest>[1]) => {
       if (openTab) {
         await closeEditorTab(page, openTab);
       }
