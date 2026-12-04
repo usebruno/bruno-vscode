@@ -145,7 +145,7 @@ export type Setup = {
 
 // Builds the workspace. Collections go in `location`, by default a fresh temp folder outside the
 // workspace, so the sidebar lists them as opened collections and they can be removed from it afterwards.
-// A collection with a `location` of its own goes there instead.
+// A collection with a `location` of its own goes there instead, relative to `location`; its folders are created.
 export async function createSetup<const EnvName extends string = never>(
   config: Config<EnvName>,
   page: Page,
@@ -172,6 +172,12 @@ export async function createSetup<const EnvName extends string = never>(
       const target = typeof collection.location === 'object'
         ? { from: path.resolve(location, collection.location.from), to: path.resolve(location, collection.location.to) }
         : path.resolve(location, collection.location ?? '.');
+
+      // The folder dialog accepts only folders that exist, so the ones a location names are made first.
+      for (const folder of typeof target === 'object' ? [target.from, target.to] : [target]) {
+        fs.mkdirSync(folder, { recursive: true });
+      }
+
       await createCollectionV2(sidebar, ctx, collection.name, target, collection.format)
 
       verifyGitignore(ctx, collection.name)
