@@ -384,6 +384,24 @@ async function verifyCollections(page: Page, location: string): Promise<Setup> {
   return setup;
 }
 
+async function verifySearch(setup: Setup) {
+  const { sidebar, ctx } = setup;
+
+  await test.step("Verify typing a request name shows only the matching request", async () => {
+    await sidebar.searchRequests("bru-r1");
+    await expect(sidebar.locators.searchMessage('bru-r1')).toBeVisible();
+    await expect(sidebar.locators.collectionItem('bru-r1')).toBeVisible();
+    await expect(sidebar.locators.collectionItem('bru-r2')).toBeHidden();
+  });
+
+  await test.step("Verify clearing the search restores the full tree", async () => {
+    await sidebar.clearSearch();
+    for (const name of ctx.collections) {
+      await expect(sidebar.locators.collectionName(name)).toBeVisible();
+    }
+  });
+}
+
 async function verifyCollectionFunctionalities(page: Page, setup: Setup) {
   const { sidebar, ctx } = setup;
 
@@ -874,6 +892,7 @@ test('Sidebar actions: welcome view, collections, folders, requests, transient r
 
   const setup = await test.step('Collections rendered', () => verifyCollections(workbench, tmpDir));
 
+  await test.step('Search', () => verifySearch(setup));
   await test.step('Collection functionalities', () => verifyCollectionFunctionalities(workbench, setup));
   await test.step('Folder functionalities', () => verifyFolderFunctionalities(workbench, setup));
   await test.step('Request functionalities', () => verifyRequestFunctionalities(workbench, setup));

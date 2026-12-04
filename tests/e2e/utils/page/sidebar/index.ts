@@ -42,6 +42,7 @@ export interface SidebarLocators {
   /** Every request and folder row currently shown, in display order. */
   collectionItems(): Locator;
   folder(name: string): Locator;
+  searchMessage(text: string): Locator;
   preferencesButton(): Locator;
 }
 
@@ -178,6 +179,7 @@ export class NativeSidebar {
       collectionItem: (name) => this.itemRow(name),
       collectionItems: () => this.row(/^(Folder|App|.* request) /),
       folder: (name) => this.itemRow(name),
+      searchMessage: (text) => this.page.locator('.part.sidebar').getByText(`Showing requests matching "${text}"`),
       preferencesButton: () => this.page.locator('.part.statusbar').getByRole('button', { name: 'Bruno Preferences' })
     };
   }
@@ -508,6 +510,36 @@ export class NativeSidebar {
     await this.answerFileDialog(collectionPath, 'directory');
 
     await this.quickInputBox().waitFor({ state: 'hidden', timeout: 15_000 });
+  }
+
+  /**
+   * Search requests by name: click the Search Requests icon, type `text`, and press Enter.
+   * The tree filters as it is typed; Enter keeps the filter and closes the box.
+   */
+  async searchRequests(text: string): Promise<void> {
+    await this.titleAction('Search Requests');
+
+    // The quick input widget is shared by every prompt, so confirm the visible input is the search prompt by its placeholder.
+    const box = this.quickInputBox();
+    await box.waitFor({ state: 'visible', timeout: 15_000 });
+
+    const placeholder = await box.getAttribute('placeholder');
+    if (placeholder !== 'Search requests by name') {
+      throw new Error(`Expected the search prompt, but the quick input placeholder is "${placeholder}"`);
+    }
+
+    await box.fill(text);
+    await this.page.keyboard.press('Enter');
+    await box.waitFor({ state: 'hidden', timeout: 10_000 });
+  }
+
+  /** Clear the active search with the view title's Clear Search action, which only shows while a filter is on. */
+  async clearSearch(): Promise<void> {
+    const clearButton = this.titleActionButton('Clear Search');
+
+    await clearButton.waitFor({ state: 'visible', timeout: 10_000 });
+    await this.titleAction('Clear Search');
+    await clearButton.waitFor({ state: 'hidden', timeout: 10_000 });
   }
 
   async newTransientRequest(type: TransientRequestKind, curl?: string): Promise<Frame> {
