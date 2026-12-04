@@ -293,7 +293,6 @@ function setupTransientPanel(
   const webview = panel.webview;
 
   webview.options = WebviewHelper.getWebviewOptions(context.extensionUri);
-  panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'bruno-icon.png');
 
   transientPanels.set(itemUid, panel);
   webview.html = WebviewHelper.getHtmlForWebview(webview, context.extensionUri);
