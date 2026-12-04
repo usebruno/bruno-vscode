@@ -968,8 +968,14 @@ function pickCollectionFormat(location?: vscode.Uri): Promise<CollectionFormat |
       picker.hide();
     });
 
+    // With a filter that matches no format nothing is selected, and Enter is ignored as `showQuickPick` does.
     picker.onDidAccept(() => {
-      result = picker.selectedItems[0]?.value;
+      const [selected] = picker.selectedItems;
+      if (!selected) {
+        return;
+      }
+
+      result = selected.value;
       picker.hide();
     });
 

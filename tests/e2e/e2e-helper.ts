@@ -14,7 +14,7 @@ export type KeyValue<T = string | number | boolean> = {
   [k: string]: T,
 }
 
-export type Location = {
+export type CollectionLocation = {
   from: string;
   to: string;
 } | string;
@@ -69,7 +69,7 @@ type EnvConfig<EnvName extends string = string> = {
 type CollectionConfig<EnvName extends string = string> = {
   format: FileFormat,
   name: string,
-  location?: Location,
+  location?: CollectionLocation,
   vars?: KeyValue,
   headers?: KeyValue,
   presets?: { requestUrl?: string },

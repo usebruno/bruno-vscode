@@ -1,5 +1,4 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import AdmZip from 'adm-zip';
 import type { Frame, Locator, Page } from '@playwright/test';
@@ -63,8 +62,8 @@ const workspace: Workspace = {
     {
       name: 'yml-collection',
       format: 'yml',
-      // Chosen in the OS temp folder first, then changed to the setup's location through the format step's Back button.
-      location: { from: os.tmpdir(), to: '.' },
+      // Chosen in a folder of the setup's location first, then changed to the location itself through the format step's Back button.
+      location: { from: 'first-pick', to: '.' },
       folders: [
         { name: 'yml-f1', requests: [{ name: 'yml-f1-r1', url: `${TEST_SERVER_LOCAL_URL}/ping`, type: 'HTTP', method: 'GET' }] },
         { name: 'yml-f2', requests: [{ name: 'yml-f2-r1', url: `${TEST_SERVER_LOCAL_URL}/api/echo/json`, type: 'GraphQL', method: 'POST' }] },

@@ -2,7 +2,7 @@ import * as path from 'path';
 import { Frame, Locator, Page, expect } from '@playwright/test';
 import { buildCommonLocators } from '../locators';
 import { activeEditor, getWebviewFrame } from '../webviews';
-import type { Location } from '../../../e2e-helper';
+import type { CollectionLocation } from '../../../e2e-helper';
 
 /**
  * The sidebar driver: how specs and the shared actions talk to the Bruno
@@ -277,9 +277,10 @@ export class NativeSidebar {
   private async answerFileDialog(target: string | undefined, kind: 'file' | 'directory'): Promise<void> {
     const box = this.quickInputBox();
     await box.waitFor({ state: 'visible', timeout: 15_000 });
-    // Make sure the box is the file dialog's and not left over from a previous prompt: only the dialog
-    // pre-fills a path, its start folder, and that path ends in a separator.
-    await expect(box).toHaveValue(/[\\\/]$/);
+    // The widget is reused from the previous prompt, and the dialog fills in its
+    // starting folder (which ends in a separator) a moment after opening. Text typed
+    // before that is taken as relative to that folder, so wait for it.
+    await expect(box).toHaveValue(/[\\/]$/);
     await this.page.locator('.quick-input-list .monaco-list-row').first().waitFor({ timeout: 15_000 });
 
     if (target === undefined) {
@@ -292,8 +293,9 @@ export class NativeSidebar {
     // The dialog moves its listing to the typed path on its own time, and Enter pressed before that
     // move is done only completes it, leaving the dialog open. So the answer is repeated until the
     // dialog is gone: hidden, or taken over by the next prompt, whose box no longer holds the path.
+    // The dialog may rewrite the case of what was typed (a Windows drive letter), so case is ignored.
     await expect(async () => {
-      await box.fill(value);
+      await box.fill(value, { timeout: 5_000 });
       await expect(box).toHaveValue(value);
 
       if (kind === 'file') {
@@ -307,7 +309,7 @@ export class NativeSidebar {
       await this.page.waitForFunction((typed) => {
         const input = document.querySelector<HTMLInputElement>('.quick-input-widget .quick-input-box input');
 
-        return !input?.offsetParent || input.value !== typed;
+        return !input?.offsetParent || input.value.toLowerCase() !== typed.toLowerCase();
       }, value, { timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
   }
@@ -417,15 +419,13 @@ export class NativeSidebar {
    * folder dialog's default (the workspace) is accepted. `location` can also be
    * an object if a location change has to be triggered
    */
-  async createCollection(name: string, location: Location | undefined, format: FileFormat): Promise<void> {
+  async createCollection(name: string, location: CollectionLocation | undefined, format: FileFormat): Promise<void> {
     await this.titleAction('Create Collection');
     await this.answerInputBox('Collection name', name);
 
     let target = location;
     if (typeof target === 'object') {
-      await this.answerFileDialog(target.from, 'directory');
-      await this.page.locator('.quick-input-widget .quick-input-title').filter({ hasText: target.from }).waitFor({ timeout: 15_000 });
-      await this.page.locator('.quick-input-widget .quick-input-left-action-bar .codicon-quick-input-back').click();
+      await this.pickLocationThenBack(target.from);
       target = target.to;
     }
 
@@ -433,6 +433,20 @@ export class NativeSidebar {
     await this.pickQuickItem(FORMAT_LABELS[format]);
 
     await this.collectionRow(name).waitFor({ state: 'visible', timeout: 15_000 });
+  }
+
+  /** Pick `from` in the folder dialog, press the format step's Back button and wait for the dialog to reopen at `from`. */
+  private async pickLocationThenBack(from: string): Promise<void> {
+    await this.answerFileDialog(from, 'directory');
+    await this.page.locator('.quick-input-widget .quick-input-title').filter({ hasText: from }).waitFor({ timeout: 15_000 });
+    await this.page.locator('.quick-input-widget .quick-input-left-action-bar .codicon-quick-input-back').click();
+
+    // The reopened dialog starts at the folder picked before, not at the workspace.
+    await this.page.waitForFunction((folder) => {
+      const input = document.querySelector<HTMLInputElement>('.quick-input-widget .quick-input-box input');
+
+      return input?.value.toLowerCase() === folder.toLowerCase();
+    }, from + path.sep, { timeout: 15_000 });
   }
 
   /** Import one file into `location` and wait for its row. */
@@ -526,7 +540,7 @@ export class NativeSidebar {
           }
 
           // A value ending in a path separator, `/` or `\`, is the folder the location dialog fills in.
-          return input && /[\\\/]$/.test(input.value) ? 'location' : null;
+          return input && /[\\/]$/.test(input.value) ? 'location' : null;
         }, undefined, { timeout: 15_000 });
 
         if (await prompt.jsonValue() === 'grouping') {

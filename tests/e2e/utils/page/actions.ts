@@ -10,20 +10,20 @@ import { openBrunoSidebar } from './sidebar';
 import { GRPC_SERVER_URL } from '../urls';
 import type { Context } from '../../context';
 import type { VSCodeFixture, VSCodeOptions } from '../fixtures';
-import type { AuthFields, AuthMode, CollectionSettingsConfig, KeyValue, Location, ResponsePaneTab } from '../../e2e-helper';
+import type { AuthFields, AuthMode, CollectionSettingsConfig, KeyValue, CollectionLocation, ResponsePaneTab } from '../../e2e-helper';
 
 // Webview panel helpers and the sidebar driver live in their own modules; re-exported so specs keep their imports.
 export { activeEditor, getWebviewFrame, getWebviewByTitle, mockIpcInvoke, mockBrowseFiles } from './webviews';
 export { openBrunoSidebar, type Sidebar } from './sidebar';
 
 /**
- * @deprecated
- *  Create `<location>/<name>` from the sidebar and wait for its row; a `LocationChange` is changed through the format step's Back button. 
- * */
+ * @deprecated use createCollectionV2
+ * Create `<location>/<name>` from the sidebar and wait for its row.
+ */
 export async function createCollection(
   sidebar: Sidebar,
   name: string,
-  location: Location | undefined,
+  location: string | undefined,
   format: FileFormat = 'yml'
 ): Promise<void> {
   await sidebar.createCollection(name, location, format);
@@ -95,10 +95,10 @@ export async function saveTransientRequest(page: Page, sidebar: Sidebar, from: s
   await sidebar.answerSaveRequest(name, options);
 }
 
-/** 
+/**
  * @deprecated use createRequestV2
- * Create a saved request in `collectionName` (or in `opts.folder` inside it) and wait for its row. 
- * */
+ * Create a saved request in `collectionName` (or in `opts.folder` inside it) and wait for its row.
+ */
 export async function createRequestByType(
   sidebar: Sidebar,
   collectionName: string,
@@ -250,13 +250,13 @@ type RequestMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 /**
  * Create `<location>/<name>` and wait for its row; the collection is recorded
- * in `ctx` for the other V2 helpers, under the `to` folder of a `LocationChange`.
+ * in `ctx` for the other V2 helpers, under the `to` folder of a `{ from, to }` location.
  */
 export async function createCollectionV2(
   sidebar: Sidebar,
   ctx: Context,
   name: string,
-  location: Location,
+  location: CollectionLocation,
   fileFormat: FileFormat = 'yml'
 ): Promise<void> {
   await sidebar.createCollection(name, location, fileFormat);
