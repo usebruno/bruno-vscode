@@ -133,7 +133,7 @@ The window always has `files.simpleDialog.enable`, `window.dialogStyle: custom` 
 Specs never hold raw selectors. Three layers do:
 
 - **Locators** live in `buildCommonLocators` (`tests/e2e/utils/page/locators.ts`), grouped by section: `workbench`, `requestUrl`, `auth`, `body`, `grpc`, `timeline`, and so on. Given the sidebar driver it also exposes `sidebar`. A new section is a new group, or a new file whose builder is linked into `buildCommonLocators`, never inline selectors in a spec.
-- **Actions** in `actions.ts` do a thing and wait for its result: `createCollection`, `importCollection`, `sendRequest`, `saveTransientRequest`, `exportPostmanCollection`. Most sidebar actions are thin wrappers over the driver.
+- **Actions** in `actions.ts` do a thing and wait for its result: `createCollectionV2`, `importCollection`, `sendRequest`, `saveTransientRequest`, `exportPostmanCollection`. Most sidebar actions are thin wrappers over the driver.
 - **Shared checks** in `assertions.ts` (`verifyRequestPane`, `verifyResponsePane`, `sendRequestAndVerify`) hold the `expect`s several specs would otherwise repeat; it is the one page module that asserts.
 - **The sidebar driver** (`tests/e2e/utils/page/sidebar/index.ts`) is a page object for the tree: row locators by accessible name, expand and collapse, context menu entries, the import review, file dialogs, the save-request picker, drag and drop, Collapse All. `openBrunoSidebar(page)` returns it. Webviews are reached through `activeEditor(page)` and `getWebviewFrame` in `webviews.ts`.
 
