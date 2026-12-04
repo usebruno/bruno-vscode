@@ -116,6 +116,9 @@ async function updateNameInFile(uri: vscode.Uri, kind: 'request' | 'folder' | 'c
 /** The New Request picker's entries: a kind of empty request, or one filled from a curl command. */
 type NewRequestType = RequestKind | 'curl';
 
+/** What `pickCollectionFormat` resolves to when its Back button is pressed. */
+const BACK = Symbol('back');
+
 const REQUEST_TYPES: (vscode.QuickPickItem & { value: NewRequestType })[] = [
   { label: 'HTTP', value: 'http' },
   { label: 'GraphQL', value: 'graphql' },
@@ -559,12 +562,18 @@ async function handleCreateCollection(
     return;
   }
 
-  const location = await pickCollectionLocation(provider, 'Where should the collection be created?');
-  if (!location) {
-    return;
-  }
+  // The format step has a Back button, which reopens the folder dialog where it was left.
+  let location: vscode.Uri | undefined;
+  let format: CollectionFormat | typeof BACK | undefined;
+  do {
+    location = await pickCollectionLocation(provider, 'Where should the collection be created?', location);
+    if (!location) {
+      return;
+    }
 
-  const format = await pickCollectionFormat();
+    format = await pickCollectionFormat(location);
+  } while (format === BACK);
+
   if (!format) {
     return;
   }
@@ -901,15 +910,23 @@ function reviewImportCandidates(initial: ImportCandidate[]): Promise<ImportCandi
   });
 }
 
-/** A folder to create a collection in; refuses one inside a collection already shown, which the tree would hide. */
-async function pickCollectionLocation(provider: NativeSidebarViewProvider, title: string): Promise<vscode.Uri | undefined> {
+/**
+ * A folder to create a collection in; refuses one inside a collection already
+ * shown, which the tree would hide. The dialog opens at `defaultUri`, else at
+ * the workspace.
+ */
+async function pickCollectionLocation(
+  provider: NativeSidebarViewProvider,
+  title: string,
+  defaultUri: vscode.Uri | undefined = vscode.workspace.workspaceFolders?.[0]?.uri
+): Promise<vscode.Uri | undefined> {
   const [location] = await vscode.window.showOpenDialog({
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: false,
     openLabel: 'Create Here',
     title,
-    defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri
+    defaultUri
   }) ?? [];
   if (!location) {
     return undefined;
@@ -923,15 +940,46 @@ async function pickCollectionLocation(provider: NativeSidebarViewProvider, title
   return location;
 }
 
-async function pickCollectionFormat(): Promise<CollectionFormat | undefined> {
-  const format = await vscode.window.showQuickPick<vscode.QuickPickItem & { value: CollectionFormat }>(
-    [
-      { label: 'OpenCollection (YAML)', description: 'Industry-standard YAML format (.yml files)', value: 'yml' },
-      { label: 'BRU', description: "Bruno's native file format (.bru files)", value: 'bru' }
-    ],
-    { placeHolder: 'File format for the requests in this collection' }
-  );
-  return format?.value;
+/**
+ * The file format for a new collection. Given the `location` it goes in, the
+ * picker names it and offers a Back button to change it, resolving to `BACK`.
+ * Resolves to undefined when dismissed.
+ */
+function pickCollectionFormat(): Promise<CollectionFormat | undefined>;
+function pickCollectionFormat(location: vscode.Uri): Promise<CollectionFormat | typeof BACK | undefined>;
+function pickCollectionFormat(location?: vscode.Uri): Promise<CollectionFormat | typeof BACK | undefined> {
+  const picker = vscode.window.createQuickPick<vscode.QuickPickItem & { value: CollectionFormat }>();
+  picker.items = [
+    { label: 'OpenCollection (YAML)', description: 'Industry-standard YAML format (.yml files)', value: 'yml' },
+    { label: 'BRU', description: "Bruno's native file format (.bru files)", value: 'bru' }
+  ];
+  picker.placeholder = 'File format for the requests in this collection';
+
+  if (location) {
+    picker.title = `Location: ${location.fsPath}`;
+    picker.buttons = [vscode.QuickInputButtons.Back];
+  }
+
+  return new Promise((resolve) => {
+    let result: CollectionFormat | typeof BACK | undefined;
+
+    picker.onDidTriggerButton(() => {
+      result = BACK;
+      picker.hide();
+    });
+
+    picker.onDidAccept(() => {
+      result = picker.selectedItems[0]?.value;
+      picker.hide();
+    });
+
+    picker.onDidHide(() => {
+      resolve(result);
+      picker.dispose();
+    });
+
+    picker.show();
+  });
 }
 
 /** Put a collection that was just written on disk into the tree and select it. */

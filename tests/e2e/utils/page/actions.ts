@@ -10,17 +10,20 @@ import { openBrunoSidebar } from './sidebar';
 import { GRPC_SERVER_URL } from '../urls';
 import type { Context } from '../../context';
 import type { VSCodeFixture, VSCodeOptions } from '../fixtures';
-import type { AuthFields, AuthMode, CollectionSettingsConfig, KeyValue, ResponsePaneTab } from '../../e2e-helper';
+import type { AuthFields, AuthMode, CollectionSettingsConfig, KeyValue, Location, ResponsePaneTab } from '../../e2e-helper';
 
 // Webview panel helpers and the sidebar driver live in their own modules; re-exported so specs keep their imports.
 export { activeEditor, getWebviewFrame, getWebviewByTitle, mockIpcInvoke, mockBrowseFiles } from './webviews';
 export { openBrunoSidebar, type Sidebar } from './sidebar';
 
-/** Create `<location>/<name>` from the sidebar and wait for its row. */
+/**
+ * @deprecated
+ *  Create `<location>/<name>` from the sidebar and wait for its row; a `LocationChange` is changed through the format step's Back button. 
+ * */
 export async function createCollection(
   sidebar: Sidebar,
   name: string,
-  location: string | undefined,
+  location: Location | undefined,
   format: FileFormat = 'yml'
 ): Promise<void> {
   await sidebar.createCollection(name, location, format);
@@ -92,7 +95,10 @@ export async function saveTransientRequest(page: Page, sidebar: Sidebar, from: s
   await sidebar.answerSaveRequest(name, options);
 }
 
-/** Create a saved request in `collectionName` (or in `opts.folder` inside it) and wait for its row. */
+/** 
+ * @deprecated use createRequestV2
+ * Create a saved request in `collectionName` (or in `opts.folder` inside it) and wait for its row. 
+ * */
 export async function createRequestByType(
   sidebar: Sidebar,
   collectionName: string,
@@ -242,23 +248,26 @@ export async function openCollectionRunner(sidebar: Sidebar, collectionName: str
 
 type RequestMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
-/** Create `<location>/<name>` and wait for its row; the collection is recorded in `ctx` for the other V2 helpers. */
+/**
+ * Create `<location>/<name>` and wait for its row; the collection is recorded
+ * in `ctx` for the other V2 helpers, under the `to` folder of a `LocationChange`.
+ */
 export async function createCollectionV2(
   sidebar: Sidebar,
   ctx: Context,
   name: string,
-  location: string,
+  location: Location,
   fileFormat: FileFormat = 'yml'
 ): Promise<void> {
   await sidebar.createCollection(name, location, fileFormat);
-  ctx.addCollection(name, location, fileFormat);
+  ctx.addCollection(name, typeof location === 'object' ? location.to : location, fileFormat);
 }
 
 /**
  * Create a request in the collection root with its method set, and resolve to
  * its editor. The sidebar writes a request under its name as soon as it is
  * created, so the name is given here. The URL and any other edits are the
- * caller's, saved with `saveRequestV2`.
+ * caller's, saved with `saveRequest`.
  */
 export async function createRequestV2(
   page: Page,
@@ -308,15 +317,6 @@ export async function clearField(field: Locator) {
   await field.press('ControlOrMeta+a');
 
   await field.press('Backspace');
-}
-
-/** Save the edits in the request's editor and wait for the confirmation; resolves to the same editor, still open. */
-export async function saveRequestV2(page: Page, webview: FrameLocator): Promise<FrameLocator> {
-  // Focus the pane first so the save shortcut reaches it.
-  await webview.locator('.input-container .CodeMirror').first().click();
-  await saveRequest(page);
-
-  return webview;
 }
 
 /** Delete a saved request through its row menu and the confirm dialog; the row is gone when this resolves. */
@@ -944,10 +944,14 @@ export async function closeAllEditors(page: Page): Promise<void> {
   await expect(page.locator('.tabs-container .tab')).toHaveCount(0);
 }
 
-export async function saveRequest(page: Page): Promise<void> {
+/** Save the request in `editor`, the active one by default, and wait for the confirmation; resolves to that editor, still open. */
+export async function saveRequest(page: Page, editor: FrameLocator = activeEditor(page)): Promise<FrameLocator> {
+  // Focus the pane first so the save shortcut reaches it.
+  await editor.locator('.input-container .CodeMirror').first().click();
   await saveFileByKeyboard(page);
-  await expect(activeEditor(page).getByText('Request saved successfully').last()).toBeVisible({ timeout: 3000 });
-  await page.waitForTimeout(200);
+  await editor.getByText('Request saved successfully').last().waitFor({ timeout: 3_000 });
+
+  return editor;
 }
 
 /**
