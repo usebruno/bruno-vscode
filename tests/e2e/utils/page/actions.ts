@@ -975,7 +975,7 @@ export async function closeEditorTab(page: Page, title: string, unsavedChoice?: 
     return;
   }
 
-  await expect(tab).toHaveCount(0, { timeout: 2_000 });
+  await tab.waitFor({ state: 'detached', timeout: 2_000 });
 }
 
 /**

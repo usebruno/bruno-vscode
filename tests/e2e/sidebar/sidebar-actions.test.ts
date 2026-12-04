@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import AdmZip from 'adm-zip';
 import type { Frame, Locator, Page } from '@playwright/test';
@@ -11,6 +12,7 @@ import {
   cloneCollection,
   cloneRequest,
   closeAllEditors,
+  closeEditorTab,
   collapseCollection,
   collapseFolder,
   copyItem,
@@ -34,8 +36,10 @@ import {
   renameItem,
   runCommand,
   saveTransientRequest,
+  setRequestUrl,
   takeScreenshot,
 } from '../utils/page/actions';
+import { verifyEditorTabDirty } from '../utils/page/assertions';
 import { buildCommonLocators } from '../utils/page/locators';
 import type { TransientRequestKind } from '../utils/page/sidebar';
 import { GRPC_SERVER_URL, TEST_SERVER_LOCAL_URL, WS_SERVER_URL } from '../utils/urls';
@@ -712,6 +716,140 @@ async function verifyTransientRequests(page: Page, setup: Setup) {
   // clear any pending notifications
   await runCommand(page, 'Notifications: Hide Notifications');
   await expect(page.locator('.notifications-center')).toBeHidden();
+
+  await verifyTransientUnsavedChanges(page, setup);
+}
+
+async function verifyTransientUnsavedChanges(page: Page, setup: Setup) {
+  const { sidebar, ctx } = setup;
+  const { workbench } = buildCommonLocators(page);
+  const [first, second] = ctx.collections;
+  const url = `${TEST_SERVER_LOCAL_URL}/api/echo/json?page=2`;
+  const collectionPicker = workbench.quickInputBoxByPlaceholder('Collection to save');
+
+  const savedFile = (collection: string, request: string) => {
+    const { location, format } = ctx.getCollection(collection);
+    return path.join(location, collection, `${request}.${format}`);
+  };
+
+  // Requests are numbered past closed ones still in their undo window, so read the title.
+  const openRequest = async () => {
+    const pane = await newTransientRequest(sidebar, 'HTTP');
+    const title = (await workbench.activeEditorTabLabel().innerText()).trim();
+    return { pane, title };
+  };
+
+  await test.step("Verify the dot follows the request's changes", async () => {
+    // A new request opens clean; an edit shows the dot, and clearing the URL again clears it.
+    const { pane, title } = await openRequest();
+    await verifyEditorTabDirty(page, title, false);
+
+    await setRequestUrl(page, pane, url);
+    await verifyEditorTabDirty(page, title, true);
+
+    await setRequestUrl(page, pane, '');
+    await verifyEditorTabDirty(page, title, false);
+
+    // Clean, it closes without asking to save.
+    await closeEditorTab(page, title);
+    await expect(workbench.editorTab(title)).toHaveCount(0);
+  })
+
+  await test.step("Verify Don't Save on close discards the request", async () => {
+    // Closing an edited request asks to save; Don't Save closes it.
+    const { pane, title } = await openRequest();
+    await setRequestUrl(page, pane, url);
+
+    await closeEditorTab(page, title, "Don't Save");
+
+    await expect(workbench.editorTab(title)).toHaveCount(0);
+    await expect(collectionPicker).toBeHidden();
+  })
+
+  await test.step("Verify cancelling Save on close keeps the request open and unsaved", async () => {
+    // Save, then Escape at the collection picker: the tab stays, still dirty.
+    const { pane, title } = await openRequest();
+    await setRequestUrl(page, pane, url);
+
+    await closeEditorTab(page, title, 'Save');
+    await expect(collectionPicker).toHaveAttribute('placeholder', `Collection to save "${title}" in`);
+    await page.keyboard.press('Escape');
+
+    await expect(collectionPicker).toBeHidden();
+    await expect(workbench.editorTab(title)).toBeVisible();
+    await verifyEditorTabDirty(page, title, true);
+
+    // Cleanup
+    await closeEditorTab(page, title, "Don't Save");
+  })
+
+  await test.step("Verify Save on close writes the request into the collection picked", async () => {
+    // The close prompt closes the tab itself, so the saved file isn't opened.
+    const { pane, title } = await openRequest();
+    const saved = 'saved-on-close';
+    await setRequestUrl(page, pane, url);
+
+    await closeEditorTab(page, title, 'Save');
+    await sidebar.answerSaveRequest(saved, { collectionName: first });
+
+    await expect(workbench.editorTab(title)).toHaveCount(0);
+
+    await expandCollection(sidebar, first);
+
+    await expect(sidebar.locators.collectionItem(saved)).toHaveAttribute('aria-level', '2');
+    expect(fs.readFileSync(savedFile(first, saved), 'utf8')).toContain(url);
+
+    // Cleanup
+    await deleteItem(sidebar, saved);
+    await collapseCollection(sidebar, first);
+  })
+
+  await test.step("Verify Save All saves every unsaved request", async () => {
+    // Only edited requests are asked about, one at a time; each tab stays open and is replaced by its saved file.
+    const titles: string[] = [];
+
+    for (let i = 0; i < 2; i++) {
+      const { pane, title } = await openRequest();
+      await setRequestUrl(page, pane, url);
+      await verifyEditorTabDirty(page, title, true);
+      titles.push(title);
+    }
+
+    const savedName = (title: string) => `save-all-${title.replace(/\s+/g, '-').toLowerCase()}`;
+    const remaining = [...titles];
+
+    await runCommand(page, 'File: Save All');
+
+    // Prompt order isn't fixed; the picker names the request.
+    for (let i = 0; i < titles.length; i++) {
+      await expect(collectionPicker).toHaveAttribute('placeholder', new RegExp(`"(${remaining.join('|')})"`));
+      const placeholder = await collectionPicker.getAttribute('placeholder') ?? '';
+      const title = remaining.find((candidate) => placeholder.includes(`"${candidate}"`)) ?? '';
+      remaining.splice(remaining.indexOf(title), 1);
+
+      await sidebar.answerSaveRequest(savedName(title), { collectionName: second });
+    }
+
+    for (const title of titles) {
+      await expect(workbench.editorTab(savedName(title))).toBeVisible();
+      await verifyEditorTabDirty(page, savedName(title), false);
+      await expect(workbench.editorTab(title)).toHaveCount(0);
+      expect(fs.readFileSync(savedFile(second, savedName(title)), 'utf8')).toContain(url);
+    }
+
+    // The tab swap drops window focus; click into the editor so the next command's keys land.
+    await workbench.editorTab(savedName(titles[0])).click();
+    await buildCommonLocators(activeEditor(page)).requestUrl.editor().click();
+
+    // Cleanup
+    await expandCollection(sidebar, second);
+
+    for (const title of titles) {
+      await deleteItem(sidebar, savedName(title));
+    }
+
+    await collapseCollection(sidebar, second);
+  })
 }
 
 async function verifyReorder(setup: Setup) {
