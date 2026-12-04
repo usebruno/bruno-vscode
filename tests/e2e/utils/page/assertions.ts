@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { ResponsePaneTab, TextCheck } from '../../e2e-helper';
 import { editorLocators, openResponseTab, openTab, sendRequestByName } from './actions';
+import { buildCommonLocators } from './locators';
 
 async function expectText(panel: Locator, check: TextCheck): Promise<void> {
   for (const text of check.contains ?? []) {
@@ -36,5 +37,15 @@ export async function sendRequestAndVerify(page: Page, request: string, status?:
   await expect(statusCode).toBeVisible({ timeout: 30_000 });
   if (status) {
     await expect(statusCode).toContainText(String(status), { timeout: 5_000 });
+  }
+}
+
+// Checks whether an editor tab shows the unsaved-changes dot
+export async function verifyEditorTabDirty(page: Page, title: string, dirty: boolean): Promise<void> {
+  const tab = buildCommonLocators(page).workbench.editorTab(title);
+  if (dirty) {
+    await expect(tab).toHaveClass(/\bdirty\b/);
+  } else {
+    await expect(tab).not.toHaveClass(/\bdirty\b/);
   }
 }
