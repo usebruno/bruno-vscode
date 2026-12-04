@@ -385,20 +385,20 @@ async function verifyCollections(page: Page, location: string): Promise<Setup> {
 }
 
 async function verifySearch(setup: Setup) {
-  const { sidebar } = setup;
+  const { sidebar, ctx } = setup;
 
   await test.step("Verify typing a request name shows only the matching request", async () => {
-    const searchBox = await sidebar.selectSearchIcon();
-    await expect(searchBox).toHaveAttribute('placeholder', 'Search requests by name');
-
-    await sidebar.searchRequests(searchBox, "bru-r1");
+    await sidebar.searchRequests("bru-r1");
     await expect(sidebar.locators.searchMessage('bru-r1')).toBeVisible();
+    await expect(sidebar.locators.collectionItem('bru-r1')).toBeVisible();
     await expect(sidebar.locators.collectionItem('bru-r2')).toBeHidden();
   });
 
   await test.step("Verify clearing the search restores the full tree", async () => {
     await sidebar.clearSearch();
-    await expect(sidebar.locators.collectionName('bru-collection')).toBeVisible();  
+    for (const name of ctx.collections) {
+      await expect(sidebar.locators.collectionName(name)).toBeVisible();
+    }
   });
 }
 
