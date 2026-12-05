@@ -467,6 +467,58 @@ describe('axios-instance connection log', () => {
     expect(proxyLine).toBeLessThan(messages.findIndex((message) => message.startsWith('Trying ')));
   });
 
+  it('uses system proxy variables for HTTP and bypasses when requested', async () => {
+    const proxyPort = (server.address() as { port: number }).port;
+    vi.stubEnv('http_proxy', `http://127.0.0.1:${proxyPort}`);
+    vi.stubEnv('no_proxy', '');
+    vi.stubEnv('NO_PROXY', '');
+    try {
+      const proxied = await createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://api.example.com/ping', method: 'get' });
+      (proxied.data as Readable).resume();
+      expect(proxied.status).toBe(200);
+
+      vi.stubEnv('no_proxy', '127.0.0.1');
+      // An unreachable proxy makes an accidental proxy connection fail instead of appearing to pass.
+      vi.stubEnv('http_proxy', 'http://127.0.0.1:1');
+      const bypassed = await createAxiosInstance({ proxyMode: 'system' }).request({ url: `${baseUrl}/ping`, method: 'get' });
+      (bypassed.data as Readable).resume();
+      expect(bypassed.status).toBe(200);
+      const off = await createAxiosInstance({ proxyMode: 'off' }).request({ url: `${baseUrl}/ping`, method: 'get' });
+      (off.data as Readable).resume();
+      expect(off.status).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('re-evaluates the bypass list for a redirected request', async () => {
+    const direct = http.createServer((_req, res) => res.end('direct'));
+    await new Promise<void>((resolve) => direct.listen(0, '127.0.0.1', resolve));
+    const directPort = (direct.address() as { port: number }).port;
+    const proxy = http.createServer((_req, res) => {
+      res.writeHead(302, { location: `http://127.0.0.1:${directPort}/target` });
+      res.end();
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    try {
+      const instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: { hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port, bypassProxy: '127.0.0.1' }
+      });
+      const response = await instance.request({ url: 'http://api.example.com/redirect', method: 'get' });
+      const chunks: Buffer[] = [];
+      for await (const chunk of response.data as Readable) {
+        chunks.push(Buffer.from(chunk));
+      }
+      expect(Buffer.concat(chunks).toString()).toBe('direct');
+    } finally {
+      proxy.close();
+      proxy.closeAllConnections?.();
+      direct.close();
+      direct.closeAllConnections?.();
+    }
+  });
+
   it('keeps the proxy password out of the log', async () => {
     const timeline: NetworkLogEntry[] = [];
     const instance = createAxiosInstance({

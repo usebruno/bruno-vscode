@@ -16,6 +16,8 @@ export interface ConnectionLogOptions {
   proxyModeMessage: string;
   /** Set on every https request, since VS Code's proxy agent drops the ones set on the agent. */
   tlsOptions?: https.AgentOptions;
+  useExplicitAgent?: boolean;
+  proxyEndpoint?: { host: string; port: number };
 }
 
 export const sslValidationMessage = (rejectUnauthorized?: boolean): string =>
@@ -94,7 +96,7 @@ export const logRequestHeaders = (request: ClientRequest, log: LogEntry): void =
 export const logConnection = (
   request: ClientRequest,
   { host, port, isHttps }: ConnectionTarget,
-  { log, tlsOptions, caCertificatesCount }: ConnectionLogOptions
+  { log, tlsOptions, caCertificatesCount, proxyEndpoint }: ConnectionLogOptions
 ): void => {
   if (isHttps) {
     log('info', sslValidationMessage(tlsOptions?.rejectUnauthorized));
@@ -103,6 +105,10 @@ export const logConnection = (
   request.on('socket', (socket: Socket) => {
     // A pooled socket is already connected and emits none of the events below.
     if (!socket.connecting) {
+      if (proxyEndpoint && socket.remoteAddress) {
+        log('info', `Connected to ${host} (${socket.remoteAddress}) port ${socket.remotePort || port}`);
+      }
+
       return;
     }
 
@@ -111,7 +117,9 @@ export const logConnection = (
       const { root = 0, system = 0, extra = 0, custom = 0 } = caCertificatesCount || {};
       log('tls', `CA Certificates: ${root} root, ${system} system, ${extra} extra, ${custom} custom`);
     }
-    log('info', `Trying ${host}:${port}...`);
+    if (!proxyEndpoint) {
+      log('info', `Trying ${host}:${port}...`);
+    }
 
     const onLookup = (error: Error | null, address: string, _family: unknown, lookupHost: string) => {
       log(error ? 'error' : 'info', error
@@ -162,10 +170,15 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
 
     let clearRequestTimeout: (() => void) | undefined;
     const sendOptions = isHttps ? { ...requestOptions, ...options.tlsOptions } : requestOptions;
-    const request = transport.request(sendOptions, (response) => {
+    const onResponse = (response: http.IncomingMessage) => {
       clearRequestTimeout?.();
       callback?.(response);
-    });
+    };
+    // VS Code patches http(s).request and can replace an explicitly supplied agent.
+    // Construct a Node request directly for Bruno's explicit routing policy only.
+    const request = options.useExplicitAgent && sendOptions.agent
+      ? new http.ClientRequest(sendOptions, onResponse)
+      : transport.request(sendOptions, onResponse);
     if (options.timeout && options.timeout > 0) {
       clearRequestTimeout = armRequestTimeout(request, options.timeout);
     }
@@ -175,9 +188,15 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     // Sits between the header block and the connection trace, where the desktop app puts it.
     options.log('info', options.proxyModeMessage);
 
-    const host = requestOptions.hostname || requestOptions.host;
+    const host = options.proxyEndpoint?.host || requestOptions.hostname || requestOptions.host;
     if (host && !requestOptions.socketPath) {
-      logConnection(request, { host, port: Number(requestOptions.port) || (isHttps ? 443 : 80), isHttps }, options);
+      const port = options.proxyEndpoint?.port || Number(requestOptions.port) || (isHttps ? 443 : 80);
+      // Proxy agents can deliver a socket that is already connected to the proxy.
+      // Log the route up front in that case rather than reporting the destination as the peer.
+      if (options.proxyEndpoint) {
+        options.log('info', `Trying ${host}:${port}...`);
+      }
+      logConnection(request, { host, port, isHttps }, options);
     }
     return request;
   }

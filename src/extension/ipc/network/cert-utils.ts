@@ -7,6 +7,7 @@ import { get } from 'lodash';
 import { preferencesUtil } from '../../store/preferences';
 import { getBrunoConfig } from '../../store/bruno-config';
 import { interpolateString, InterpolationOptions } from './interpolate-string';
+import type { ProxyConfig } from './proxy-utils';
 
 interface Collection {
   promptVariables?: Record<string, string>;
@@ -35,17 +36,6 @@ interface HttpsAgentFields {
   key?: Buffer;
   pfx?: Buffer;
   passphrase?: string;
-}
-
-interface ProxyConfig {
-  protocol?: string;
-  hostname?: string;
-  port?: number;
-  auth?: {
-    username?: string;
-    password?: string;
-  };
-  bypassProxy?: string[];
 }
 
 interface CertsAndProxyConfigParams {
