@@ -123,6 +123,50 @@ describe('logConnection', () => {
     expect(recorder.messages()).toContain('SSL certificate verification skipped (rejectUnauthorized: false).');
   });
 
+  it('logs TLS diagnostics for a fresh tunnel and cleans up its listeners', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest({}, { reusedSocket: false });
+    const socket = createConnectingSocket({
+      connecting: false,
+      encrypted: true,
+      remoteAddress: '127.0.0.1',
+      remotePort: 8080,
+      authorized: false,
+      getProtocol: () => 'TLSv1.3',
+      getCipher: () => ({ name: 'TLS_AES_128_GCM_SHA256', version: 'TLSv1.3' }),
+      getPeerCertificate: () => ({ subject: { CN: 'api.example.com' } })
+    });
+    logConnection(request, { host: 'proxy.local', port: 8080, isHttps: true }, {
+      log: recorder.log, proxyModeMessage: 'Proxy mode: on', proxyEndpoint: { host: 'proxy.local', port: 8080 }
+    });
+    request.emit('socket', socket);
+    expect(recorder.messages()).toContain('ALPN: offers h2, http/1.1');
+    expect(recorder.messages()).toContain('CA Certificates: 0 root, 0 system, 0 extra, 0 custom');
+    expect(socket.listenerCount('secureConnect')).toBe(1);
+    socket.emit('secureConnect');
+    expect(recorder.messages()).toContain(' subject: CN=api.example.com');
+    request.emit('close');
+    expect(socket.listenerCount('secureConnect')).toBe(0);
+    expect(socket.listenerCount('error')).toBe(0);
+  });
+
+  it('logs a tunnel that completed its TLS handshake before socket assignment', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest({}, { reusedSocket: false });
+    const socket = createConnectingSocket({
+      connecting: false, encrypted: true, authorized: true,
+      getProtocol: () => 'TLSv1.3',
+      getCipher: () => ({ name: 'TLS_AES_128_GCM_SHA256', version: 'TLSv1.3' }),
+      getPeerCertificate: () => ({ subject: { CN: 'api.example.com' } })
+    });
+    logConnection(request, { host: 'proxy.local', port: 8080, isHttps: true }, {
+      log: recorder.log, proxyModeMessage: 'Proxy mode: on', proxyEndpoint: { host: 'proxy.local', port: 8080 }
+    });
+    request.emit('socket', socket);
+    expect(recorder.messages()).toContain('SSL certificate verify ok.');
+    request.emit('close');
+  });
+
   it('logs only the connection for a plain http request', () => {
     const recorder = createRecorder();
     const request = new EventEmitter() as unknown as ClientRequest;

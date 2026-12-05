@@ -196,6 +196,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
         proxyModeMessage: proxy ? proxyModeMessage + ' | ' + proxy.protocol + '//' + proxy.host : proxyModeMessage,
         tlsOptions,
         useExplicitAgent: true,
+        forwardProxyOrigin: proxy && target.protocol === 'http:' && !proxy.protocol.startsWith('socks') ? target.origin : undefined,
         proxyEndpoint: proxy ? { host: proxy.hostname, port: Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : proxy.protocol.startsWith('socks') ? 1080 : 80) } : undefined
       });
     }

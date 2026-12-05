@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProxyUrl, resolveProxyUrl, shouldBypassProxy } from './proxy-utils';
+import { buildProxyUrl, createRequestAgent, resolveProxyUrl, shouldBypassProxy } from './proxy-utils';
 
 describe('proxy routing', () => {
   it('does not invent a proxy endpoint or port', () => {
@@ -23,6 +23,15 @@ describe('proxy routing', () => {
     expect(resolveProxyUrl(new URL('https://example.com'), 'off', undefined, env)).toBeUndefined();
   });
 
+  it('falls back to ALL_PROXY only when the matching scheme is unset', () => {
+    const env = { http_proxy: 'http://plain:8080', all_proxy: 'socks5://fallback:1080', no_proxy: 'localhost' };
+    expect(resolveProxyUrl(new URL('http://example.com'), 'system', undefined, env)?.hostname).toBe('plain');
+    expect(resolveProxyUrl(new URL('https://example.com'), 'system', undefined, env)?.hostname).toBe('fallback');
+    expect(resolveProxyUrl(new URL('https://localhost'), 'system', undefined, env)).toBeUndefined();
+    expect(resolveProxyUrl(new URL('https://example.com'), 'system', undefined, { http_proxy: env.http_proxy })).toBeUndefined();
+    expect(resolveProxyUrl(new URL('http://example.com'), 'system', undefined, { https_proxy: env.http_proxy })).toBeUndefined();
+  });
+
   it('accepts an omitted scheme and default port without constructing :undefined', () => {
     const result = resolveProxyUrl(new URL('http://example.com'), 'system', undefined, { http_proxy: 'proxy.example.com' });
     expect(result?.href).toBe('http://proxy.example.com/');
@@ -35,6 +44,23 @@ describe('proxy routing', () => {
     expect(shouldBypassProxy(new URL('https://notinternal.com'), '*.internal.com')).toBe(false);
     expect(shouldBypassProxy(new URL('http://[::1]:8080'), '[::1]:8080')).toBe(true);
     expect(shouldBypassProxy(new URL('http://example.com'), '*')).toBe(true);
+  });
+
+  it('applies SSL verification policy to the HTTPS proxy without sharing destination client credentials', () => {
+    const proxy = new URL('https://proxy.example.com');
+    for (const target of ['http://example.com', 'https://example.com']) {
+      const agent = createRequestAgent(new URL(target), proxy, {
+        rejectUnauthorized: false, ca: 'proxy-ca', cert: 'client-cert', key: 'client-key'
+      });
+      try {
+        const { connectOpts } = agent as unknown as { connectOpts: Record<string, unknown> };
+        expect(connectOpts).toMatchObject({ rejectUnauthorized: false, ca: 'proxy-ca' });
+        expect(connectOpts).not.toHaveProperty('cert');
+        expect(connectOpts).not.toHaveProperty('key');
+      } finally {
+        agent.destroy();
+      }
+    }
   });
 
   it('rejects malformed proxies without including credentials in the error', () => {

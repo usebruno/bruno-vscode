@@ -17,6 +17,8 @@ export interface ConnectionLogOptions {
   /** Set on every https request, since VS Code's proxy agent drops the ones set on the agent. */
   tlsOptions?: https.AgentOptions;
   useExplicitAgent?: boolean;
+  /** Origin from the request URL, not the potentially overridden Host header. */
+  forwardProxyOrigin?: string;
   proxyEndpoint?: { host: string; port: number };
 }
 
@@ -34,7 +36,7 @@ const DEFAULT_ALPN_PROTOCOLS = ['h2', 'http/1.1'];
 
 const MASK_CHAR = '*';
 
-/** Proxy credentials are put on the request by axios, not by the user, so the name is logged and the value never is. */
+/** Proxy credentials may be injected by the agent; never log their value. */
 const maskProxyCredential = (name: string, value: string): string =>
   name.toLowerCase() === 'proxy-authorization' ? MASK_CHAR.repeat(value.length) : value;
 
@@ -103,12 +105,13 @@ export const logConnection = (
   }
 
   request.on('socket', (socket: Socket) => {
-    // A pooled socket is already connected and emits none of the events below.
-    if (!socket.connecting) {
-      if (proxyEndpoint && socket.remoteAddress) {
-        log('info', `Connected to ${host} (${socket.remoteAddress}) port ${socket.remotePort || port}`);
-      }
-
+    // A proxy agent can return a fresh TLS socket over an already-connected tunnel.
+    const tlsSocket = socket as TLSSocket;
+    const tunneledTls = Boolean(proxyEndpoint && isHttps && tlsSocket.encrypted && !request.reusedSocket);
+    if (!socket.connecting && proxyEndpoint && socket.remoteAddress) {
+      log('info', `Connected to ${host} (${socket.remoteAddress}) port ${socket.remotePort || port}`);
+    }
+    if (!socket.connecting && !tunneledTls) {
       return;
     }
 
@@ -132,9 +135,16 @@ export const logConnection = (
     const onSecureConnect = () => logSecureConnection(socket as TLSSocket, log);
     const onError = (error: Error) => log('error', `Socket error: ${error.message}`);
 
-    socket.on('lookup', onLookup);
-    socket.on('connect', onConnect);
-    socket.on('secureConnect', onSecureConnect);
+    if (socket.connecting) {
+      socket.on('lookup', onLookup);
+      socket.on('connect', onConnect);
+    }
+    // The proxy agent may hand off a TLS socket before or after verification.
+    if (tunneledTls && (tlsSocket.authorized || tlsSocket.authorizationError)) {
+      onSecureConnect();
+    } else {
+      socket.once('secureConnect', onSecureConnect);
+    }
     socket.on('error', onError);
 
     // A kept-alive socket outlives the request; late events must not reach a finished timeline.
@@ -169,7 +179,12 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const transport = isHttps ? https : http;
 
     let clearRequestTimeout: (() => void) | undefined;
-    const sendOptions = isHttps ? { ...requestOptions, ...options.tlsOptions } : requestOptions;
+    // HttpProxyAgent resolves relative paths against the Host header. Give it an
+    // absolute request-target instead, preserving the user-supplied Host header.
+    const sendOptions = isHttps ? { ...requestOptions, ...options.tlsOptions } : {
+      ...requestOptions,
+      ...(options.forwardProxyOrigin && { path: options.forwardProxyOrigin + (requestOptions.path || '/') })
+    };
     const onResponse = (response: http.IncomingMessage) => {
       clearRequestTimeout?.();
       callback?.(response);

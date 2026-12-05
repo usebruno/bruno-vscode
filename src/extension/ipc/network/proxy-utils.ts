@@ -19,6 +19,7 @@ export interface ProxyConfig {
 export interface SystemProxyVariables {
   http_proxy?: string;
   https_proxy?: string;
+  all_proxy?: string;
   no_proxy?: string;
 }
 
@@ -76,7 +77,7 @@ export const resolveProxyUrl = (target: URL, mode: 'off' | 'on' | 'system', conf
   if (mode === 'on' && config && !shouldBypassProxy(target, config.bypassProxy)) {
     value = buildProxyUrl(config);
   } else if (mode === 'system' && env && !shouldBypassProxy(target, env.no_proxy)) {
-    value = target.protocol === 'https:' ? env.https_proxy || env.http_proxy : env.http_proxy || env.https_proxy;
+    value = (target.protocol === 'https:' ? env.https_proxy : env.http_proxy) || env.all_proxy;
   }
   if (!value?.trim()) {
     return undefined;
@@ -105,7 +106,7 @@ export const createRequestAgent = (target: URL, proxy: URL | undefined, tlsOptio
 
   // Trust settings for the proxy itself are separate from destination credentials.
   // Never send the destination's client certificate to an HTTPS proxy.
-  const proxyOptions = { keepAlive: true, ...(proxy.protocol === 'https:' && { ca: tlsOptions.ca }) };
+  const proxyOptions = { keepAlive: true, ...(proxy.protocol === 'https:' && { ca: tlsOptions.ca, rejectUnauthorized: tlsOptions.rejectUnauthorized }) };
   const agent = proxy.protocol.startsWith('socks')
     ? new SocksProxyAgent(proxy, { keepAlive: true })
     : secure ? new HttpsProxyAgent(proxy, proxyOptions) : new HttpProxyAgent(proxy, proxyOptions);
