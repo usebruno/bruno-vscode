@@ -16,6 +16,7 @@ import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage } from './connection-log';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
+import { createRequestAgent, resolveProxyUrl, type ProxyConfig } from './proxy-utils';
 
 // Import digest auth helper using require due to type declaration issues in @usebruno/requests
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -77,15 +78,7 @@ interface AxiosInstanceOptions {
   maxContentLength?: number;
   httpsAgentOptions?: https.AgentOptions;
   proxyMode?: 'off' | 'on' | 'system';
-  proxyConfig?: {
-    protocol?: string;
-    hostname?: string;
-    port?: number;
-    auth?: {
-      username?: string;
-      password?: string;
-    };
-  };
+  proxyConfig?: ProxyConfig;
   requestMaxRedirects?: number;
   digestConfig?: {
     username?: string;
@@ -134,9 +127,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     timeline?.push({ timestamp: new Date(), type, message });
   };
 
-  const proxyModeMessage = proxyMode === 'on' && proxyConfig
-    ? `Proxy mode: on | ${proxyConfig.protocol || 'http'}://${proxyConfig.hostname}${proxyConfig.port ? `:${proxyConfig.port}` : ''}`
-    : `Proxy mode: ${proxyMode}`;
+  const proxyModeMessage = `Proxy mode: ${proxyMode}`;
 
   const connectionLoggingTransport = createConnectionLoggingTransport({
     log,
@@ -163,21 +154,8 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     }
   };
 
-  if (proxyMode === 'on' && proxyConfig) {
-    config.proxy = {
-      protocol: proxyConfig.protocol || 'http',
-      host: proxyConfig.hostname || 'localhost',
-      port: proxyConfig.port || 8080,
-      auth: proxyConfig.auth ? {
-        username: proxyConfig.auth.username || '',
-        password: proxyConfig.auth.password || ''
-      } : undefined
-    };
-  } else if (proxyMode === 'system') {
-    delete config.proxy;
-  }
-
   const instance = axios.create(config);
+  const agents = new Map<string, ReturnType<typeof createRequestAgent>>();
 
   const logResponseHeaders = (headers: Record<string, unknown>, elapsedMs: number): void => {
     Object.entries(headers || {}).forEach(([name, value]) => {
@@ -194,6 +172,35 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     (requestConfig as TimedRequestConfig).metadata = { startTime };
     requestConfig.headers['request-start-time'] = startTime;
 
+    // Resolve against the final URL, not the original collection item. The same interceptor
+    // also runs on redirects, OAuth token requests and authentication retries.
+    if (options.proxyMode !== undefined && requestConfig.url) {
+      const target = new URL(instance.getUri(requestConfig));
+      const proxy = resolveProxyUrl(target, proxyMode, proxyConfig,
+        proxyMode === 'system' ? preferencesUtil.getSystemProxyEnvVariables() : undefined);
+      const cacheKey = target.protocol + '|' + (proxy?.href || '');
+      let agent = agents.get(cacheKey);
+      if (!agent) {
+        agent = createRequestAgent(target, proxy, tlsOptions);
+        agents.set(cacheKey, agent);
+      }
+      requestConfig.proxy = false;
+      requestConfig.httpAgent = target.protocol === 'http:' ? agent : undefined;
+      requestConfig.httpsAgent = target.protocol === 'https:' ? agent : undefined;
+      // An explicit Bruno route must not be replaced by the extension host's proxy agent.
+      // Keep the existing per-request TLS, timeout and logging behaviour.
+      requestConfig.transport = createConnectionLoggingTransport({
+        log,
+        timeout,
+        caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
+        proxyModeMessage: proxy ? proxyModeMessage + ' | ' + proxy.protocol + '//' + proxy.host : proxyModeMessage,
+        tlsOptions,
+        useExplicitAgent: true,
+        forwardProxyOrigin: proxy && target.protocol === 'http:' && !proxy.protocol.startsWith('socks') ? target.origin : undefined,
+        proxyEndpoint: proxy ? { host: proxy.hostname, port: Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : proxy.protocol.startsWith('socks') ? 1080 : 80) } : undefined
+      });
+    }
+
     if (!timeline) {
       return requestConfig;
     }
@@ -209,7 +216,9 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     }
 
     // Headers and the proxy line are logged from the request the transport creates, where the wire set is complete.
-    requestConfig.transport = connectionLoggingTransport;
+    if (options.proxyMode === undefined) {
+      requestConfig.transport = connectionLoggingTransport;
+    }
 
     return requestConfig;
   });
@@ -404,15 +413,7 @@ const axiosOptionsFromCertsAndProxyConfig = ({
 }: CertsAndProxyConfigResult): Pick<AxiosInstanceOptions, 'httpsAgentOptions' | 'proxyMode' | 'proxyConfig'> => ({
   httpsAgentOptions: { ...httpsAgentRequestFields },
   proxyMode,
-  proxyConfig: proxyMode === 'on' ? {
-    protocol: proxyConfig.protocol,
-    hostname: proxyConfig.hostname,
-    port: proxyConfig.port || undefined,
-    auth: proxyConfig.auth ? {
-      username: proxyConfig.auth.username,
-      password: proxyConfig.auth.password
-    } : undefined
-  } : undefined
+  proxyConfig: proxyMode === 'on' ? proxyConfig : undefined
 });
 
 /**

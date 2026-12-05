@@ -467,6 +467,94 @@ describe('axios-instance connection log', () => {
     expect(proxyLine).toBeLessThan(messages.findIndex((message) => message.startsWith('Trying ')));
   });
 
+  it('preserves the URL authority and custom Host header on a forward proxy', async () => {
+    const proxy = http.createServer((req, res) => {
+      res.end(JSON.stringify({ target: req.url, host: req.headers.host }));
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    try {
+      const instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: { hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port }
+      });
+      for (const headers of [{ Host: 'virtual.example' }, {}]) {
+        const response = await instance.request({ url: 'http://192.0.2.10:8080/ping', params: { q: 'one' }, headers });
+        const chunks: Buffer[] = [];
+        for await (const chunk of response.data as Readable) {
+          chunks.push(Buffer.from(chunk));
+        }
+        expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual({
+          target: 'http://192.0.2.10:8080/ping?q=one',
+          host: headers.Host || '192.0.2.10:8080'
+        });
+      }
+    } finally {
+      proxy.close();
+      proxy.closeAllConnections?.();
+    }
+  });
+
+  it('uses system proxy variables for HTTP and bypasses when requested', async () => {
+    const proxyPort = (server.address() as { port: number }).port;
+    vi.stubEnv('http_proxy', `http://127.0.0.1:${proxyPort}`);
+    vi.stubEnv('HTTP_PROXY', '');
+    vi.stubEnv('all_proxy', '');
+    vi.stubEnv('ALL_PROXY', '');
+    vi.stubEnv('no_proxy', '');
+    vi.stubEnv('NO_PROXY', '');
+    try {
+      const proxied = await createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://api.example.com/ping', method: 'get' });
+      (proxied.data as Readable).resume();
+      expect(proxied.status).toBe(200);
+
+      vi.stubEnv('http_proxy', '');
+      vi.stubEnv('ALL_PROXY', `http://127.0.0.1:${proxyPort}`);
+      const fallback = await createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://api.example.com/ping', method: 'get' });
+      (fallback.data as Readable).resume();
+      expect(fallback.status).toBe(200);
+
+      vi.stubEnv('no_proxy', '127.0.0.1');
+      // An unreachable proxy makes an accidental proxy connection fail instead of appearing to pass.
+      vi.stubEnv('http_proxy', 'http://127.0.0.1:1');
+      const bypassed = await createAxiosInstance({ proxyMode: 'system' }).request({ url: `${baseUrl}/ping`, method: 'get' });
+      (bypassed.data as Readable).resume();
+      expect(bypassed.status).toBe(200);
+      const off = await createAxiosInstance({ proxyMode: 'off' }).request({ url: `${baseUrl}/ping`, method: 'get' });
+      (off.data as Readable).resume();
+      expect(off.status).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('re-evaluates the bypass list for a redirected request', async () => {
+    const direct = http.createServer((_req, res) => res.end('direct'));
+    await new Promise<void>((resolve) => direct.listen(0, '127.0.0.1', resolve));
+    const directPort = (direct.address() as { port: number }).port;
+    const proxy = http.createServer((_req, res) => {
+      res.writeHead(302, { location: `http://127.0.0.1:${directPort}/target` });
+      res.end();
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    try {
+      const instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: { hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port, bypassProxy: '127.0.0.1' }
+      });
+      const response = await instance.request({ url: 'http://api.example.com/redirect', method: 'get' });
+      const chunks: Buffer[] = [];
+      for await (const chunk of response.data as Readable) {
+        chunks.push(Buffer.from(chunk));
+      }
+      expect(Buffer.concat(chunks).toString()).toBe('direct');
+    } finally {
+      proxy.close();
+      proxy.closeAllConnections?.();
+      direct.close();
+      direct.closeAllConnections?.();
+    }
+  });
+
   it('keeps the proxy password out of the log', async () => {
     const timeline: NetworkLogEntry[] = [];
     const instance = createAxiosInstance({
@@ -480,7 +568,7 @@ describe('axios-instance connection log', () => {
       }
     });
 
-    // axios puts Proxy-Authorization on the request itself, so it reaches the log with every other header.
+    // The forward-proxy agent injects Proxy-Authorization before headers are logged.
     const response = await instance.request({ url: 'http://api.example.com/ping', method: 'get' });
     (response.data as Readable).resume();
 
