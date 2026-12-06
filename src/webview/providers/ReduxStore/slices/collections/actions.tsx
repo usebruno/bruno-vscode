@@ -2245,7 +2245,12 @@ export const updateVariableInScope = (variableName: any, newValue: any, scopeInf
           dispatch(updatePathParam({
             collectionUid,
             itemUid: item.uid,
-            pathParam: { uid: pathParam.uid, name: pathParam.name, value: newValue }
+            pathParam: {
+              uid: pathParam.uid,
+              name: pathParam.name,
+              value: newValue,
+              description: pathParam.description
+            }
           }));
 
           return dispatch(saveRequest(item.uid, collectionUid, true))
