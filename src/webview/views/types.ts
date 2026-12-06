@@ -31,7 +31,7 @@ export type ViewType =
   | 'new-request'          // Create new request
   | 'export-collection'
   | 'clone-collection'     // Clone collection
-  | 'import-collection'    // Import collection
+  | 'preferences'          // App preferences
   | 'empty';               // No content (blank state)
 
 /**
@@ -44,6 +44,7 @@ export interface ViewData {
   folderUid?: string;
   collectionPath?: string;
   itemPath?: string;
+  focusScriptError?: { scriptPhase: string; line?: number };
 }
 
 /**
@@ -123,8 +124,8 @@ export const VIEW_CONFIGS: Record<ViewType, ViewConfig> = {
     viewType: 'clone-collection',
     requiresCollection: true,
   },
-  'import-collection': {
-    viewType: 'import-collection',
+  'preferences': {
+    viewType: 'preferences',
     requiresCollection: false,
   },
   'empty': {

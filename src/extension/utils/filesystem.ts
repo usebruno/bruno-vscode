@@ -5,6 +5,8 @@ import isValidPathname from 'is-valid-path';
 import os from 'os';
 import * as vscode from 'vscode';
 
+import { doesItExist } from './file';
+
 type CollectionFormat = 'bru' | 'yml';
 
 export const exists = async (p: string): Promise<boolean> => {
@@ -61,7 +63,7 @@ export function isWSLPath(pathname: string): boolean {
   if (process.platform !== 'win32') return false;
 
   return pathname.startsWith('\\\\') || pathname.startsWith('//') ||
-         pathname.startsWith('/wsl.localhost/') || pathname.startsWith('\\wsl.localhost');
+    pathname.startsWith('/wsl.localhost/') || pathname.startsWith('\\wsl.localhost');
 }
 
 export function normalizeWSLPath(pathname: string): string {
@@ -172,7 +174,10 @@ export const browseDirectory = async (): Promise<string | false> => {
   return isDirectory(resolvedPath) ? resolvedPath : false;
 };
 
-export const browseFiles = async (filters?: { name: string; extensions: string[] }[]): Promise<string[]> => {
+export const browseFiles = async (
+  filters?: { name: string; extensions: string[] }[],
+  properties?: string[]
+): Promise<string[]> => {
   const vscodeFilters: { [key: string]: string[] } = {};
   if (filters) {
     for (const filter of filters) {
@@ -183,7 +188,7 @@ export const browseFiles = async (filters?: { name: string; extensions: string[]
   const uris = await vscode.window.showOpenDialog({
     canSelectFiles: true,
     canSelectFolders: false,
-    canSelectMany: true,
+    canSelectMany: properties?.includes('multiSelections') ?? false,
     filters: vscodeFilters
   });
 
@@ -250,6 +255,17 @@ export const sanitizeName = (name: string): string => {
     .replace(/[.\s]+$/, '');
   return name;
 };
+
+/** "Name", then "Name - 1", "Name - 2", ... until nothing exists at that path, as the Bruno app does. */
+export async function uniqueFolderName(baseName: string, location: vscode.Uri): Promise<string> {
+  let name = baseName;
+
+  for (let n = 1; await doesItExist(vscode.Uri.joinPath(location, sanitizeName(name))); n++) {
+    name = `${baseName} - ${n}`;
+  }
+
+  return name;
+}
 
 export const isWindowsOS = (): boolean => {
   return os.platform() === 'win32';
@@ -376,10 +392,23 @@ export const isLargeFile = (filePath: string, threshold = 10 * 1024 * 1024): boo
   return size > threshold;
 };
 
+export const isDotEnvFilename = (filename: string): boolean => {
+  return filename === '.env' || filename.startsWith('.env.');
+};
+
+export const isValidDotEnvFilename = (filename: string): boolean => {
+  if (!filename || typeof filename !== 'string') {
+    return false;
+  }
+  if (path.basename(filename) !== filename) {
+    return false;
+  }
+  return filename === '.env' || /^\.env\.[a-zA-Z0-9._-]+$/.test(filename);
+};
+
 export const isDotEnvFile = (pathname: string, collectionPath: string): boolean => {
   const dirname = path.dirname(pathname);
-  const basename = path.basename(pathname);
-  return path.normalize(dirname) === path.normalize(collectionPath) && basename === '.env';
+  return path.normalize(dirname) === path.normalize(collectionPath) && isDotEnvFilename(path.basename(pathname));
 };
 
 export const isBrunoConfigFile = (pathname: string, collectionPath: string): boolean => {

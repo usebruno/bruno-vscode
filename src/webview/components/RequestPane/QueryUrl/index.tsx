@@ -357,11 +357,11 @@ const QueryUrl = ({
   return (
     <StyledWrapper className="flex items-center w-full">
       <div className="flex items-center h-full min-w-fit">
-        <HttpMethodSelector method={method} onMethodSelect={onMethodSelect} />
+        <HttpMethodSelector method={method} onMethodSelect={onMethodSelect} dropdownTestId="request-method" />
       </div>
       <div
         id="request-url"
-        className="h-full w-full flex flex-row input-container"
+        className="h-full w-full min-w-0 flex flex-row input-container"
       >
         <SingleLineEditor
           ref={editorRef}
@@ -380,6 +380,7 @@ const QueryUrl = ({
         <div className="flex items-center h-full mr-2 cursor-pointer" id="send-request" onClick={handleRun}>
           <div
             title="Save Request"
+            data-testid="save-request"
             className="infotip mr-3"
             onClick={(e) => {
               e.stopPropagation();

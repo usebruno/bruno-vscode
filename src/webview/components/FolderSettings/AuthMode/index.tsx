@@ -87,12 +87,13 @@ const AuthMode = ({
     <StyledWrapper>
       <div className="inline-flex items-center cursor-pointer auth-mode-selector">
         <MenuDropdown
+          data-testid="folder-auth-mode"
           items={menuItems}
           placement="bottom-end"
           selectedItemId={authMode}
           showTickMark={true}
         >
-          <div className="flex items-center justify-center auth-mode-label select-none">
+          <div className="flex items-center justify-center auth-mode-label select-none" data-testid="auth-mode-label">
             {humanizeRequestAuthMode(authMode)} <IconCaretDown className="caret ml-1 mr-1" size={14} strokeWidth={2} />
           </div>
         </MenuDropdown>

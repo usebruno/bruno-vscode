@@ -17,37 +17,6 @@ import toast from 'react-hot-toast';
 
 const { ipcRenderer } = window;
 
-const transformCollection = async (collection: any, type: any) => {
-  switch (type) {
-    case 'bruno': {
-      const { processBrunoCollection } = await import('utils/importers/bruno-collection');
-      return processBrunoCollection(collection);
-    }
-    case 'postman': {
-      const { postmanToBruno } = await import('utils/importers/postman-collection');
-      return postmanToBruno(collection);
-    }
-    case 'insomnia': {
-      const { convertInsomniaToBruno } = await import('utils/importers/insomnia-collection');
-      return convertInsomniaToBruno(collection);
-    }
-    case 'openapi': {
-      const { convertOpenapiToBruno } = await import('utils/importers/openapi-collection');
-      return convertOpenapiToBruno(collection);
-    }
-    case 'opencollection': {
-      const { processOpenCollection } = await import('utils/importers/opencollection');
-      return processOpenCollection(collection);
-    }
-    case 'wsdl': {
-      const converters: any = await import('@usebruno/converters');
-      return converters.wsdlToBruno(collection);
-    }
-    default:
-      throw new Error(`Unsupported collection type: ${type}`);
-  }
-};
-
 export const createWorkspaceAction = (workspaceName: any, workspaceFolderName: any, workspaceLocation: any) => {
   return async (dispatch: any) => {
     try {
@@ -480,29 +449,6 @@ export const closeWorkspaceAction = (workspaceUid: any) => {
       toast.error(error.message || 'Failed to close workspace');
       throw error;
     }
-  };
-};
-
-export const importCollectionInWorkspace = (collection: any, workspaceUid: any, collectionLocation: any, type: any) => {
-  return async (dispatch: any, getState: any) => {
-    const currentWorkspace = getState().workspaces.workspaces.find((w: any) => w.uid === workspaceUid);
-
-    if (!currentWorkspace) {
-      throw new Error('Workspace not found');
-    }
-
-    const location = collectionLocation || path.join(currentWorkspace.pathname, 'collections');
-    const transformedCollection = await transformCollection(collection, type);
-    const collectionPath = await ipcRenderer.invoke('renderer:import-collection', transformedCollection, location);
-
-    const workspaceCollection = {
-      name: transformedCollection.name,
-      path: collectionPath
-    };
-
-    await ipcRenderer.invoke('renderer:add-collection-to-workspace', currentWorkspace.pathname, workspaceCollection);
-
-    return collectionPath;
   };
 };
 

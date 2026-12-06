@@ -1,12 +1,12 @@
 /**
  * Unified test server for e2e tests.
  *
- * Mirrors the pattern from the main Bruno repo (packages/bruno-tests/src/index.js).
- * Playwright auto-starts this via the webServer config.
- *
  * Endpoints:
  *   GET  /ping                                    - Health check
  *   GET  /headers                                 - Echo request headers
+ *   GET  /cookies/set?name=&value=                - Respond with a Set-Cookie header
+ *   GET  /cookies/echo                            - Record the Cookie header as received
+ *   GET  /cookies/last                            - Read back the last recorded Cookie header
  *   POST /raw-body                                - Record the raw request body as received
  *   GET  /get-raw-body                            - Read back the last recorded raw body
  *   POST /api/echo/json                           - Echo JSON body
@@ -20,6 +20,7 @@
  *   GET  /api/auth/oauth2/resource                - Protected resource (all flows)
  *   POST /api/auth/oauth2/refresh                 - Token refresh
  *   POST /api/auth/oauth2/reset                   - Reset all OAuth2 state
+ *   GET  /api/auth/digest/protected               - Digest auth (bruno / della)
  *   ws://…/<path>                                  - WebSocket echo (sends a welcome
  *                                                    message containing the connected
  *                                                    path, then echoes every message)
@@ -34,11 +35,14 @@ import cors from 'cors';
 import * as http from 'http';
 import { WebSocketServer } from 'ws';
 import { oauth2Router } from './auth/oauth2';
+import { digestRouter } from './auth/digest';
 import { startGrpcServer } from './grpc';
+import { startMtlsServer, startMtlsGrpcServer, startUntrustedHttpsServer, startUntrustedGrpcServer } from '../ssl/client-certificate/server';
+import { MTLS_PORT, MTLS_GRPC_PORT, UNTRUSTED_HTTPS_PORT, UNTRUSTED_GRPC_PORT } from '../ssl/client-certificate/server/mtls-certs';
 
 const app = express();
 const port = Number(process.env.PORT) || 8081;
-// gRPC needs its own port; default to the HTTP port + 1.
+// gRPC port; default to the HTTP port + 1.
 const grpcPort = Number(process.env.GRPC_PORT) || port + 1;
 
 app.use(cors());
@@ -66,6 +70,11 @@ app.get('/ping', (_req, res) => {
   res.send('pong');
 });
 
+// Responds after the given delay in ms
+app.get('/delay/:ms', (req, res) => {
+  setTimeout(() => res.send('done'), Number(req.params.ms));
+});
+
 app.get('/headers', (req, res) => {
   res.json(req.headers);
 });
@@ -79,6 +88,20 @@ app.get('/capture', (req, res) => {
 });
 app.get('/last-capture', (_req, res) => {
   res.json({ token: lastCapturedToken ?? null });
+});
+
+// Cookie round-trip: lets e2e tests assert (from Node) which cookies the extension stored and sent.
+app.get('/cookies/set', (req, res) => {
+  res.cookie(String(req.query.name), String(req.query.value), { path: '/' });
+  res.json({ ok: true });
+});
+let lastCookieHeader: string | null = null;
+app.get('/cookies/echo', (req, res) => {
+  lastCookieHeader = req.headers.cookie ?? null;
+  res.json({ cookie: lastCookieHeader });
+});
+app.get('/cookies/last', (_req, res) => {
+  res.json({ cookie: lastCookieHeader });
 });
 
 // Minimal HTML page (with a relative asset) to exercise the HTML response preview's <base href>.
@@ -96,19 +119,17 @@ app.post('/api/echo/json', (req, res) => {
   res.json(req.body);
 });
 
-// Echo query params back as a flat, top-level object (e.g. `?token=abc` -> `{"token":"abc"}`).
+// Echo query params back as a flat, top-level object.
 app.all('/api/echo/query', (req, res) => {
   res.json(req.query);
 });
 
 // Echo a single probe header so header interpolation is easy to assert at the top level.
-// `app.all` so both HTTP (GET) and GraphQL (POST) requests reach it.
 app.all('/api/echo/header', (req, res) => {
   res.json({ value: req.headers['x-prompt-header'] ?? '' });
 });
 
 // Echo the Authorization header so bearer-auth interpolation is easy to assert.
-// `app.all` so both HTTP (GET) and GraphQL (POST) requests reach it.
 app.all('/api/echo/auth', (req, res) => {
   res.json({ authorization: req.headers['authorization'] ?? '' });
 });
@@ -116,6 +137,7 @@ app.all('/api/echo/auth', (req, res) => {
 // --- Auth ---
 
 app.use('/api/auth/oauth2', oauth2Router);
+app.use('/api/auth/digest', digestRouter);
 
 // --- Start ---
 
@@ -141,5 +163,13 @@ server.listen(port, () => {
   console.log(`[test-server] Listening on http://127.0.0.1:${port}`);
 });
 
-// gRPC echo server, on its own port.
+// gRPC echo server.
 startGrpcServer(grpcPort);
+
+// mTLS servers — every request requires a client certificate.
+startMtlsServer(MTLS_PORT);
+startMtlsGrpcServer(MTLS_GRPC_PORT);
+
+// HTTPS, WSS and gRPC with a certificate Bruno does not trust, for the SSL verification preference.
+startUntrustedHttpsServer(UNTRUSTED_HTTPS_PORT);
+startUntrustedGrpcServer(UNTRUSTED_GRPC_PORT);

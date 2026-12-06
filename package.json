@@ -2,7 +2,7 @@
   "name": "bruno",
   "displayName": "Bruno",
   "description": "API client for exploring and testing APIs in VS Code",
-  "version": "5.0.2",
+  "version": "6.1.0",
   "publisher": "bruno-api-client",
   "license": "MIT",
   "icon": "media/bruno-icon.png",
@@ -18,7 +18,7 @@
     "workspace"
   ],
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.82.0"
   },
   "categories": [
     "Testing",
@@ -44,6 +44,92 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "icons": {
+      "bruno-method-get": {
+        "description": "HTTP GET request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E001"
+        }
+      },
+      "bruno-method-post": {
+        "description": "HTTP POST request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E002"
+        }
+      },
+      "bruno-method-put": {
+        "description": "HTTP PUT request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E003"
+        }
+      },
+      "bruno-method-patch": {
+        "description": "HTTP PATCH request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E004"
+        }
+      },
+      "bruno-method-delete": {
+        "description": "HTTP DELETE request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E005"
+        }
+      },
+      "bruno-method-options": {
+        "description": "HTTP OPTIONS request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E006"
+        }
+      },
+      "bruno-method-head": {
+        "description": "HTTP HEAD request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E007"
+        }
+      },
+      "bruno-method-trace": {
+        "description": "HTTP TRACE request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E008"
+        }
+      },
+      "bruno-method-connect": {
+        "description": "HTTP CONNECT request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E009"
+        }
+      },
+      "bruno-method-graphql": {
+        "description": "GraphQL request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E00A"
+        }
+      },
+      "bruno-method-grpc": {
+        "description": "gRPC request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E00B"
+        }
+      },
+      "bruno-method-ws": {
+        "description": "WebSocket request",
+        "default": {
+          "fontPath": "media/method-icons.ttf",
+          "fontCharacter": "\\E00C"
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {
@@ -71,8 +157,8 @@
       ],
       "bruno": [
         {
-          "type": "webview",
-          "id": "bruno.sidebarView",
+          "type": "tree",
+          "id": "bruno.nativeSidebarView",
           "name": "Collections",
           "contextualTitle": "Bruno Collections",
           "icon": "$(folder-library)"
@@ -87,6 +173,13 @@
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "bruno.nativeSidebarView",
+        "contents": "No Bruno collections were found in the open folders.\n[Create Collection](command:bruno.sidebar.createCollection)\n[Open Collection](command:bruno.sidebar.openCollection)\n[Import Collection](command:bruno.sidebar.importCollection)",
+        "when": "bruno.sidebar.empty"
+      }
+    ],
     "commands": [
       {
         "command": "bruno.switchFileEditor",
@@ -114,30 +207,6 @@
         "title": "Open Collection Settings",
         "category": "Bruno",
         "icon": "$(settings-gear)"
-      },
-      {
-        "command": "bruno.createCollection",
-        "title": "Create Collection",
-        "category": "Bruno",
-        "icon": "$(file-directory-create)"
-      },
-      {
-        "command": "bruno.openCollection",
-        "title": "Open Collection",
-        "category": "Bruno",
-        "icon": "$(folder-opened)"
-      },
-      {
-        "command": "bruno.importCollection",
-        "title": "Import Collection",
-        "category": "Bruno",
-        "icon": "$(file-symlink-directory)"
-      },
-      {
-        "command": "bruno.refreshSidebar",
-        "title": "Refresh",
-        "category": "Bruno",
-        "icon": "$(refresh)"
       },
       {
         "command": "bruno.newRequest",
@@ -219,23 +288,20 @@
         "category": "Bruno"
       },
       {
-        "command": "bruno.openCreateCollection",
-        "title": "Create Collection",
-        "category": "Bruno"
-      },
-      {
         "command": "bruno.openGlobalEnvironments",
         "title": "Open Global Environments",
-        "category": "Bruno"
+        "category": "Bruno",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "bruno.openPreferences",
+        "title": "Open Preferences",
+        "category": "Bruno",
+        "icon": "$(settings-gear)"
       },
       {
         "command": "bruno.openEnvironmentSettings",
         "title": "Open Environment Settings",
-        "category": "Bruno"
-      },
-      {
-        "command": "bruno.openNewRequest",
-        "title": "New Request",
         "category": "Bruno"
       },
       {
@@ -244,9 +310,142 @@
         "category": "Bruno"
       },
       {
-        "command": "bruno.openCloneCollection",
-        "title": "Clone Collection",
-        "category": "Bruno"
+        "command": "bruno.sidebar.createCollection",
+        "title": "Create Collection",
+        "category": "Bruno",
+        "icon": "$(file-directory-create)"
+      },
+      {
+        "command": "bruno.sidebar.importCollection",
+        "title": "Import Collection",
+        "category": "Bruno",
+        "icon": "$(file-symlink-directory)"
+      },
+      {
+        "command": "bruno.sidebar.search",
+        "title": "Search Requests",
+        "category": "Bruno",
+        "icon": "$(search)"
+      },
+      {
+        "command": "bruno.sidebar.clearSearch",
+        "title": "Clear Search",
+        "category": "Bruno",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "bruno.sidebar.refresh",
+        "title": "Refresh Collections",
+        "category": "Bruno",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "bruno.sidebar.collapseAll",
+        "title": "Collapse All Collections",
+        "category": "Bruno",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "bruno.sidebar.openCollection",
+        "title": "Open Collection",
+        "category": "Bruno",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "bruno.sidebar.closeCollection",
+        "title": "Remove",
+        "category": "Bruno",
+        "icon": "$(close)"
+      },
+      {
+        "command": "bruno.sidebar.newRequest",
+        "title": "New Request",
+        "category": "Bruno",
+        "icon": "$(add)"
+      },
+      {
+        "command": "bruno.sidebar.newFolder",
+        "title": "New Folder",
+        "category": "Bruno",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "bruno.sidebar.run",
+        "title": "Run",
+        "category": "Bruno",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bruno.sidebar.settings",
+        "title": "Settings",
+        "category": "Bruno",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "bruno.sidebar.clone",
+        "title": "Clone",
+        "category": "Bruno",
+        "icon": "$(files)"
+      },
+      {
+        "command": "bruno.sidebar.export",
+        "title": "Export",
+        "category": "Bruno",
+        "icon": "$(export)"
+      },
+      {
+        "command": "bruno.sidebar.copy",
+        "title": "Copy",
+        "category": "Bruno",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "bruno.sidebar.paste",
+        "title": "Paste",
+        "category": "Bruno",
+        "icon": "$(clippy)"
+      },
+      {
+        "command": "bruno.sidebar.rename",
+        "title": "Rename",
+        "category": "Bruno",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "bruno.sidebar.moveUp",
+        "title": "Move Up",
+        "category": "Bruno",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "bruno.sidebar.moveDown",
+        "title": "Move Down",
+        "category": "Bruno",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "bruno.sidebar.revealInFinder",
+        "title": "Reveal in Finder",
+        "category": "Bruno",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "bruno.sidebar.revealInFileExplorer",
+        "title": "Reveal in File Explorer",
+        "category": "Bruno",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "bruno.sidebar.revealInFileManager",
+        "title": "Reveal in File Manager",
+        "category": "Bruno",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "bruno.sidebar.delete",
+        "title": "Delete",
+        "category": "Bruno",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -281,24 +480,49 @@
           "group": "navigation"
         },
         {
-          "command": "bruno.createCollection",
-          "when": "view == bruno.sidebarView",
-          "group": "navigation@1"
-        },
-        {
-          "command": "bruno.openCollection",
-          "when": "view == bruno.sidebarView",
-          "group": "navigation@2"
-        },
-        {
-          "command": "bruno.importCollection",
-          "when": "view == bruno.sidebarView",
-          "group": "navigation@3"
-        },
-        {
           "command": "bruno.refreshWorkspaceCollections",
           "when": "view == bruno.workspaceCollections",
           "group": "navigation"
+        },
+        {
+          "command": "bruno.sidebar.search",
+          "when": "view == bruno.nativeSidebarView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "bruno.sidebar.clearSearch",
+          "when": "view == bruno.nativeSidebarView && bruno.sidebar.filtered",
+          "group": "navigation@2"
+        },
+        {
+          "command": "bruno.sidebar.createCollection",
+          "when": "view == bruno.nativeSidebarView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "bruno.sidebar.openCollection",
+          "when": "view == bruno.nativeSidebarView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "bruno.sidebar.importCollection",
+          "when": "view == bruno.nativeSidebarView",
+          "group": "navigation@5"
+        },
+        {
+          "command": "bruno.newRequest",
+          "when": "view == bruno.nativeSidebarView",
+          "group": "navigation@6"
+        },
+        {
+          "command": "bruno.sidebar.refresh",
+          "when": "view == bruno.nativeSidebarView",
+          "group": "tree@1"
+        },
+        {
+          "command": "bruno.sidebar.collapseAll",
+          "when": "view == bruno.nativeSidebarView",
+          "group": "tree@2"
         }
       ],
       "view/item/context": [
@@ -341,6 +565,182 @@
           "command": "bruno.revealInExplorer",
           "when": "view == bruno.workspaceCollections",
           "group": "4_misc@1"
+        },
+        {
+          "command": "bruno.sidebar.newRequest",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?|folder)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "bruno.sidebar.run",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?|folder)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "bruno.sidebar.newRequest",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?|folder)$/",
+          "group": "1_new@1"
+        },
+        {
+          "command": "bruno.sidebar.newFolder",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?|folder)$/",
+          "group": "1_new@2"
+        },
+        {
+          "command": "bruno.sidebar.run",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?|folder)$/",
+          "group": "2_run@1"
+        },
+        {
+          "command": "bruno.sidebar.settings",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?|folder)$/",
+          "group": "2_run@2"
+        },
+        {
+          "command": "bruno.sidebar.clone",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?$|folder$|request:)/",
+          "group": "3_edit@1"
+        },
+        {
+          "command": "bruno.sidebar.export",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^collection(:opened)?$/",
+          "group": "3_edit@2"
+        },
+        {
+          "command": "bruno.sidebar.copy",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(folder|request:)/",
+          "group": "3_edit@3"
+        },
+        {
+          "command": "bruno.sidebar.paste",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?$|folder$|request:)/ && bruno.sidebar.hasCopiedItem",
+          "group": "3_edit@4"
+        },
+        {
+          "command": "bruno.sidebar.rename",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(collection(:opened)?$|folder$|request:)/",
+          "group": "3_edit@5"
+        },
+        {
+          "command": "bruno.sidebar.moveUp",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(folder|request:)/",
+          "group": "4_order@1"
+        },
+        {
+          "command": "bruno.sidebar.moveDown",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(folder|request:)/",
+          "group": "4_order@2"
+        },
+        {
+          "command": "bruno.sidebar.revealInFinder",
+          "when": "view == bruno.nativeSidebarView && viewItem != collection:unavailable && !isWeb && isMac",
+          "group": "5_misc@1"
+        },
+        {
+          "command": "bruno.sidebar.revealInFileExplorer",
+          "when": "view == bruno.nativeSidebarView && viewItem != collection:unavailable && !isWeb && isWindows",
+          "group": "5_misc@1"
+        },
+        {
+          "command": "bruno.sidebar.revealInFileManager",
+          "when": "view == bruno.nativeSidebarView && viewItem != collection:unavailable && !isWeb && isLinux",
+          "group": "5_misc@1"
+        },
+        {
+          "command": "bruno.sidebar.delete",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^(folder|request:)/",
+          "group": "9_danger@1"
+        },
+        {
+          "command": "bruno.sidebar.closeCollection",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^collection:(opened|unavailable)$/",
+          "group": "9_danger@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "bruno.sidebar.createCollection"
+        },
+        {
+          "command": "bruno.sidebar.openCollection"
+        },
+        {
+          "command": "bruno.sidebar.importCollection"
+        },
+        {
+          "command": "bruno.sidebar.search"
+        },
+        {
+          "command": "bruno.sidebar.clearSearch",
+          "when": "bruno.sidebar.filtered"
+        },
+        {
+          "command": "bruno.sidebar.closeCollection",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.newRequest",
+          "when": "false"
+        },
+        {
+          "command": "bruno.newRequestInCollection",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.newFolder",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.run",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.settings",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.clone",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.export",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.copy",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.paste",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.rename",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.moveUp",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.moveDown",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.revealInFinder",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.revealInFileExplorer",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.revealInFileManager",
+          "when": "false"
+        },
+        {
+          "command": "bruno.sidebar.delete",
+          "when": "false"
         }
       ]
     },
@@ -394,6 +794,39 @@
         "key": "ctrl+s",
         "mac": "cmd+s",
         "when": "activeWebviewPanelId == 'bruno.transientRequest'"
+      },
+      {
+        "command": "bruno.sidebar.rename",
+        "key": "f2",
+        "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
+      },
+      {
+        "command": "bruno.sidebar.delete",
+        "key": "delete",
+        "mac": "cmd+backspace",
+        "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
+      },
+      {
+        "command": "bruno.sidebar.copy",
+        "key": "ctrl+c",
+        "mac": "cmd+c",
+        "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
+      },
+      {
+        "command": "bruno.sidebar.paste",
+        "key": "ctrl+v",
+        "mac": "cmd+v",
+        "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
+      },
+      {
+        "command": "bruno.sidebar.moveUp",
+        "key": "alt+up",
+        "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
+      },
+      {
+        "command": "bruno.sidebar.moveDown",
+        "key": "alt+down",
+        "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
       }
     ]
   },
@@ -401,6 +834,7 @@
     "vscode:prepublish": "npm run build",
     "build": "npm run build:extension && npm run build:webview",
     "build:extension": "node esbuild.extension.mjs",
+    "build:method-icons": "node scripts/build-method-icons.mjs",
     "build:webview": "rsbuild build -c rsbuild.webview.config.mjs",
     "dev": "npm run dev:extension & npm run dev:webview",
     "dev:extension": "node esbuild.extension.mjs --watch",
@@ -408,12 +842,14 @@
     "copy:ui": "node scripts/copy-ui.js",
     "copy:packages": "node scripts/copy-packages.js",
     "lint": "eslint src",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests/e2e",
     "package": "npx @vscode/vsce package --no-dependencies",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:server": "npx tsx tests/e2e/server/index.ts",
+    "test:keycloak:up": "docker compose -f tests/e2e/auth/oauth2/keycloak/docker-compose.yml up -d --wait",
+    "test:keycloak:down": "docker compose -f tests/e2e/auth/oauth2/keycloak/docker-compose.yml down",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",
@@ -427,11 +863,11 @@
     "@rsbuild/plugin-react": "^1.0.7",
     "@rsbuild/plugin-sass": "^1.1.0",
     "@rsbuild/plugin-styled-components": "^1.6.0",
-    "@types/adm-zip": "^0.5.7",
     "@types/cors": "^2.8.19",
+    "@types/decomment": "^0.9.5",
     "@types/express": "^5.0.6",
     "@types/fs-extra": "^11.0.4",
-    "@types/lodash": "^4.17.0",
+    "@types/lodash": "^4.17.28",
     "@types/node": "^20.0.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
@@ -441,7 +877,7 @@
     "@typescript-eslint/eslint-plugin": "^7.0.0",
     "@typescript-eslint/parser": "^7.0.0",
     "@vitest/coverage-v8": "^4.1.2",
-    "@vscode/test-electron": "^2.5.2",
+    "@vscode/test-electron": "^3.1.0",
     "autoprefixer": "^10.4.20",
     "cors": "^2.8.6",
     "esbuild": "^0.20.0",
@@ -449,37 +885,40 @@
     "express": "^5.2.1",
     "fs-extra": "^11.2.0",
     "glob": "^10.3.0",
+    "js-md4": "^0.3.2",
+    "opentype.js": "^2.0.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.1",
-    "ts-migrate": "^0.1.35",
     "tsx": "^4.21.0",
     "typescript": "^5.4.0",
     "vitest": "^4.1.2"
   },
   "dependencies": {
-    "@faker-js/faker": "^9.0.0",
+    "@aws-sdk/credential-providers": "^3.1019.0",
     "@fontsource/inter": "^5.0.15",
     "@prantlf/jsonlint": "^14.0.0",
     "@reduxjs/toolkit": "^1.8.0",
     "@tabler/icons": "^1.46.0",
     "@tippyjs/react": "^4.2.6",
-    "@usebruno/common": "0.24.0",
-    "@usebruno/converters": "0.17.1",
-    "@usebruno/filestore": "0.11.0",
-    "@usebruno/js": "0.50.0",
-    "@usebruno/lang": "0.38.0",
-    "@usebruno/requests": "0.15.2",
-    "@usebruno/schema": "0.28.0",
+    "@usebruno/common": "0.28.0",
+    "@usebruno/converters": "0.26.0",
+    "@usebruno/filestore": "0.15.0",
+    "@usebruno/js": "0.56.0",
+    "@usebruno/lang": "0.42.0",
+    "@usebruno/requests": "0.23.0",
+    "@usebruno/schema": "0.32.0",
     "@usebruno/vm2": "3.9.19",
-    "adm-zip": "^0.5.16",
+    "adm-zip": "^0.6.1",
+    "aws4-axios": "^3.4.0",
     "axios": "^1.8.3",
+    "axios-ntlm": "^1.4.6",
     "classnames": "^2.3.1",
     "codemirror": "^5.65.3",
     "codemirror-graphql": "2.1.1",
     "cookie": "^0.6.0",
+    "decomment": "^0.9.5",
     "dompurify": "^3.2.4",
     "escape-html": "^1.0.3",
-    "extract-zip": "^2.0.1",
     "fast-fuzzy": "^1.12.0",
     "fast-json-format": "^0.3.0",
     "file-dialog": "^0.0.8",
@@ -491,7 +930,7 @@
     "graphql": "^16.6.0",
     "graphql-request": "^3.7.0",
     "hexy": "^0.3.5",
-    "httpsnippet": "^3.0.0",
+    "httpsnippet": "^3.0.10",
     "i18next": "24.1.2",
     "idb": "^7.0.0",
     "immer": "^9.0.15",
@@ -502,14 +941,15 @@
     "jsonpath-plus": "^10.0.0",
     "jsonschema": "^1.4.1",
     "know-your-http-well": "^0.5.0",
-    "lodash": "^4.17.21",
-    "markdown-it": "^13.0.2",
-    "markdown-it-replace-link": "^1.2.0",
+    "linkify-it": "^6.1.0",
+    "lodash": "^4.18.1",
+    "markdown-it": "^15.0.3",
+    "markdown-it-replace-link": "^1.2.2",
     "mime-types": "^3.0.2",
     "moment": "^2.30.1",
     "moment-timezone": "^0.6.0",
     "mousetrap": "^1.6.5",
-    "nanoid": "3.3.8",
+    "nanoid": "3.3.18",
     "pdfjs-dist": "^4.0.0",
     "platform": "^1.3.6",
     "polished": "^4.3.1",
@@ -517,7 +957,7 @@
     "prettier": "^3.0.0",
     "punycode": "^2.3.1",
     "qs": "^6.11.0",
-    "query-string": "^8.0.0",
+    "query-string": "^10.0.0",
     "react": "19.0.0",
     "react-copy-to-clipboard": "^5.1.0",
     "react-dnd": "^16.0.1",
@@ -538,5 +978,14 @@
     "uuid": "^9.0.0",
     "xml-formatter": "^3.5.0",
     "yup": "^0.32.11"
+  },
+  "overrides": {
+    "jshint": {
+      "lodash": "$lodash",
+      "minimatch": "^3.1.5"
+    },
+    "httpsnippet": {
+      "form-data": "^4.0.6"
+    }
   }
 }

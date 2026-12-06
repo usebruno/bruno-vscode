@@ -1,9 +1,20 @@
 
 import { AxiosResponse, AxiosError } from 'axios';
-import { registerHandler, sendToWebview } from '../handlers';
-import { prepareRequest, BrunoRequest as PrepareRequestType } from './prepare-request';
+import decomment from 'decomment';
+import * as vscode from 'vscode';
+import fs from 'fs';
+import path from 'path';
+import qs from 'qs';
+import { Readable } from 'stream';
+import { v4 as uuidv4 } from 'uuid';
+import { cloneDeep, get, filter, forOwn } from 'lodash';
+import { utils as brunoUtilsRaw } from '@usebruno/common';
+import type { NetworkLogEntry, RequestSent, ResponseTimeline, ScriptErrorContext, ScriptMetadata } from '@bruno-types';
+import { registerHandler, sendToWebview, broadcastToAllWebviews } from '../handlers';
+import { prepareRequest, setAuthHeaders, applyWsseHeader, BrunoRequest as PrepareRequestType } from './prepare-request';
 import { interpolateVars } from './interpolate-vars';
-import { createAxiosInstance, AxiosInstanceOptions } from './axios-instance';
+import { createAxiosInstance, axiosOptionsFromCertsAndProxyConfig, AxiosInstanceOptions } from './axios-instance';
+import { resolveAwsV4Credentials, addAwsV4Interceptor, AwsV4Config } from './awsv4auth-helper';
 import { saveCancelToken, deleteCancelToken, cancelTokens } from '../../utils/cancel-token';
 import { cookiesStore } from '../../store/cookies';
 import { getCookieStringForUrl, saveCookies } from '../../utils/cookies';
@@ -12,28 +23,53 @@ import { readFileBody, getSelectedFileBodyEntry, DEFAULT_FILE_BODY_CONTENT_TYPE 
 import { safeStringifyJSON } from '../../utils/common';
 import { getPreferences, preferencesUtil } from '../../store/preferences';
 import { getProcessEnvVars } from '../../store/process-env';
+import { getRuntimeVariables, setRuntimeVariables } from '../../store/runtime-variables';
 import { getCertsAndProxyConfig } from './cert-utils';
-import { getEnvVars, getTreePathFromCollectionToItem, mergeVars, mergeHeaders, mergeScripts, mergeAuth, flattenItems, findItemInCollection, findItemInCollectionByPathname, hydrateRequestWithUuid, Item } from '../../utils/collection';
+import {
+  getEnvVars,
+  getTreePathFromCollectionToItem,
+  mergeVars,
+  mergeHeaders,
+  mergeScripts,
+  mergeAuth,
+  flattenItems,
+  findItemInCollectionByPathname,
+  hydrateRequestWithUuid,
+  resolveInheritedSettings,
+  Item
+} from '../../utils/collection';
 import { getCollectionFormat } from '../../utils/filesystem';
-import fs from 'fs';
-import path from 'path';
-import { parseRequest } from '../../utils/parse';
+import { doesItExist, readText } from '../../utils/file';
+import { parseRequest, parseFolder } from '../../utils/parse';
 import { registerOAuth2Handlers, applyOAuth2ToRequest } from './oauth2-handlers';
-import { runPreRequestScript, runPostResponseVars, runPostResponseScript, runTests, runAssertions } from '../../utils/script-runner';
-import type { ScriptErrorContext, ScriptMetadata } from '@bruno-types';
-import { v4 as uuidv4 } from 'uuid';
-import { cloneDeep, get, filter, forOwn } from 'lodash';
-import { Readable } from 'stream';
+import {
+  runPreRequestScript,
+  runPostResponseVars,
+  runPostResponseScript,
+  runTests,
+  runAssertions,
+  runOnFailHandler,
+  OnFailHandler,
+  OAuth2CredentialRequest
+} from '../../utils/script-runner';
+import { RequestCancelledError } from '../../utils/errors';
 import { registerWsEventHandlers } from './ws-event-handlers';
 import { registerGrpcEventHandlers } from './grpc-event-handlers';
-import { utils as brunoUtilsRaw } from '@usebruno/common';
-import type { NetworkLogEntry, RequestSent, ResponseTimeline } from '@bruno-types';
-import qs from 'qs';
 
 // Type assertion for @usebruno/common utils (no type definitions available)
 const brunoUtils = brunoUtilsRaw as {
   buildFormUrlEncodedPayload: (fields: Array<{ name: string; value: string; enabled?: boolean }>) => string;
   encodeUrl: (url: string) => string;
+};
+
+const broadcastRuntimeVariables = (
+  collectionUid: string,
+  runtimeVariables: Record<string, unknown>
+): void => {
+  broadcastToAllWebviews('main:runtime-variables-update', {
+    collectionUid,
+    runtimeVariables
+  });
 };
 
 const getJsSandboxRuntime = (collection: Record<string, unknown>): string => {
@@ -43,9 +79,8 @@ const getJsSandboxRuntime = (collection: Record<string, unknown>): string => {
     return 'nodevm';
   }
 
-  /** QuickJS's wasm sandbox can't be esbuild-bundled (its ESM loader needs `import.meta.url`), so it
-   *  fails to init and every script silently throws; node-vm bundles cleanly. */
-  return 'nodevm';
+  // default runtime is `quickjs`
+  return 'quickjs';
 };
 
 const promisifyStream = async (stream: Readable): Promise<Buffer> => {
@@ -70,7 +105,11 @@ const promisifyStream = async (stream: Readable): Promise<Buffer> => {
  * Parse response data from buffer (like bruno-electron's parseDataFromResponse)
  * Returns data as parsed object and dataBuffer as BASE64 encoded string (required by webview)
  */
-const parseDataFromResponse = (rawBuffer: Buffer, contentType: string): { data: unknown; dataBuffer: string } => {
+const parseDataFromResponse = (
+  rawBuffer: Buffer,
+  contentType: string,
+  disableParsingResponseJson = false
+): { data: unknown; dataBuffer: string } => {
   const charsetMatch = /charset=([^()<>@,;:"/[\]?.=\s]*)/i.exec(contentType || '');
   const charset = charsetMatch?.[1] || 'utf-8';
 
@@ -86,7 +125,7 @@ const parseDataFromResponse = (rawBuffer: Buffer, contentType: string): { data: 
   let parsedData: unknown = dataString;
   try {
     const cleanedData = dataString.replace(/^\uFEFF/, '');
-    parsedData = JSON.parse(cleanedData);
+    parsedData = disableParsingResponseJson ? cleanedData : JSON.parse(cleanedData);
   } catch {
     // Not JSON, keep as string
   }
@@ -98,7 +137,7 @@ const parseDataFromResponse = (rawBuffer: Buffer, contentType: string): { data: 
   return { data: parsedData, dataBuffer: dataBufferBase64 };
 };
 
-interface BrunoRequest {
+interface BrunoRequest extends OAuth2CredentialRequest {
   uid?: string;
   /** The sandbox names the compiled script after this, so stack frames resolve. */
   pathname?: string;
@@ -128,6 +167,7 @@ interface BrunoRequest {
     basic?: { username?: string; password?: string };
     bearer?: { token?: string };
     digest?: { username?: string; password?: string };
+    ntlm?: { username: string; password: string; domain?: string };
     apikey?: { key?: string; value?: string; placement?: string };
     oauth2?: Record<string, unknown>;
     awsv4?: Record<string, unknown>;
@@ -156,6 +196,12 @@ interface BrunoRequest {
     username?: string;
     password?: string;
   };
+  ntlmConfig?: {
+    username: string;
+    password: string;
+    domain?: string;
+  };
+  awsv4config?: AwsV4Config;
   // Additional properties needed by @usebruno/js ScriptRuntime
   name?: string;
   tags?: string[];
@@ -164,6 +210,9 @@ interface BrunoRequest {
   requestVariables?: Record<string, unknown>;
   globalEnvironmentVariables?: Record<string, unknown>;
   promptVariables?: Record<string, unknown>;
+  onFailHandler?: OnFailHandler;
+  __brunoDisableParsingResponseJson?: boolean;
+  wsse?: { username?: string; password?: string };
 }
 
 interface RequestContext {
@@ -189,6 +238,19 @@ interface RequestOptions {
   };
   disableCookies?: boolean;
 }
+
+const networkErrors = new WeakMap<RequestResult, unknown>();
+
+const handleNetworkFailure = async (
+  result: RequestResult,
+  scriptRequest: Pick<BrunoRequest, 'onFailHandler'>,
+  scriptContext: Parameters<typeof runOnFailHandler>[3]
+): Promise<void> => {
+  const networkError = networkErrors.get(result);
+  if (networkError && result.error) {
+    result.error = await runOnFailHandler(scriptRequest, networkError, result.error, scriptContext);
+  }
+};
 
 interface RequestResult {
   status: number;
@@ -284,6 +346,8 @@ const executeRequest = async (
       promptVariables: (request.promptVariables || {}) as Record<string, unknown>
     }) as unknown as BrunoRequest;
 
+    applyWsseHeader(interpolatedRequest);
+
     const headers = interpolatedRequest.headers;
     let contentType = '';
     if (headers) {
@@ -321,6 +385,23 @@ const executeRequest = async (
       interpolatedRequest.url = `http://${interpolatedRequest.url}`;
     }
 
+    // The client certificate is picked by the URL's host, so OAuth2 token requests resolve their own.
+    const certsAndProxyConfigFor = (url: string | undefined) => getCertsAndProxyConfig({
+      collectionUid: context.collectionUid,
+      collection: { promptVariables: request.promptVariables } as never,
+      request: {
+        url,
+        collectionVariables: context.collectionVariables,
+        folderVariables: context.folderVariables,
+        requestVariables: context.requestVariables
+      },
+      envVars: context.envVars || {},
+      runtimeVariables: context.runtimeVariables || {},
+      processEnvVars: context.processEnvVars || {},
+      collectionPath: context.collectionPath,
+      globalEnvironmentVariables: context.globalEnvironmentVariables || {}
+    });
+
     // Apply OAuth2 token to request (auto-fetch/refresh if needed)
     const authMode = ((interpolatedRequest as { auth?: { mode?: string } })?.auth)?.mode;
     if (authMode === 'oauth2' || (interpolatedRequest as { oauth2?: unknown }).oauth2) {
@@ -328,7 +409,7 @@ const executeRequest = async (
         envVars: context.envVars,
         runtimeVariables: context.runtimeVariables,
         processEnvVars: context.processEnvVars
-      });
+      }, certsAndProxyConfigFor);
     }
 
     const preparedRequest = prepareRequest(interpolatedRequest as unknown as PrepareRequestType);
@@ -362,23 +443,7 @@ const executeRequest = async (
 
     const preferences = getPreferences();
 
-    const certsAndProxyConfig = await getCertsAndProxyConfig({
-      collectionUid: context.collectionUid,
-      collection: { promptVariables: request.promptVariables } as never,
-      request: {
-        url: request.url,
-        collectionVariables: context.collectionVariables,
-        folderVariables: context.folderVariables,
-        requestVariables: context.requestVariables
-      },
-      envVars: context.envVars || {},
-      runtimeVariables: context.runtimeVariables || {},
-      processEnvVars: context.processEnvVars || {},
-      collectionPath: context.collectionPath,
-      globalEnvironmentVariables: context.globalEnvironmentVariables || {}
-    });
-
-    const { httpsAgentRequestFields, proxyMode: certProxyMode, proxyConfig: certProxyConfig } = certsAndProxyConfig;
+    const certsAndProxyConfig = await certsAndProxyConfigFor(request.url);
 
     const followRedirects = request.settings?.followRedirects ?? true;
     let requestMaxRedirects = request.settings?.maxRedirects ?? (request as unknown as { maxRedirects?: number }).maxRedirects ?? 5;
@@ -390,21 +455,10 @@ const executeRequest = async (
 
     const axiosOptions: AxiosInstanceOptions = {
       timeout: request.timeout || request.settings?.timeout || preferences?.request?.timeout || 0,
-      httpsAgentOptions: {
-        ...httpsAgentRequestFields
-      },
-      proxyMode: certProxyMode,
-      proxyConfig: certProxyMode === 'on' ? {
-        protocol: certProxyConfig.protocol,
-        hostname: certProxyConfig.hostname,
-        port: certProxyConfig.port || undefined,
-        auth: certProxyConfig.auth ? {
-          username: certProxyConfig.auth.username,
-          password: certProxyConfig.auth.password
-        } : undefined
-      } : undefined,
+      ...axiosOptionsFromCertsAndProxyConfig(certsAndProxyConfig),
       requestMaxRedirects,
       digestConfig: request.digestConfig,
+      ntlmConfig: request.ntlmConfig,
       collectionPath: context.collectionPath,
       disableCookies: options.disableCookies,
       timeline
@@ -454,6 +508,13 @@ const executeRequest = async (
 
     const axiosInstance = createAxiosInstance(axiosOptions);
 
+    if (request.awsv4config) {
+      request.awsv4config = await resolveAwsV4Credentials(request);
+      addAwsV4Interceptor(axiosInstance, request);
+      // The interceptor already holds the credentials, so drop them from the request object
+      delete request.awsv4config;
+    }
+
     preparedRequest.signal = abortController.signal;
 
     let response: AxiosResponse;
@@ -461,7 +522,7 @@ const executeRequest = async (
       response = await axiosInstance.request(preparedRequest);
     } catch (error) {
       if ((error as Error).name === 'AbortError' || (error as Error).name === 'CanceledError') {
-        throw new Error('Request cancelled');
+        throw new RequestCancelledError(error);
       }
       throw error;
     }
@@ -480,7 +541,11 @@ const executeRequest = async (
     const responseSize = rawBuffer.length;
 
     const responseContentType = responseHeaders['content-type'] || '';
-    const { data: parsedData, dataBuffer: dataString } = parseDataFromResponse(rawBuffer, responseContentType);
+    const { data: parsedData, dataBuffer: dataString } = parseDataFromResponse(
+      rawBuffer,
+      responseContentType,
+      Boolean(request.__brunoDisableParsingResponseJson)
+    );
 
     // Note: Cookies are already saved to the shared cookieJar in the axios interceptor
     if (!options.disableCookies && preferencesUtil.shouldStoreCookies()) {
@@ -528,7 +593,11 @@ const executeRequest = async (
           errorRawBuffer = await promisifyStream(axiosError.response.data as Readable);
           errorSize = errorRawBuffer.length;
           const contentType = responseHeaders['content-type'] || '';
-          const parsed = parseDataFromResponse(errorRawBuffer, contentType);
+          const parsed = parseDataFromResponse(
+            errorRawBuffer,
+            contentType,
+            Boolean(request.__brunoDisableParsingResponseJson)
+          );
           errorData = parsed.data;
           errorDataString = parsed.dataBuffer;
         } catch {
@@ -563,7 +632,7 @@ const executeRequest = async (
 
     // Network error or other failure
     const errorMessage = (error as Error).message || 'Error occurred while executing the request!';
-    return {
+    const networkErrorResult: RequestResult = {
       status: 0,
       // Desktop reports the axios error code here and keeps the readable text in `error`.
       statusText: axiosError.code || errorMessage,
@@ -577,6 +646,11 @@ const executeRequest = async (
       requestSent,
       error: errorMessage
     };
+    if (!(error instanceof RequestCancelledError)) {
+      networkErrors.set(networkErrorResult, error);
+    }
+
+    return networkErrorResult;
   } finally {
     if (!existingController) {
       deleteCancelToken(cancelTokenUid);
@@ -618,7 +692,11 @@ const getRequestData = (body: BrunoRequest['body']): unknown => {
 
   switch (body.mode) {
     case 'json':
-      return body.json || undefined;
+      try {
+        return (body.json && decomment(body.json).trim()) || undefined;
+      } catch {
+        return body.json;
+      }
 
     case 'text':
       return body.text || undefined;
@@ -663,15 +741,15 @@ const getRequestData = (body: BrunoRequest['body']): unknown => {
  * `item` in place on the runner's local clone — does not affect webview state.
  */
 const hydrateItemRequestFromDisk = async (
-  item: Record<string, unknown>,
+  item: { pathname?: string; partial?: boolean; request?: object },
   collectionPath: string
 ): Promise<void> => {
   if (!item) return;
-  const existingRequest = item.request as Record<string, unknown> | undefined;
+  const existingRequest = item.request;
   const isHydrated = !item.partial && existingRequest && Object.keys(existingRequest).length > 0;
   if (isHydrated) return;
 
-  const pathname = item.pathname as string | undefined;
+  const pathname = item.pathname;
   if (!pathname) return;
 
   try {
@@ -681,16 +759,82 @@ const hydrateItemRequestFromDisk = async (
     // Preserve the runner-relevant fields we already have on `item` (uid, seq,
     // draft, etc.) while pulling in name/type/request/tags/examples/... from
     // the fresh parse.
-    for (const [key, value] of Object.entries(parsed)) {
-      if (key === 'uid') continue;
-      item[key] = value;
-    }
-    item.partial = false;
+    const { uid: _uid, ...fields } = parsed;
+    Object.assign(item, fields, { partial: false });
     hydrateRequestWithUuid(item as never, pathname);
   } catch (err) {
     const errMessage = err instanceof Error ? err.message : String(err);
     console.error('[Runner] Failed to hydrate item from disk:', pathname, errMessage);
   }
+};
+
+type RunnableItem = { uid: string; pathname?: string; partial?: boolean; request?: object; [key: string]: unknown };
+
+const loadItemTreeFromDisk = async (
+  collection: Record<string, unknown>,
+  itemPathname: string,
+  collectionPath: string
+): Promise<{ item: RunnableItem; collection: Record<string, unknown> } | undefined> => {
+  // True when `target` is strictly inside the collection ('' is the collection root itself).
+  // Names like `..foo.bru` are allowed; only `..` itself or `../...` escapes.
+  const isInsideCollection = (target: string) => {
+    const relative = path.relative(collectionPath, target);
+
+    return relative !== ''
+      && relative !== '..'
+      && !relative.startsWith(`..${path.sep}`)
+      && !path.isAbsolute(relative);
+  };
+
+  if (!isInsideCollection(itemPathname) || !(await doesItExist(vscode.Uri.file(itemPathname)))) {
+    return undefined;
+  }
+
+  const item: RunnableItem = { uid: uuidv4(), pathname: itemPathname, partial: true };
+  await hydrateItemRequestFromDisk(item, collectionPath);
+
+  const format = getCollectionFormat(collectionPath);
+
+  let node: Record<string, unknown> = item;
+  for (let dir = path.dirname(itemPathname); isInsideCollection(dir); dir = path.dirname(dir)) {
+    const folderFileUri = vscode.Uri.file(path.join(dir, format === 'yml' ? 'folder.yml' : 'folder.bru'));
+    const root = await doesItExist(folderFileUri)
+      ? await parseFolder(await readText(folderFileUri), { format })
+      : {};
+    node = { uid: uuidv4(), type: 'folder', name: path.basename(dir), pathname: dir, root, items: [node] };
+  }
+
+  return { item, collection: { ...collection, items: [node] } };
+};
+
+/** Resolves the item bru.runRequest() points at: from the collection tree, else from disk. */
+const resolveRunRequestItem = async (
+  collection: Record<string, unknown>,
+  collectionPath: string,
+  relativeItemPathname: string
+): Promise<{ item: Item | RunnableItem; collection: Record<string, unknown>; itemPathname: string }> => {
+  let itemPathname = path.join(collectionPath, relativeItemPathname);
+  if (!itemPathname.endsWith('.bru') && !itemPathname.endsWith('.yml')) {
+    let format = 'bru';
+    try {
+      format = getCollectionFormat(collectionPath);
+    } catch {
+      // No bruno.json/opencollection.yml on disk; keep the .bru default so the in-memory lookup still runs.
+    }
+    itemPathname = `${itemPathname}.${format === 'yml' ? 'yml' : 'bru'}`;
+  }
+
+  const found = findItemInCollectionByPathname(collection as never, itemPathname);
+  if (found) {
+    return { item: found, collection, itemPathname };
+  }
+
+  const loaded = await loadItemTreeFromDisk(collection, itemPathname, collectionPath);
+  if (!loaded) {
+    throw new Error(`bru.runRequest: invalid request path - ${itemPathname}`);
+  }
+
+  return { ...loaded, itemPathname };
 };
 
 const prepareItemRequest = (item: unknown, collection: unknown): BrunoRequest => {
@@ -740,11 +884,13 @@ const prepareItemRequest = (item: unknown, collection: unknown): BrunoRequest =>
         break;
       case 'file': {
         const selectedFile = getSelectedFileBodyEntry(body.file);
-        headers.push({
-          name: 'content-type',
-          value: (selectedFile?.contentType || '').trim() || DEFAULT_FILE_BODY_CONTENT_TYPE,
-          enabled: true
-        });
+        if (selectedFile) {
+          headers.push({
+            name: 'content-type',
+            value: (selectedFile?.contentType || '').trim() || DEFAULT_FILE_BODY_CONTENT_TYPE,
+            enabled: true
+          });
+        }
         break;
       }
       case 'graphql':
@@ -754,14 +900,6 @@ const prepareItemRequest = (item: unknown, collection: unknown): BrunoRequest =>
   }
 
   const settings = (_item.draft ? (_item.draft as Record<string, unknown>).settings : _item.settings) as Record<string, unknown> || {};
-
-  let digestConfig: { username?: string; password?: string } | undefined;
-  if (auth?.mode === 'digest' && auth.digest) {
-    digestConfig = {
-      username: auth.digest.username,
-      password: auth.digest.password
-    };
-  }
 
   // This is needed for BrunoRequest.getBody() to work in scripts/assertions
   const data = getRequestData(body);
@@ -775,12 +913,12 @@ const prepareItemRequest = (item: unknown, collection: unknown): BrunoRequest =>
 
   const globalEnvironmentVariables = (_collection.globalEnvironmentVariables || {}) as Record<string, unknown>;
 
-  return {
+  const preparedRequest = {
     uid: _item.uid as string,
     pathname: (_item.pathname as string) || '',
     url: (request.url as string) || '',
     method: (request.method as string) || 'GET',
-    headers,
+    headers: headersArrayToObject(headers),
     params,
     pathParams,
     body,
@@ -791,14 +929,13 @@ const prepareItemRequest = (item: unknown, collection: unknown): BrunoRequest =>
     testsMetadata: request.testsMetadata as ScriptMetadata | null,
     vars,
     assertions,
-    timeout: (settings.timeout === 'inherit' ? undefined : settings.timeout as number) || 0,
+    timeout: resolveInheritedSettings(settings).timeout as number,
     settings: {
       followRedirects: settings.followRedirects as boolean | undefined,
       maxRedirects: settings.maxRedirects as number | undefined,
       timeout: settings.timeout === 'inherit' ? undefined : settings.timeout as number | undefined,
       encodeUrl: settings.encodeUrl as boolean | undefined
     },
-    digestConfig,
     // Additional properties for scripts
     name,
     tags,
@@ -808,6 +945,9 @@ const prepareItemRequest = (item: unknown, collection: unknown): BrunoRequest =>
     globalEnvironmentVariables,
     promptVariables: (_collection.promptVariables || {}) as Record<string, unknown>
   };
+
+  const collectionRoot = get(_collection, 'draft.root') || _collection.root;
+  return setAuthHeaders(preparedRequest, request as { auth?: { mode?: string } }, collectionRoot);
 };
 
 /** Sent on success too, with a null message, since the webview keys the card off the last report. */
@@ -830,7 +970,7 @@ const notifyScriptExecution = (
 const registerNetworkIpc = (): void => {
   // Main HTTP request handler - called by webview
   registerHandler('send-http-request', async (args) => {
-    const [item, collection, environment, runtimeVariables] = args as [unknown, unknown, unknown, Record<string, string>];
+    const [item, collection, environment] = args as [unknown, unknown, unknown, Record<string, string>];
 
     const _collection = collection as Record<string, unknown>;
     const _item = item as Record<string, unknown>;
@@ -841,8 +981,7 @@ const registerNetworkIpc = (): void => {
     const requestUid = (_item.requestUid as string) || itemUid;
     const cancelTokenUid = uuidv4();
 
-    // Mutable copy of runtime variables for script execution
-    const mutableRuntimeVariables: Record<string, unknown> = { ...(runtimeVariables || {}) };
+    const mutableRuntimeVariables: Record<string, unknown> = { ...getRuntimeVariables(collectionUid) };
 
     try {
       const envVars = getEnvVars(environment as never);
@@ -860,7 +999,8 @@ const registerNetworkIpc = (): void => {
         requestVariables: request.requestVariables || {},
         globalEnvironmentVariables: request.globalEnvironmentVariables || {},
         name: request.name || '',
-        tags: request.tags || []
+        tags: request.tags || [],
+        __bruno__executionMode: 'standalone'
       };
 
       const scriptContentType = scriptRequest.headers['Content-Type'] || scriptRequest.headers['content-type'] || '';
@@ -890,22 +1030,11 @@ const registerNetworkIpc = (): void => {
 
       // This runs the FULL script flow (pre-request, execute, post-response) like bruno-copy
       const runRequestByItemPathname = async (relativeItemPathname: string): Promise<unknown> => {
-        let itemPathname = path.join(collectionPath, relativeItemPathname);
-        if (!itemPathname.endsWith('.bru') && !itemPathname.endsWith('.yml')) {
-          try {
-            const { getCollectionFormat } = require('../../utils/filesystem');
-            const fmt = getCollectionFormat(collectionPath);
-            itemPathname = `${itemPathname}.${fmt === 'yml' ? 'yml' : 'bru'}`;
-          } catch {
-            itemPathname = `${itemPathname}.bru`;
-          }
-        }
-        const foundItem = findItemInCollectionByPathname(_collection as never, itemPathname);
-        if (!foundItem) {
-          throw new Error(`bru.runRequest: invalid request path - ${itemPathname}`);
-        }
+        const { item: foundItem, collection: itemCollection, itemPathname } =
+          await resolveRunRequestItem(_collection, collectionPath, relativeItemPathname);
         const innerItem = cloneDeep(foundItem);
-        const innerRequest = prepareItemRequest(innerItem, collection);
+        await hydrateItemRequestFromDisk(innerItem, collectionPath);
+        const innerRequest = prepareItemRequest(innerItem, itemCollection);
         const innerScriptRequest = {
           ...innerRequest,
           headers: headersArrayToObject(innerRequest.headers),
@@ -914,7 +1043,8 @@ const registerNetworkIpc = (): void => {
           requestVariables: innerRequest.requestVariables || {},
           globalEnvironmentVariables: innerRequest.globalEnvironmentVariables || {},
           name: innerRequest.name || '',
-          tags: innerRequest.tags || []
+          tags: innerRequest.tags || [],
+          __bruno__executionMode: 'standalone'
         };
         const innerScriptContentType = innerScriptRequest.headers['Content-Type'] || innerScriptRequest.headers['content-type'] || '';
         const innerIsFormUrlEncoded = innerScriptContentType === 'application/x-www-form-urlencoded' ||
@@ -986,6 +1116,7 @@ const registerNetworkIpc = (): void => {
         }
 
         const result = await executeRequest(innerScriptRequest as unknown as BrunoRequest, innerContext);
+        await handleNetworkFailure(result, innerScriptRequest, innerScriptContext);
 
         const innerResponse = {
           status: result.status,
@@ -1026,7 +1157,8 @@ const registerNetworkIpc = (): void => {
           status: result.status,
           statusText: result.statusText,
           headers: result.headers,
-          data: result.data,
+          // The post-response script may have replaced it via res.setBody().
+          data: innerResponse.data,
           responseTime: result.duration
         };
       };
@@ -1052,22 +1184,28 @@ const registerNetworkIpc = (): void => {
         cancelTokenUid
       });
 
-      let skipRequest = false;
-      try {
-        const preRequestResult = await runPreRequestScript(scriptRequest, scriptContext);
+      const preRequestResult = await runPreRequestScript(scriptRequest, scriptContext);
 
-        notifyScriptExecution('main:run-request-event', 'pre-request', { itemUid, requestUid, collectionUid }, preRequestResult);
+      notifyScriptExecution('main:run-request-event', 'pre-request', { itemUid, requestUid, collectionUid }, preRequestResult);
 
-        skipRequest = preRequestResult.skipRequest || false;
-
-        if (preRequestResult.runtimeVariables) {
-          Object.assign(mutableRuntimeVariables, preRequestResult.runtimeVariables);
-          scriptContext.runtimeVariables = mutableRuntimeVariables;
-          context.runtimeVariables = mutableRuntimeVariables as Record<string, string>;
-        }
-      } catch (preReqError) {
-        console.error('Pre-request script error:', preReqError);
+      if (preRequestResult.runtimeVariables) {
+        Object.assign(mutableRuntimeVariables, preRequestResult.runtimeVariables);
+        scriptContext.runtimeVariables = mutableRuntimeVariables;
+        context.runtimeVariables = mutableRuntimeVariables as Record<string, string>;
       }
+
+      if (!preRequestResult.success) {
+        return {
+          status: 'Error',
+          isError: true,
+          error: preRequestResult.error || 'An error occurred in pre request script',
+          errorSource: 'script',
+          size: 0,
+          duration: 0
+        };
+      }
+
+      const skipRequest = preRequestResult.skipRequest || false;
 
       if (skipRequest) {
         sendToWebview('main:run-request-event', {
@@ -1121,14 +1259,17 @@ const registerNetworkIpc = (): void => {
       // Use scriptRequest so pre-request script changes are respected
       // scriptRequest will be mutated by interpolateVars inside executeRequest
       const result = await executeRequest(scriptRequest as unknown as BrunoRequest, context);
+      await handleNetworkFailure(result, scriptRequest, scriptContext);
 
-      const oauth2Credentials = (scriptRequest as { oauth2Credentials?: {
-        credentials?: unknown;
-        url?: string;
-        credentialsId?: string;
-        folderUid?: string;
-        debugInfo?: { data: unknown[] };
-      } }).oauth2Credentials;
+      const oauth2Credentials = (scriptRequest as {
+        oauth2Credentials?: {
+          credentials?: unknown;
+          url?: string;
+          credentialsId?: string;
+          folderUid?: string;
+          debugInfo?: { data: unknown[] };
+        }
+      }).oauth2Credentials;
       if (oauth2Credentials?.debugInfo) {
         sendToWebview('main:credentials-update', {
           collectionUid,
@@ -1240,13 +1381,18 @@ const registerNetworkIpc = (): void => {
         console.error('Tests error:', testError);
       }
 
+      setRuntimeVariables(collectionUid, mutableRuntimeVariables);
+      broadcastRuntimeVariables(collectionUid, mutableRuntimeVariables);
+
+      const finalDataBuffer = Buffer.isBuffer(response.dataBuffer) ? response.dataBuffer : result.rawBuffer;
+
       return {
         status: result.status,
         statusText: result.statusText,
         headers: result.headers,
-        data: result.data,
-        dataBuffer: result.dataBuffer,
-        size: result.size,
+        data: response.data,
+        dataBuffer: finalDataBuffer ? finalDataBuffer.toString('base64') : result.dataBuffer,
+        size: finalDataBuffer ? finalDataBuffer.length : result.size,
         duration: result.duration,
         timeline: result.timeline,
         requestSent: result.requestSent,
@@ -1696,11 +1842,10 @@ const registerNetworkIpc = (): void => {
   // Run collection folder - executes all requests in a folder sequentially
   // Based on bruno-electron's implementation
   registerHandler('renderer:run-collection-folder', async (args) => {
-    const [folder, collection, environment, runtimeVariables, recursive, delay, tags, selectedRequestUids] = args as [
+    const [folder, collection, environment, recursive, delay, tags, selectedRequestUids] = args as [
       Record<string, unknown> | null,
       Record<string, unknown>,
       Record<string, unknown> | null,
-      Record<string, string>,
       boolean,
       number,
       { include?: string[]; exclude?: string[] } | null,
@@ -1714,8 +1859,7 @@ const registerNetworkIpc = (): void => {
 
     const envVars = getEnvVars(environment as never);
 
-    // Make a mutable copy of runtime variables for script execution
-    const runnerRuntimeVariables: Record<string, unknown> = { ...(runtimeVariables || {}) };
+    const runnerRuntimeVariables: Record<string, unknown> = { ...getRuntimeVariables(collectionUid) };
 
     const abortController = new AbortController();
     saveCancelToken(cancelTokenUid, abortController);
@@ -1732,345 +1876,105 @@ const registerNetworkIpc = (): void => {
       });
 
       try {
-      // Get folder requests - use folder if provided, otherwise use collection
-      const sourceFolder = folder || collection;
-      let folderRequests: Array<Record<string, unknown>> = [];
+        // Get folder requests - use folder if provided, otherwise use collection
+        const sourceFolder = folder || collection;
+        let folderRequests: Array<Record<string, unknown>> = [];
 
-      if (recursive) {
-        const allItems = flattenItems((sourceFolder.items || []) as Item[]) as unknown as Array<Record<string, unknown>>;
-        folderRequests = filter(allItems, (item) => {
-          const type = item.type as string;
-          return type === 'http-request' || type === 'graphql-request';
-        });
-      } else {
-        const items = (sourceFolder.items || []) as Array<Record<string, unknown>>;
-        folderRequests = filter(items, (item) => !!item.request);
-      }
-
-      // Items with valid seq are placed at their specified positions
-      const isSeqValid = (seq: unknown): seq is number =>
-        typeof seq === 'number' && Number.isFinite(seq) && Number.isInteger(seq) && seq > 0;
-
-      // First sort alphabetically by name
-      const alphabeticallySorted = [...folderRequests].sort((a, b) => {
-        const nameA = (a.name as string || '').toLowerCase();
-        const nameB = (b.name as string || '').toLowerCase();
-        return nameA.localeCompare(nameB);
-      });
-
-      const withoutSeq = alphabeticallySorted.filter((f) => !isSeqValid(f.seq));
-      const withSeq = alphabeticallySorted.filter((f) => isSeqValid(f.seq)).sort((a, b) => (a.seq as number) - (b.seq as number));
-
-      // Insert items with seq at their specified positions
-      const sortedItems: Array<Record<string, unknown>> = [...withoutSeq];
-      withSeq.forEach((item) => {
-        const position = (item.seq as number) - 1;
-        if (position >= 0 && position <= sortedItems.length) {
-          sortedItems.splice(position, 0, item);
-        } else {
-          sortedItems.push(item);
-        }
-      });
-      folderRequests = sortedItems;
-
-      if (tags && tags.include && tags.exclude) {
-        const includeTags = tags.include || [];
-        const excludeTags = tags.exclude || [];
-        folderRequests = filter(folderRequests, (item) => {
-          const rawTags = (item.draft as Record<string, unknown>)?.tags || item.tags || [];
-          const requestTags = (Array.isArray(rawTags) ? rawTags : []) as string[];
-          const includeMatch = includeTags.length === 0 || requestTags.some(t => includeTags.includes(t));
-          const excludeMatch = excludeTags.length === 0 || !requestTags.some(t => excludeTags.includes(t));
-          return includeMatch && excludeMatch;
-        });
-      }
-
-      if (selectedRequestUids && selectedRequestUids.length > 0) {
-        const uidIndexMap = new Map<string, number>();
-        selectedRequestUids.forEach((uid, index) => {
-          uidIndexMap.set(uid, index);
-        });
-
-        folderRequests = folderRequests
-          .filter((request) => uidIndexMap.has(request.uid as string))
-          .sort((a, b) => {
-            const indexA = uidIndexMap.get(a.uid as string) || 0;
-            const indexB = uidIndexMap.get(b.uid as string) || 0;
-            return indexA - indexB;
+        if (recursive) {
+          const allItems = flattenItems((sourceFolder.items || []) as Item[]) as unknown as Array<Record<string, unknown>>;
+          folderRequests = filter(allItems, (item) => {
+            const type = item.type as string;
+            return type === 'http-request' || type === 'graphql-request';
           });
-      }
-
-      let currentRequestIndex = 0;
-      while (currentRequestIndex < folderRequests.length) {
-        if (abortController.signal.aborted) {
-          const error = new Error('Runner execution cancelled');
-          throw error;
+        } else {
+          const items = (sourceFolder.items || []) as Array<Record<string, unknown>>;
+          folderRequests = filter(items, (item) => !!item.request);
         }
 
-        const item = cloneDeep(folderRequests[currentRequestIndex]);
-        const itemUid = item.uid as string;
-        const eventData = {
-          collectionUid,
-          folderUid,
-          itemUid
-        };
+        // Items with valid seq are placed at their specified positions
+        const isSeqValid = (seq: unknown): seq is number =>
+          typeof seq === 'number' && Number.isFinite(seq) && Number.isInteger(seq) && seq > 0;
 
-        sendToWebview('main:run-folder-event', {
-          type: 'request-queued',
-          ...eventData
+        // First sort alphabetically by name
+        const alphabeticallySorted = [...folderRequests].sort((a, b) => {
+          const nameA = (a.name as string || '').toLowerCase();
+          const nameB = (b.name as string || '').toLowerCase();
+          return nameA.localeCompare(nameB);
         });
 
-        await hydrateItemRequestFromDisk(item, collectionPath);
+        const withoutSeq = alphabeticallySorted.filter((f) => !isSeqValid(f.seq));
+        const withSeq = alphabeticallySorted.filter((f) => isSeqValid(f.seq)).sort((a, b) => (a.seq as number) - (b.seq as number));
 
-        if (item.type === 'grpc-request') {
+        // Insert items with seq at their specified positions
+        const sortedItems: Array<Record<string, unknown>> = [...withoutSeq];
+        withSeq.forEach((item) => {
+          const position = (item.seq as number) - 1;
+          if (position >= 0 && position <= sortedItems.length) {
+            sortedItems.splice(position, 0, item);
+          } else {
+            sortedItems.push(item);
+          }
+        });
+        folderRequests = sortedItems;
+
+        if (tags && tags.include && tags.exclude) {
+          const includeTags = tags.include || [];
+          const excludeTags = tags.exclude || [];
+          folderRequests = filter(folderRequests, (item) => {
+            const rawTags = (item.draft as Record<string, unknown>)?.tags || item.tags || [];
+            const requestTags = (Array.isArray(rawTags) ? rawTags : []) as string[];
+            const includeMatch = includeTags.length === 0 || requestTags.some(t => includeTags.includes(t));
+            const excludeMatch = excludeTags.length === 0 || !requestTags.some(t => excludeTags.includes(t));
+            return includeMatch && excludeMatch;
+          });
+        }
+
+        if (selectedRequestUids && selectedRequestUids.length > 0) {
+          const uidIndexMap = new Map<string, number>();
+          selectedRequestUids.forEach((uid, index) => {
+            uidIndexMap.set(uid, index);
+          });
+
+          folderRequests = folderRequests
+            .filter((request) => uidIndexMap.has(request.uid as string))
+            .sort((a, b) => {
+              const indexA = uidIndexMap.get(a.uid as string) || 0;
+              const indexB = uidIndexMap.get(b.uid as string) || 0;
+              return indexA - indexB;
+            });
+        }
+
+        let currentRequestIndex = 0;
+        let stopRunnerExecution = false;
+        while (currentRequestIndex < folderRequests.length) {
+          stopRunnerExecution = false;
+          if (abortController.signal.aborted) {
+            const error = new Error('Runner execution cancelled');
+            throw error;
+          }
+
+          const item = cloneDeep(folderRequests[currentRequestIndex]);
+          const itemUid = item.uid as string;
+          const eventData = {
+            collectionUid,
+            folderUid,
+            itemUid
+          };
+
           sendToWebview('main:run-folder-event', {
-            type: 'runner-request-skipped',
-            error: 'gRPC requests are skipped in folder/collection runs',
-            responseReceived: {
-              status: 'skipped',
-              statusText: 'gRPC request skipped',
-              data: null,
-              responseTime: 0,
-              headers: null
-            },
+            type: 'request-queued',
             ...eventData
           });
-          currentRequestIndex++;
-          continue;
-        }
 
-        try {
-          const request = prepareItemRequest(item, collection);
-          const requestUid = uuidv4();
+          await hydrateItemRequestFromDisk(item, collectionPath);
 
-          const scriptRequest = {
-            ...request,
-            headers: headersArrayToObject(request.headers),
-            collectionVariables: request.collectionVariables || {},
-            folderVariables: request.folderVariables || {},
-            requestVariables: request.requestVariables || {},
-            globalEnvironmentVariables: request.globalEnvironmentVariables || {},
-            name: request.name || '',
-            tags: request.tags || []
-          };
-
-          const runnerScriptContentType = scriptRequest.headers['Content-Type'] || scriptRequest.headers['content-type'] || '';
-          const runnerIsFormUrlEncodedBefore = runnerScriptContentType === 'application/x-www-form-urlencoded' ||
-            (request.body as { mode?: string } | undefined)?.mode === 'formUrlEncoded';
-          if (runnerIsFormUrlEncodedBefore && Array.isArray(scriptRequest.data)) {
-            scriptRequest.data = brunoUtils.buildFormUrlEncodedPayload(scriptRequest.data);
-          }
-
-          const runnerProcessEnvVars = getProcessEnvVars(collectionUid) as Record<string, string>;
-
-          const runnerRunRequestByItemPathname = async (relativeItemPathname: string): Promise<unknown> => {
-            let itemPathname = path.join(collectionPath, relativeItemPathname);
-            if (!itemPathname.endsWith('.bru') && !itemPathname.endsWith('.yml')) {
-              try {
-                const { getCollectionFormat } = require('../../utils/filesystem');
-                const fmt = getCollectionFormat(collectionPath);
-                itemPathname = `${itemPathname}.${fmt === 'yml' ? 'yml' : 'bru'}`;
-              } catch {
-                itemPathname = `${itemPathname}.bru`;
-              }
-            }
-            const foundItem = findItemInCollectionByPathname(collection as never, itemPathname);
-            if (!foundItem) {
-              throw new Error(`bru.runRequest: invalid request path - ${itemPathname}`);
-            }
-            const innerItem = cloneDeep(foundItem) as unknown as Record<string, unknown>;
-            await hydrateItemRequestFromDisk(innerItem, collectionPath);
-            const innerRequest = prepareItemRequest(innerItem, collection);
-            const innerScriptRequest = {
-              ...innerRequest,
-              headers: headersArrayToObject(innerRequest.headers),
-              collectionVariables: innerRequest.collectionVariables || {},
-              folderVariables: innerRequest.folderVariables || {},
-              requestVariables: innerRequest.requestVariables || {},
-              globalEnvironmentVariables: innerRequest.globalEnvironmentVariables || {},
-              name: innerRequest.name || '',
-              tags: innerRequest.tags || []
-            };
-            const runnerInnerScriptContentType = innerScriptRequest.headers['Content-Type'] || innerScriptRequest.headers['content-type'] || '';
-            const runnerInnerIsFormUrlEncoded = runnerInnerScriptContentType === 'application/x-www-form-urlencoded' ||
-              (innerRequest.body as { mode?: string } | undefined)?.mode === 'formUrlEncoded';
-            if (runnerInnerIsFormUrlEncoded && Array.isArray(innerScriptRequest.data)) {
-              innerScriptRequest.data = brunoUtils.buildFormUrlEncodedPayload(innerScriptRequest.data);
-            }
-            const innerContext: RequestContext = {
-              uid: uuidv4(),
-              cancelTokenUid,
-              collectionUid,
-              collectionPath,
-              itemUid: innerItem.uid as string,
-              itemPathname,
-              envVars,
-              collectionVariables: innerScriptRequest.collectionVariables || {},
-              folderVariables: innerScriptRequest.folderVariables || {},
-              requestVariables: innerScriptRequest.requestVariables || {},
-              runtimeVariables: runnerRuntimeVariables as Record<string, string>,
-              processEnvVars: runnerProcessEnvVars,
-              globalEnvironmentVariables: (innerScriptRequest.globalEnvironmentVariables || {}) as Record<string, string>
-            };
-
-            const innerScriptContext = {
-              collectionUid,
-              collectionPath,
-              collectionName: collection.name as string || '',
-              itemUid: innerItem.uid as string,
-              requestUid: uuidv4(),
-              envVars: envVars as Record<string, unknown>,
-              runtimeVariables: runnerRuntimeVariables, // Shared with parent
-              processEnvVars: runnerProcessEnvVars,
-              scriptingConfig: { ...(get(collection, 'brunoConfig.scripts', {}) as Record<string, unknown>), runtime: getJsSandboxRuntime(collection as Record<string, unknown>) } as { runtime?: string },
-              runRequestByItemPathname: runnerRunRequestByItemPathname // Allow nested runRequest calls
-            };
-
-            try {
-              const preRequestResult = await runPreRequestScript(innerScriptRequest, innerScriptContext);
-              if (preRequestResult.runtimeVariables) {
-                Object.assign(runnerRuntimeVariables, preRequestResult.runtimeVariables);
-              }
-              if (preRequestResult.envVariables) {
-                Object.assign(envVars, preRequestResult.envVariables as Record<string, string>);
-              }
-              if (preRequestResult.skipRequest) {
-                return {
-                  status: 0,
-                  statusText: 'Skipped',
-                  headers: {},
-                  data: null,
-                  responseTime: 0
-                };
-              }
-            } catch (preReqError) {
-              console.error('Inner request pre-request script error:', preReqError);
-            }
-
-            const runnerInnerPostScriptContentType = innerScriptRequest.headers['Content-Type'] || innerScriptRequest.headers['content-type'] || '';
-            const runnerInnerIsFormUrlEncodedAfter = runnerInnerPostScriptContentType === 'application/x-www-form-urlencoded' ||
-              (innerRequest.body as { mode?: string } | undefined)?.mode === 'formUrlEncoded';
-            if (runnerInnerIsFormUrlEncodedAfter && Array.isArray(innerScriptRequest.data)) {
-              innerScriptRequest.data = brunoUtils.buildFormUrlEncodedPayload(innerScriptRequest.data);
-            } else if (runnerInnerIsFormUrlEncodedAfter && innerScriptRequest.data && typeof innerScriptRequest.data === 'object' && !Array.isArray(innerScriptRequest.data)) {
-              innerScriptRequest.data = Object.entries(innerScriptRequest.data as Record<string, unknown>)
-                .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value ?? ''))}`)
-                .join('&');
-            }
-
-            const result = await executeRequest(innerScriptRequest as unknown as BrunoRequest, innerContext);
-
-            const innerResponse = {
-              status: result.status,
-              statusText: result.statusText,
-              headers: result.headers,
-              data: result.data,
-              dataBuffer: result.rawBuffer,
-              size: result.size,
-              duration: result.duration,
-              responseTime: result.duration
-            };
-
-            try {
-              const varsResult = runPostResponseVars(innerScriptRequest, innerResponse, innerScriptContext);
-              if (varsResult?.runtimeVariables) {
-                Object.assign(runnerRuntimeVariables, varsResult.runtimeVariables);
-              }
-              if (varsResult?.envVariables) {
-                Object.assign(envVars, varsResult.envVariables as Record<string, string>);
-              }
-            } catch (varsError) {
-              console.error('Inner request post-response vars error:', varsError);
-            }
-
-            try {
-              const postResponseResult = await runPostResponseScript(innerScriptRequest, innerResponse, innerScriptContext);
-              if (postResponseResult.runtimeVariables) {
-                Object.assign(runnerRuntimeVariables, postResponseResult.runtimeVariables);
-              }
-              if (postResponseResult.envVariables) {
-                Object.assign(envVars, postResponseResult.envVariables as Record<string, string>);
-              }
-            } catch (postResError) {
-              console.error('Inner request post-response script error:', postResError);
-            }
-
-            return {
-              status: result.status,
-              statusText: result.statusText,
-              headers: result.headers,
-              data: result.data,
-              responseTime: result.duration
-            };
-          };
-
-          const scriptContext = {
-            collectionUid,
-            collectionPath,
-            collectionName: collection.name as string || '',
-            itemUid,
-            requestUid,
-            envVars: envVars as Record<string, unknown>,
-            runtimeVariables: runnerRuntimeVariables,
-            processEnvVars: runnerProcessEnvVars,
-            scriptingConfig: { ...(get(collection, 'brunoConfig.scripts', {}) as Record<string, unknown>), runtime: getJsSandboxRuntime(collection as Record<string, unknown>) } as { runtime?: string },
-            runRequestByItemPathname: runnerRunRequestByItemPathname
-          };
-
-          let skipRequest = false;
-          let nextRequestName: string | undefined;
-
-          try {
-            const preRequestResult = await runPreRequestScript(scriptRequest, scriptContext);
-
-            sendToWebview('main:run-folder-event', {
-              type: 'test-results-pre-request',
-              preRequestTestResults: [],
-              error: preRequestResult.error || null,
-              ...eventData
-            });
-
-            notifyScriptExecution('main:run-folder-event', 'pre-request', eventData, preRequestResult);
-
-            if (!preRequestResult.success) {
-              sendToWebview('main:run-folder-event', {
-                type: 'error',
-                error: `Pre-request script error: ${preRequestResult.error}`,
-                errorSource: 'script',
-                responseReceived: {},
-                ...eventData
-              });
-              currentRequestIndex++;
-              continue;
-            }
-
-            skipRequest = preRequestResult.skipRequest || false;
-            nextRequestName = preRequestResult.nextRequestName;
-
-            if (preRequestResult.runtimeVariables) {
-              Object.assign(runnerRuntimeVariables, preRequestResult.runtimeVariables);
-              scriptContext.runtimeVariables = runnerRuntimeVariables;
-            }
-          } catch (preReqError) {
-            const preErr = preReqError as Error;
-            sendToWebview('main:run-folder-event', {
-              type: 'error',
-              error: `Pre-request script error: ${preErr.message}`,
-              errorSource: 'script',
-              responseReceived: {},
-              ...eventData
-            });
-            currentRequestIndex++;
-            continue;
-          }
-
-          if (skipRequest) {
+          if (item.type === 'grpc-request') {
             sendToWebview('main:run-folder-event', {
               type: 'runner-request-skipped',
-              error: 'Skipped by pre-request script',
+              error: 'gRPC requests are skipped in folder/collection runs',
               responseReceived: {
                 status: 'skipped',
-                statusText: 'Skipped by script',
+                statusText: 'gRPC request skipped',
                 data: null,
                 responseTime: 0,
                 headers: null
@@ -2081,249 +1985,504 @@ const registerNetworkIpc = (): void => {
             continue;
           }
 
-          // This handles cases where req.setBody() was called with an array in the script
-          const runnerPostScriptContentType = scriptRequest.headers['Content-Type'] || scriptRequest.headers['content-type'] || '';
-          const runnerIsFormUrlEncodedAfter = runnerPostScriptContentType === 'application/x-www-form-urlencoded' ||
-            (request.body as { mode?: string } | undefined)?.mode === 'formUrlEncoded';
-          if (runnerIsFormUrlEncodedAfter && Array.isArray(scriptRequest.data)) {
-            scriptRequest.data = brunoUtils.buildFormUrlEncodedPayload(scriptRequest.data);
-          } else if (runnerIsFormUrlEncodedAfter && scriptRequest.data && typeof scriptRequest.data === 'object' && !Array.isArray(scriptRequest.data)) {
-            scriptRequest.data = Object.entries(scriptRequest.data as Record<string, unknown>)
-              .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value ?? ''))}`)
-              .join('&');
-          }
+          try {
+            const request = prepareItemRequest(item, collection);
+            const requestUid = uuidv4();
 
-          const requestSent = buildRequestSnapshot(scriptRequest);
+            const scriptRequest = {
+              ...request,
+              headers: headersArrayToObject(request.headers),
+              collectionVariables: request.collectionVariables || {},
+              folderVariables: request.folderVariables || {},
+              requestVariables: request.requestVariables || {},
+              globalEnvironmentVariables: request.globalEnvironmentVariables || {},
+              name: request.name || '',
+              tags: request.tags || [],
+              __bruno__executionMode: 'runner'
+            };
 
-          sendToWebview('main:run-folder-event', {
-            type: 'request-sent',
-            requestSent,
-            ...eventData
-          });
+            const runnerScriptContentType = scriptRequest.headers['Content-Type'] || scriptRequest.headers['content-type'] || '';
+            const runnerIsFormUrlEncodedBefore = runnerScriptContentType === 'application/x-www-form-urlencoded' ||
+              (request.body as { mode?: string } | undefined)?.mode === 'formUrlEncoded';
+            if (runnerIsFormUrlEncodedBefore && Array.isArray(scriptRequest.data)) {
+              scriptRequest.data = brunoUtils.buildFormUrlEncodedPayload(scriptRequest.data);
+            }
 
-          if (delay && !Number.isNaN(delay) && delay > 0) {
-            await new Promise<void>((resolve, reject) => {
-              const timeout = setTimeout(resolve, delay);
-              abortController.signal.addEventListener('abort', () => {
-                clearTimeout(timeout);
-                reject(new Error('Cancelled'));
+            const runnerProcessEnvVars = getProcessEnvVars(collectionUid) as Record<string, string>;
+
+            const runnerRunRequestByItemPathname = async (relativeItemPathname: string): Promise<unknown> => {
+              const { item: foundItem, collection: itemCollection, itemPathname } =
+                await resolveRunRequestItem(collection, collectionPath, relativeItemPathname);
+              const innerItem = cloneDeep(foundItem);
+              await hydrateItemRequestFromDisk(innerItem, collectionPath);
+              const innerRequest = prepareItemRequest(innerItem, itemCollection);
+              const innerScriptRequest = {
+                ...innerRequest,
+                headers: headersArrayToObject(innerRequest.headers),
+                collectionVariables: innerRequest.collectionVariables || {},
+                folderVariables: innerRequest.folderVariables || {},
+                requestVariables: innerRequest.requestVariables || {},
+                globalEnvironmentVariables: innerRequest.globalEnvironmentVariables || {},
+                name: innerRequest.name || '',
+                tags: innerRequest.tags || [],
+                __bruno__executionMode: 'standalone'
+              };
+              const runnerInnerScriptContentType = innerScriptRequest.headers['Content-Type'] || innerScriptRequest.headers['content-type'] || '';
+              const runnerInnerIsFormUrlEncoded = runnerInnerScriptContentType === 'application/x-www-form-urlencoded' ||
+                (innerRequest.body as { mode?: string } | undefined)?.mode === 'formUrlEncoded';
+              if (runnerInnerIsFormUrlEncoded && Array.isArray(innerScriptRequest.data)) {
+                innerScriptRequest.data = brunoUtils.buildFormUrlEncodedPayload(innerScriptRequest.data);
+              }
+              const innerContext: RequestContext = {
+                uid: uuidv4(),
+                cancelTokenUid,
+                collectionUid,
+                collectionPath,
+                itemUid: innerItem.uid,
+                itemPathname,
+                envVars,
+                collectionVariables: innerScriptRequest.collectionVariables || {},
+                folderVariables: innerScriptRequest.folderVariables || {},
+                requestVariables: innerScriptRequest.requestVariables || {},
+                runtimeVariables: runnerRuntimeVariables as Record<string, string>,
+                processEnvVars: runnerProcessEnvVars,
+                globalEnvironmentVariables: (innerScriptRequest.globalEnvironmentVariables || {}) as Record<string, string>
+              };
+
+              const innerScriptContext = {
+                collectionUid,
+                collectionPath,
+                collectionName: collection.name as string || '',
+                itemUid: innerItem.uid,
+                requestUid: uuidv4(),
+                envVars: envVars as Record<string, unknown>,
+                runtimeVariables: runnerRuntimeVariables, // Shared with parent
+                processEnvVars: runnerProcessEnvVars,
+                scriptingConfig: { ...(get(collection, 'brunoConfig.scripts', {}) as Record<string, unknown>), runtime: getJsSandboxRuntime(collection as Record<string, unknown>) } as { runtime?: string },
+                runRequestByItemPathname: runnerRunRequestByItemPathname // Allow nested runRequest calls
+              };
+
+              try {
+                const preRequestResult = await runPreRequestScript(innerScriptRequest, innerScriptContext);
+                if (preRequestResult.runtimeVariables) {
+                  Object.assign(runnerRuntimeVariables, preRequestResult.runtimeVariables);
+                }
+                if (preRequestResult.envVariables) {
+                  Object.assign(envVars, preRequestResult.envVariables as Record<string, string>);
+                }
+                if (preRequestResult.skipRequest) {
+                  return {
+                    status: 0,
+                    statusText: 'Skipped',
+                    headers: {},
+                    data: null,
+                    responseTime: 0
+                  };
+                }
+              } catch (preReqError) {
+                console.error('Inner request pre-request script error:', preReqError);
+              }
+
+              const runnerInnerPostScriptContentType = innerScriptRequest.headers['Content-Type'] || innerScriptRequest.headers['content-type'] || '';
+              const runnerInnerIsFormUrlEncodedAfter = runnerInnerPostScriptContentType === 'application/x-www-form-urlencoded' ||
+                (innerRequest.body as { mode?: string } | undefined)?.mode === 'formUrlEncoded';
+              if (runnerInnerIsFormUrlEncodedAfter && Array.isArray(innerScriptRequest.data)) {
+                innerScriptRequest.data = brunoUtils.buildFormUrlEncodedPayload(innerScriptRequest.data);
+              } else if (runnerInnerIsFormUrlEncodedAfter && innerScriptRequest.data && typeof innerScriptRequest.data === 'object' && !Array.isArray(innerScriptRequest.data)) {
+                innerScriptRequest.data = Object.entries(innerScriptRequest.data as Record<string, unknown>)
+                  .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value ?? ''))}`)
+                  .join('&');
+              }
+
+              const result = await executeRequest(innerScriptRequest as unknown as BrunoRequest, innerContext);
+              await handleNetworkFailure(result, innerScriptRequest, innerScriptContext);
+
+              const innerResponse = {
+                status: result.status,
+                statusText: result.statusText,
+                headers: result.headers,
+                data: result.data,
+                dataBuffer: result.rawBuffer,
+                size: result.size,
+                duration: result.duration,
+                responseTime: result.duration
+              };
+
+              try {
+                const varsResult = runPostResponseVars(innerScriptRequest, innerResponse, innerScriptContext);
+                if (varsResult?.runtimeVariables) {
+                  Object.assign(runnerRuntimeVariables, varsResult.runtimeVariables);
+                }
+                if (varsResult?.envVariables) {
+                  Object.assign(envVars, varsResult.envVariables as Record<string, string>);
+                }
+              } catch (varsError) {
+                console.error('Inner request post-response vars error:', varsError);
+              }
+
+              try {
+                const postResponseResult = await runPostResponseScript(innerScriptRequest, innerResponse, innerScriptContext);
+                if (postResponseResult.runtimeVariables) {
+                  Object.assign(runnerRuntimeVariables, postResponseResult.runtimeVariables);
+                }
+                if (postResponseResult.envVariables) {
+                  Object.assign(envVars, postResponseResult.envVariables as Record<string, string>);
+                }
+              } catch (postResError) {
+                console.error('Inner request post-response script error:', postResError);
+              }
+
+              return {
+                status: result.status,
+                statusText: result.statusText,
+                headers: result.headers,
+                // The post-response script may have replaced it via res.setBody().
+                data: innerResponse.data,
+                responseTime: result.duration
+              };
+            };
+
+            const scriptContext = {
+              collectionUid,
+              collectionPath,
+              collectionName: collection.name as string || '',
+              itemUid,
+              requestUid,
+              envVars: envVars as Record<string, unknown>,
+              runtimeVariables: runnerRuntimeVariables,
+              processEnvVars: runnerProcessEnvVars,
+              scriptingConfig: { ...(get(collection, 'brunoConfig.scripts', {}) as Record<string, unknown>), runtime: getJsSandboxRuntime(collection as Record<string, unknown>) } as { runtime?: string },
+              runRequestByItemPathname: runnerRunRequestByItemPathname
+            };
+
+            let skipRequest = false;
+            let nextRequestName: string | undefined;
+
+            try {
+              const preRequestResult = await runPreRequestScript(scriptRequest, scriptContext);
+
+              sendToWebview('main:run-folder-event', {
+                type: 'test-results-pre-request',
+                preRequestTestResults: [],
+                error: preRequestResult.error || null,
+                ...eventData
               });
-            });
-          }
 
-          const context: RequestContext = {
-            uid: requestUid,
-            cancelTokenUid,
-            collectionUid,
-            collectionPath,
-            itemUid,
-            itemPathname: item.pathname as string || '',
-            envVars,
-            collectionVariables: scriptRequest.collectionVariables || {},
-            folderVariables: scriptRequest.folderVariables || {},
-            requestVariables: scriptRequest.requestVariables || {},
-            runtimeVariables: runnerRuntimeVariables as Record<string, string>,
-            processEnvVars: runnerProcessEnvVars,
-            globalEnvironmentVariables: (scriptRequest.globalEnvironmentVariables || {}) as Record<string, string>
-          };
+              notifyScriptExecution('main:run-folder-event', 'pre-request', eventData, preRequestResult);
 
-          // Use scriptRequest so pre-request script changes are respected
-          const result = await executeRequest(scriptRequest as unknown as BrunoRequest, context, { runnerContext: { isRunningFolder: true, delay } });
+              if (!preRequestResult.success) {
+                sendToWebview('main:run-folder-event', {
+                  type: 'error',
+                  error: `Pre-request script error: ${preRequestResult.error}`,
+                  errorSource: 'script',
+                  responseReceived: {},
+                  ...eventData
+                });
+                currentRequestIndex++;
+                continue;
+              }
 
-          // In this case, skip post-processing and report the error
-          if (result.error && result.status === 0) {
+              skipRequest = preRequestResult.skipRequest || false;
+              nextRequestName = preRequestResult.nextRequestName;
+              stopRunnerExecution = Boolean(preRequestResult.stopExecution);
+
+              if (preRequestResult.runtimeVariables) {
+                Object.assign(runnerRuntimeVariables, preRequestResult.runtimeVariables);
+                scriptContext.runtimeVariables = runnerRuntimeVariables;
+              }
+            } catch (preReqError) {
+              const preErr = preReqError as Error;
+              sendToWebview('main:run-folder-event', {
+                type: 'error',
+                error: `Pre-request script error: ${preErr.message}`,
+                errorSource: 'script',
+                responseReceived: {},
+                ...eventData
+              });
+              currentRequestIndex++;
+              continue;
+            }
+
+            if (skipRequest) {
+              sendToWebview('main:run-folder-event', {
+                type: 'runner-request-skipped',
+                error: 'Skipped by pre-request script',
+                responseReceived: {
+                  status: 'skipped',
+                  statusText: 'Skipped by script',
+                  data: null,
+                  responseTime: 0,
+                  headers: null
+                },
+                ...eventData
+              });
+              if (stopRunnerExecution) {
+                break;
+              }
+              currentRequestIndex++;
+              continue;
+            }
+
+            // This handles cases where req.setBody() was called with an array in the script
+            const runnerPostScriptContentType = scriptRequest.headers['Content-Type'] || scriptRequest.headers['content-type'] || '';
+            const runnerIsFormUrlEncodedAfter = runnerPostScriptContentType === 'application/x-www-form-urlencoded' ||
+              (request.body as { mode?: string } | undefined)?.mode === 'formUrlEncoded';
+            if (runnerIsFormUrlEncodedAfter && Array.isArray(scriptRequest.data)) {
+              scriptRequest.data = brunoUtils.buildFormUrlEncodedPayload(scriptRequest.data);
+            } else if (runnerIsFormUrlEncodedAfter && scriptRequest.data && typeof scriptRequest.data === 'object' && !Array.isArray(scriptRequest.data)) {
+              scriptRequest.data = Object.entries(scriptRequest.data as Record<string, unknown>)
+                .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value ?? ''))}`)
+                .join('&');
+            }
+
+            const requestSent = buildRequestSnapshot(scriptRequest);
+
             sendToWebview('main:run-folder-event', {
-              type: 'error',
-              error: result.error,
+              type: 'request-sent',
+              requestSent,
+              ...eventData
+            });
+
+            if (delay && !Number.isNaN(delay) && delay > 0) {
+              await new Promise<void>((resolve, reject) => {
+                const timeout = setTimeout(resolve, delay);
+                abortController.signal.addEventListener('abort', () => {
+                  clearTimeout(timeout);
+                  reject(new Error('Cancelled'));
+                });
+              });
+            }
+
+            const context: RequestContext = {
+              uid: requestUid,
+              cancelTokenUid,
+              collectionUid,
+              collectionPath,
+              itemUid,
+              itemPathname: item.pathname as string || '',
+              envVars,
+              collectionVariables: scriptRequest.collectionVariables || {},
+              folderVariables: scriptRequest.folderVariables || {},
+              requestVariables: scriptRequest.requestVariables || {},
+              runtimeVariables: runnerRuntimeVariables as Record<string, string>,
+              processEnvVars: runnerProcessEnvVars,
+              globalEnvironmentVariables: (scriptRequest.globalEnvironmentVariables || {}) as Record<string, string>
+            };
+
+            // Use scriptRequest so pre-request script changes are respected
+            const result = await executeRequest(scriptRequest as unknown as BrunoRequest, context, { runnerContext: { isRunningFolder: true, delay } });
+            await handleNetworkFailure(result, scriptRequest, scriptContext);
+
+            // In this case, skip post-processing and report the error
+            if (result.error && result.status === 0) {
+              sendToWebview('main:run-folder-event', {
+                type: 'error',
+                error: result.error,
+                responseReceived: {
+                  status: 0,
+                  statusText: result.error, // Use actual error message to match bruno-copy's behavior
+                  headers: {},
+                  data: null,
+                  dataBuffer: '',
+                  size: 0,
+                  duration: result.duration,
+                  responseTime: result.duration,
+                  timeline: result.timeline
+                },
+                ...eventData
+              });
+              if (stopRunnerExecution) {
+                break;
+              }
+              currentRequestIndex++;
+              continue;
+            }
+
+            // Use rawBuffer (actual Buffer) for scripts, not base64 dataBuffer
+            // Include request property with URL parts for res.getUrl() to work
+            let runnerResponseRequest: { protocol: string; host: string; path: string } | undefined;
+            try {
+              // Use scriptRequest.url since it's interpolated after executeRequest
+              const responseUrl = scriptRequest.url;
+              if (responseUrl) {
+                const parsedUrl = new URL(responseUrl);
+                runnerResponseRequest = {
+                  protocol: parsedUrl.protocol,
+                  host: parsedUrl.host,
+                  path: parsedUrl.pathname + parsedUrl.search
+                };
+              }
+            } catch {
+            }
+
+            const response = {
+              status: result.status,
+              statusText: result.statusText,
+              headers: result.headers,
+              data: result.data,
+              dataBuffer: result.rawBuffer,
+              size: result.size,
+              duration: result.duration,
+              responseTime: result.duration,
+              request: runnerResponseRequest
+            };
+
+            sendToWebview('main:run-folder-event', {
+              type: 'response-received',
+              requestSent: result.requestSent,
               responseReceived: {
-                status: 0,
-                statusText: result.error, // Use actual error message to match bruno-copy's behavior
-                headers: {},
-                data: null,
-                dataBuffer: '',
-                size: 0,
+                status: result.status,
+                statusText: result.statusText,
+                headers: result.headers,
+                data: result.data,
+                dataBuffer: result.dataBuffer,
+                size: result.size,
                 duration: result.duration,
                 responseTime: result.duration,
                 timeline: result.timeline
               },
               ...eventData
             });
-            currentRequestIndex++;
-            continue;
-          }
 
-          // Use rawBuffer (actual Buffer) for scripts, not base64 dataBuffer
-          // Include request property with URL parts for res.getUrl() to work
-          let runnerResponseRequest: { protocol: string; host: string; path: string } | undefined;
-          try {
-            // Use scriptRequest.url since it's interpolated after executeRequest
-            const responseUrl = scriptRequest.url;
-            if (responseUrl) {
-              const parsedUrl = new URL(responseUrl);
-              runnerResponseRequest = {
-                protocol: parsedUrl.protocol,
-                host: parsedUrl.host,
-                path: parsedUrl.pathname + parsedUrl.search
-              };
-            }
-          } catch {
-          }
-
-          const response = {
-            status: result.status,
-            statusText: result.statusText,
-            headers: result.headers,
-            data: result.data,
-            dataBuffer: result.rawBuffer,
-            size: result.size,
-            duration: result.duration,
-            responseTime: result.duration,
-            request: runnerResponseRequest
-          };
-
-          sendToWebview('main:run-folder-event', {
-            type: 'response-received',
-            requestSent: result.requestSent,
-            responseReceived: {
-              status: result.status,
-              statusText: result.statusText,
-              headers: result.headers,
-              data: result.data,
-              dataBuffer: result.dataBuffer,
-              size: result.size,
-              duration: result.duration,
-              responseTime: result.duration,
-              timeline: result.timeline
-            },
-            ...eventData
-          });
-
-          try {
-            const varsResult = runPostResponseVars(scriptRequest, response, scriptContext);
-            if (varsResult?.runtimeVariables) {
-              Object.assign(runnerRuntimeVariables, varsResult.runtimeVariables);
-              scriptContext.runtimeVariables = runnerRuntimeVariables;
-            }
-          } catch (varsError) {
-            console.error('Post-response vars error:', varsError);
-          }
-
-          try {
-            const postResponseResult = await runPostResponseScript(scriptRequest, response, scriptContext);
-
-            sendToWebview('main:run-folder-event', {
-              type: 'test-results-post-response',
-              postResponseTestResults: [],
-              error: postResponseResult.error || null,
-              ...eventData
-            });
-
-            notifyScriptExecution('main:run-folder-event', 'post-response', eventData, postResponseResult);
-
-            if (postResponseResult.runtimeVariables) {
-              Object.assign(runnerRuntimeVariables, postResponseResult.runtimeVariables);
-              scriptContext.runtimeVariables = runnerRuntimeVariables;
+            try {
+              const varsResult = runPostResponseVars(scriptRequest, response, scriptContext);
+              if (varsResult?.runtimeVariables) {
+                Object.assign(runnerRuntimeVariables, varsResult.runtimeVariables);
+                scriptContext.runtimeVariables = runnerRuntimeVariables;
+              }
+            } catch (varsError) {
+              console.error('Post-response vars error:', varsError);
             }
 
-            if (postResponseResult.nextRequestName) {
-              nextRequestName = postResponseResult.nextRequestName;
+            try {
+              const postResponseResult = await runPostResponseScript(scriptRequest, response, scriptContext);
+
+              sendToWebview('main:run-folder-event', {
+                type: 'test-results-post-response',
+                postResponseTestResults: [],
+                error: postResponseResult.error || null,
+                ...eventData
+              });
+
+              notifyScriptExecution('main:run-folder-event', 'post-response', eventData, postResponseResult);
+
+              if (postResponseResult.runtimeVariables) {
+                Object.assign(runnerRuntimeVariables, postResponseResult.runtimeVariables);
+                scriptContext.runtimeVariables = runnerRuntimeVariables;
+              }
+
+              if (postResponseResult.nextRequestName) {
+                nextRequestName = postResponseResult.nextRequestName;
+              }
+
+              if (postResponseResult.stopExecution) {
+                stopRunnerExecution = true;
+              }
+            } catch (postResError) {
+              console.error('Post-response script error:', postResError);
+              sendToWebview('main:run-folder-event', {
+                type: 'test-results-post-response',
+                postResponseTestResults: [],
+                error: (postResError as Error).message,
+                ...eventData
+              });
             }
-          } catch (postResError) {
-            console.error('Post-response script error:', postResError);
-            sendToWebview('main:run-folder-event', {
-              type: 'test-results-post-response',
-              postResponseTestResults: [],
-              error: (postResError as Error).message,
-              ...eventData
-            });
-          }
 
-          let assertionResults: Array<unknown> = [];
-          try {
-            const assertResult = runAssertions(scriptRequest, response, scriptContext);
-            assertionResults = assertResult.results || [];
+            let assertionResults: Array<unknown> = [];
+            try {
+              const assertResult = runAssertions(scriptRequest, response, scriptContext);
+              assertionResults = assertResult.results || [];
 
-            sendToWebview('main:run-folder-event', {
-              type: 'assertion-results',
-              assertionResults,
-              ...eventData
-            });
-          } catch (assertError) {
-            console.error('Assertions error:', assertError);
-            assertionResults = [{
-              uid: 'error',
-              lhsExpr: 'assertion',
-              rhsExpr: 'error',
-              operator: 'error',
-              error: (assertError as Error).message,
-              status: 'fail'
-            }];
-            sendToWebview('main:run-folder-event', {
-              type: 'assertion-results',
-              assertionResults,
-              ...eventData
-            });
-          }
-
-          let testResults: Array<unknown> = [];
-          try {
-            const testResult = await runTests(scriptRequest, response, scriptContext);
-            testResults = testResult.results || [];
-
-            notifyScriptExecution('main:run-folder-event', 'test', eventData, testResult);
-
-            sendToWebview('main:run-folder-event', {
-              type: 'test-results',
-              testResults,
-              ...eventData
-            });
-          } catch (testError) {
-            console.error('Tests error:', testError);
-            testResults = [{
-              uid: 'error',
-              description: 'Test execution error',
-              passed: false,
-              error: (testError as Error).message
-            }];
-            sendToWebview('main:run-folder-event', {
-              type: 'test-results',
-              testResults,
-              ...eventData
-            });
-          }
-
-          if (nextRequestName) {
-            const nextIndex = folderRequests.findIndex(r => r.name === nextRequestName);
-            if (nextIndex !== -1) {
-              currentRequestIndex = nextIndex;
-              continue;
+              sendToWebview('main:run-folder-event', {
+                type: 'assertion-results',
+                assertionResults,
+                ...eventData
+              });
+            } catch (assertError) {
+              console.error('Assertions error:', assertError);
+              assertionResults = [{
+                uid: 'error',
+                lhsExpr: 'assertion',
+                rhsExpr: 'error',
+                operator: 'error',
+                error: (assertError as Error).message,
+                status: 'fail'
+              }];
+              sendToWebview('main:run-folder-event', {
+                type: 'assertion-results',
+                assertionResults,
+                ...eventData
+              });
             }
+
+            let testResults: Array<unknown> = [];
+            try {
+              const testResult = await runTests(scriptRequest, response, scriptContext);
+              testResults = testResult.results || [];
+              if (testResult.stopExecution) {
+                stopRunnerExecution = true;
+              }
+
+              notifyScriptExecution('main:run-folder-event', 'test', eventData, testResult);
+
+              sendToWebview('main:run-folder-event', {
+                type: 'test-results',
+                testResults,
+                ...eventData
+              });
+            } catch (testError) {
+              console.error('Tests error:', testError);
+              testResults = [{
+                uid: 'error',
+                description: 'Test execution error',
+                passed: false,
+                error: (testError as Error).message
+              }];
+              sendToWebview('main:run-folder-event', {
+                type: 'test-results',
+                testResults,
+                ...eventData
+              });
+            }
+
+            if (stopRunnerExecution) {
+              break;
+            }
+
+            if (nextRequestName) {
+              const nextIndex = folderRequests.findIndex(r => r.name === nextRequestName);
+              if (nextIndex !== -1) {
+                currentRequestIndex = nextIndex;
+                continue;
+              }
+            }
+
+          } catch (error) {
+            const err = error as Error;
+
+            sendToWebview('main:run-folder-event', {
+              type: 'error',
+              error: err.message || 'An error occurred while running the request',
+              responseReceived: {},
+              ...eventData
+            });
           }
 
-        } catch (error) {
-          const err = error as Error;
-
-          sendToWebview('main:run-folder-event', {
-            type: 'error',
-            error: err.message || 'An error occurred while running the request',
-            responseReceived: {},
-            ...eventData
-          });
+          if (stopRunnerExecution) {
+            break;
+          }
+          currentRequestIndex++;
         }
 
-        currentRequestIndex++;
-      }
-
-      deleteCancelToken(cancelTokenUid);
-      sendToWebview('main:run-folder-event', {
-        type: 'testrun-ended',
-        collectionUid,
-        folderUid,
-        runCompletionTime: new Date().toISOString()
-      });
+        sendToWebview('main:run-folder-event', {
+          type: 'testrun-ended',
+          collectionUid,
+          folderUid,
+          ...(stopRunnerExecution ? { statusText: 'collection run was terminated!' } : {}),
+          runCompletionTime: new Date().toISOString()
+        });
 
       } catch (error) {
-        deleteCancelToken(cancelTokenUid);
         sendToWebview('main:run-folder-event', {
           type: 'testrun-ended',
           collectionUid,
@@ -2331,6 +2490,10 @@ const registerNetworkIpc = (): void => {
           runCompletionTime: new Date().toISOString(),
           error: error && !(error as { isCancel?: boolean }).isCancel ? error : null
         });
+      } finally {
+        deleteCancelToken(cancelTokenUid);
+        setRuntimeVariables(collectionUid, runnerRuntimeVariables);
+        broadcastRuntimeVariables(collectionUid, runnerRuntimeVariables);
       }
     };
 

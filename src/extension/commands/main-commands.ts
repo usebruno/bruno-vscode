@@ -1,19 +1,14 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { BrunoEditorProvider, setPendingVariablesMode, ensureBrunoEditorIntent } from '../editors/bruno-editor-provider';
-import { SidebarViewProvider } from '../views/SidebarViewProvider';
+import { BrunoEditorProvider, setPendingVariablesMode } from '../editors/bruno-editor-provider';
 import { resolveCollectionRoot } from '../utils/path';
 import { openRunnerPanel } from '../panels/runner-panel';
 import { openGlobalEnvironmentsPanel } from '../panels/global-environments-panel';
+import { openPreferencesPanel } from '../panels/preferences-panel';
 import { openEnvironmentSettingsPanel } from '../panels/environment-settings-panel';
-import { openCreateCollectionPanel } from '../panels/create-collection-panel';
-import { openImportCollectionPanel } from '../panels/import-collection-panel';
-import { openNewRequestPanel } from '../panels/new-request-panel';
 import { openExportCollectionPanel } from '../panels/export-collection-panel';
-import { openCloneCollectionPanel } from '../panels/clone-collection-panel';
 import { handleInvoke } from '../ipc/handlers';
-import { openCollectionDialog } from '../app/collections';
 import collectionWatcher from '../app/collection-watcher';
 import { getCollectionFormat } from '../utils/filesystem';
 import { stateManager } from '../webview/state-manager';
@@ -59,10 +54,7 @@ const ensureCollectionRootFile = async (collectionRoot: string): Promise<string>
   }
 };
 
-export function registerMainCommands(
-  context: vscode.ExtensionContext,
-  sidebarProvider: SidebarViewProvider
-): void {
+export function registerMainCommands(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('bruno.switchFileEditor', async () => {
       const activeEditor = vscode.window.activeTextEditor;
@@ -127,8 +119,6 @@ export function registerMainCommands(
       const collectionRoot = resolveCollectionRoot(fsPath) || fsPath;
       const collectionRootFile = await ensureCollectionRootFile(collectionRoot);
 
-      await ensureBrunoEditorIntent(collectionRootFile, 'default');
-
       await vscode.commands.executeCommand(
         'vscode.openWith',
         vscode.Uri.file(collectionRootFile),
@@ -148,7 +138,6 @@ export function registerMainCommands(
       const collectionRoot = resolveCollectionRoot(fsPath) || fsPath;
       const collectionRootFile = await ensureCollectionRootFile(collectionRoot);
 
-      await ensureBrunoEditorIntent(collectionRootFile, 'default');
       setPendingVariablesMode(collectionRootFile, collectionRoot);
 
       await vscode.commands.executeCommand(
@@ -160,55 +149,14 @@ export function registerMainCommands(
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.createCollection', async () => {
-      await openCreateCollectionPanel(context);
-    })
-  );
-
-  // Alias command for sidebar
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.openCreateCollection', async () => {
-      await openCreateCollectionPanel(context);
-    })
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.openCollection', async () => {
-      await openCollectionDialog(collectionWatcher);
-      sidebarProvider.refresh();
-    })
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.importCollection', async () => {
-      await openImportCollectionPanel(context);
-    })
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.refreshSidebar', () => {
-      sidebarProvider.refresh();
-    })
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.newRequest', async () => {
-      await vscode.window.showQuickPick([
-        { label: 'HTTP Request', value: 'http' },
-        { label: 'GraphQL Request', value: 'graphql' },
-        { label: 'gRPC Request', value: 'grpc' },
-        { label: 'WebSocket', value: 'ws' }
-      ], {
-        placeHolder: 'Select request type'
-      });
-
-      vscode.window.showWarningMessage('Please right-click a collection or folder in the sidebar to create a request');
-    })
-  );
-
-  context.subscriptions.push(
     vscode.commands.registerCommand('bruno.openGlobalEnvironments', async () => {
       await openGlobalEnvironmentsPanel(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('bruno.openPreferences', async () => {
+      await openPreferencesPanel(context);
     })
   );
 
@@ -232,31 +180,11 @@ export function registerMainCommands(
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.openNewRequest', async (
-      collectionUid: string,
-      collectionPath: string,
-      itemUid?: string | null,
-      itemPath?: string | null
-    ) => {
-      await openNewRequestPanel(context, collectionUid, collectionPath, itemUid, itemPath);
-    })
-  );
-
-  context.subscriptions.push(
     vscode.commands.registerCommand('bruno.openExportCollection', async (
       collectionUid: string,
       collectionPath: string
     ) => {
       await openExportCollectionPanel(context, collectionUid, collectionPath);
-    })
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.openCloneCollection', async (
-      collectionUid: string,
-      collectionPath: string
-    ) => {
-      await openCloneCollectionPanel(context, collectionUid, collectionPath);
     })
   );
 

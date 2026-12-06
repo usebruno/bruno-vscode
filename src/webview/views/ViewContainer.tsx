@@ -27,11 +27,11 @@ const CollectionOverview = lazy(() => import('components/CollectionSettings/Over
 const FolderSettings = lazy(() => import('components/FolderSettings'));
 const EnvironmentSettings = lazy(() => import('components/Environments/EnvironmentSettings'));
 const GlobalEnvironmentSettings = lazy(() => import('components/Environments/GlobalEnvironmentSettings'));
+const Preferences = lazy(() => import('components/Preferences'));
 
 // Simple form-only views stay eager — they're small and are the primary target
 // of the "open panel fast" optimization.
 import CreateCollectionView from 'components/CreateCollectionView';
-import ImportCollectionView from 'components/ImportCollectionView';
 import NewRequestView from 'components/NewRequestView';
 import ExportCollectionView from 'components/ExportCollectionView';
 import CloneCollectionView from 'components/CloneCollectionView';
@@ -262,12 +262,12 @@ const ViewContainer: React.FC<ViewContainerProps> = ({ viewData }) => {
     return <GlobalEnvironmentSettings />;
   }
 
-  if (viewType === 'create-collection') {
-    return <CreateCollectionView />;
+  if (viewType === 'preferences') {
+    return <Preferences />;
   }
 
-  if (viewType === 'import-collection') {
-    return <ImportCollectionView />;
+  if (viewType === 'create-collection') {
+    return <CreateCollectionView />;
   }
 
   if (viewType === 'new-request') {
@@ -460,7 +460,7 @@ const ViewContainer: React.FC<ViewContainerProps> = ({ viewData }) => {
             ref={mainSectionRef}
             className={`main flex ${isVerticalLayout ? 'flex-col' : ''} flex-grow pb-4 relative overflow-auto`}
           >
-            <section className="request-pane">
+            <section className="request-pane" data-testid="request-pane">
               <div className="px-4 h-full" style={requestPaneStyle}>
                 {renderRequestPane()}
               </div>
@@ -477,7 +477,7 @@ const ViewContainer: React.FC<ViewContainerProps> = ({ viewData }) => {
               <div className="dragbar-handle" />
             </div>
 
-            <section className="response-pane">{renderResponsePane()}</section>
+            <section className="response-pane" data-testid="response-pane">{renderResponsePane()}</section>
           </section>
 
           {item.type === 'graphql-request' ? (

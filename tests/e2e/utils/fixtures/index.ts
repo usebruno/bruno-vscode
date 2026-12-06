@@ -1,10 +1,12 @@
 import { test as base, chromium, type BrowserContext, type Page } from '@playwright/test';
-import { downloadAndUnzipVSCode } from '@vscode/test-electron';
 import { spawn, type ChildProcess } from 'child_process';
 import * as net from 'net';
 import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
+import { runCommand, openBrunoSidebar, openCollectionFromDisk } from '../page/actions';
+import { CA_CERT } from '../../ssl/client-certificate/server/mtls-certs';
+import { resolveExecutable } from '../vscode-executable';
 
 // This file lives at tests/e2e/utils/fixtures/, so climb four levels to the repo root.
 const EXTENSION_ROOT = path.resolve(__dirname, '../../../..');
@@ -15,6 +17,12 @@ export interface VSCodeFixture {
   context: BrowserContext;
   /** Temp directory for storing test collections — cleaned up automatically */
   tmpDir: string;
+  /** The workbench page with the spec's `fixtures/collection(s)` already open in the Bruno sidebar */
+  pageWithCollections: Page;
+}
+
+export interface VSCodeOptions {
+  vscodeSettings: Record<string, unknown>;
 }
 
 async function getFreePort(): Promise<number> {
@@ -46,53 +54,24 @@ async function waitForPort(port: number, timeoutMs = 25_000): Promise<void> {
 }
 
 /**
- * @vscode/test-electron hardcodes the macOS binary as `Electron`, but VS Code 1.131
- * renamed it to `Code`, so spawning the path it hands back fails with ENOENT. Only
- * macOS is affected — on Windows it returns `Code.exe` and on Linux `code`, both of
- * which are still current.
+ * The sidebar's commands use VS Code's own dialogs and context menus. Rendered
+ * inside the workbench they can be driven like any other DOM; as OS windows
+ * they cannot.
  */
-function resolveRenamedBinary(exe: string): string {
-  if (process.platform !== 'darwin') {
-    return exe;
-  }
-  const dir = path.dirname(exe);
-  if (!fs.existsSync(dir)) {
-    return exe;
-  }
-  const entries = fs.readdirSync(dir);
-  if (entries.includes('Code')) {
-    return path.join(dir, 'Code');
-  }
-  // Contents/MacOS holds only the main executable, whatever it is called.
-  return entries.length === 1 ? path.join(dir, entries[0]) : exe;
-}
-
-async function resolveExecutable(): Promise<string> {
-  if (process.env.CURSOR_PATH) {
-    console.log(`[e2e] Using Cursor: ${process.env.CURSOR_PATH}`);
-    return process.env.CURSOR_PATH;
-  }
-  if (process.env.VSCODE_PATH) {
-    console.log(`[e2e] Using custom VS Code: ${process.env.VSCODE_PATH}`);
-    return process.env.VSCODE_PATH;
-  }
-  console.log('[e2e] Downloading stable VS Code…');
-  const exe = await downloadAndUnzipVSCode('stable');
-  const resolved = fs.existsSync(exe) ? exe : resolveRenamedBinary(exe);
-  if (!fs.existsSync(resolved)) {
-    throw new Error(`VS Code executable not found (tried ${exe} and ${resolved})`);
-  }
-  console.log(`[e2e] Using VS Code: ${resolved}`);
-  return resolved;
-}
+const WORKBENCH_DIALOG_SETTINGS: Record<string, unknown> = {
+  'files.simpleDialog.enable': true,
+  'window.dialogStyle': 'custom',
+  'window.menuStyle': 'custom'
+};
 
 /** Write VS Code user settings to suppress welcome/trust dialogs and speed up startup */
-function writeVSCodeSettings(userDataDir: string): void {
+function writeVSCodeSettings(userDataDir: string, extraSettings: Record<string, unknown> = {}): void {
   const userDir = path.join(userDataDir, 'User');
   fs.mkdirSync(userDir, { recursive: true });
   fs.writeFileSync(
     path.join(userDir, 'settings.json'),
     JSON.stringify({
+      'window.newWindowDimensions': 'maximized',
       'workbench.startupEditor': 'none',
       'update.mode': 'none',
       'extensions.autoCheckUpdates': false,
@@ -102,9 +81,13 @@ function writeVSCodeSettings(userDataDir: string): void {
       'security.workspace.trust.enabled': false,
       'extensions.ignoreRecommendations': true,
       'github.copilot.enable': false,
+      'chat.disableAIFeatures': true,
+      'workbench.secondarySideBar.defaultVisibility': 'hidden',
       'workbench.welcomePage.walkthroughs.openOnInstall': false,
       'workbench.accounts.experimental.showEntitlements': false,
       'accessibility.signUpPlaceholder': false,
+      ...WORKBENCH_DIALOG_SETTINGS,
+      ...extraSettings,
     }, null, 2)
   );
 }
@@ -113,12 +96,16 @@ function launchVSCode(
   executablePath: string,
   debugPort: number,
   userDataDir: string,
+  extensionsDir: string,
   workspacePath: string
 ): ChildProcess {
   const args = [
     `--extensionDevelopmentPath=${EXTENSION_ROOT}`,
     `--remote-debugging-port=${debugPort}`,
     `--user-data-dir=${userDataDir}`,
+    // An empty extensions folder, so only the extension under development runs. 
+    // `--disable-extensions` would do the same but shows a toast.
+    `--extensions-dir=${extensionsDir}`,
     '--no-sandbox',
     '--disable-updates',
     '--disable-workspace-trust',
@@ -127,7 +114,10 @@ function launchVSCode(
     workspacePath,
   ];
 
-  const proc = spawn(executablePath, args, { detached: false });
+  const proc = spawn(executablePath, args, {
+    detached: false,
+    env: { ...process.env, NODE_EXTRA_CA_CERTS: CA_CERT }
+  });
   // Only log errors to avoid noise
   proc.stderr?.on('data', d => {
     const line = String(d);
@@ -136,6 +126,23 @@ function launchVSCode(
     }
   });
   return proc;
+}
+
+function makeTempDir(prefix: string): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    if (process.platform !== 'win32') {
+      return dir;
+    }
+    const longPath = fs.realpathSync.native(dir);
+    return longPath.replace(/^([A-Za-z]):/, (_match, drive: string) => `${drive.toLowerCase()}:`);
+  }
+
+async function ensureSecondarySidebarClosed(page: Page): Promise<void> {
+  const auxiliaryBar = page.locator('.part.auxiliarybar');
+  const isVisible = await auxiliaryBar.isVisible().catch(() => false);
+  if (!isVisible) return;
+  await runCommand(page, 'View: Close Secondary Side Bar');
+  await auxiliaryBar.waitFor({ state: 'hidden'}).catch(() => {});
 }
 
 /** Wait for the VS Code workbench UI to be ready */
@@ -156,77 +163,123 @@ async function waitForWorkbench(page: Page): Promise<void> {
   } catch {
     // Dialog didn't appear — that's fine
   }
+  await ensureSecondarySidebarClosed(page);
 
   // Small extra buffer for extension activation
   await new Promise(r => setTimeout(r, 2_000));
 }
 
-export const test = base.extend<VSCodeFixture>({
-  page: async ({}, use) => {
-    const debugPort = await getFreePort();
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bruno-vscode-test-'));
+export interface SuiteWorkerFixtures {
+  workbench: Page;
+}
 
-    // Create a temp workspace folder so the extension host has a workspace to run against
-    const workspacePath = fs.mkdtempSync(path.join(os.tmpdir(), 'bruno-workspace-'));
+const SUITE_SETTINGS = { 'files.simpleDialog.enable': true, 'window.dialogStyle': 'custom' };
 
-    writeVSCodeSettings(userDataDir);
+async function launchWorkbench({ vscodeSettings }: { vscodeSettings: Record<string, unknown> }, use: (page: Page) => Promise<void>): Promise<void> {
+  const debugPort = await getFreePort();
+  const userDataDir = makeTempDir('bruno-vscode-test-');
+  const extensionsDir = makeTempDir('bruno-vscode-extensions-');
 
-    const executablePath = await resolveExecutable();
-    const proc = launchVSCode(executablePath, debugPort, userDataDir, workspacePath);
+  // Create a temp workspace folder so the extension host has a workspace to run against
+  const workspacePath = makeTempDir('bruno-workspace-');
 
-    let browser: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
+  writeVSCodeSettings(userDataDir, vscodeSettings);
 
-    try {
-      await waitForPort(debugPort, 25_000);
+  const executablePath = await resolveExecutable();
+  const proc = launchVSCode(executablePath, debugPort, userDataDir, extensionsDir, workspacePath);
 
-      browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
+  let browser: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
 
-      // VS Code may have multiple contexts — find the one with the workbench page
-      let workbenchPage: Page | undefined;
+  try {
+    await waitForPort(debugPort, 25_000);
 
-      // Try existing pages first
-      for (const ctx of browser.contexts()) {
-        const found = ctx.pages().find(p =>
-          p.url().startsWith('vscode-file://') || p.url().includes('workbench.html')
-        );
-        if (found) { workbenchPage = found; break; }
-      }
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
 
-      // If not found yet, wait for a new page to appear
-      if (!workbenchPage) {
-        workbenchPage = await new Promise<Page>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error('Workbench page not found within 20s')), 20_000);
-          for (const ctx of browser!.contexts()) {
-            ctx.on('page', p => {
-              if (p.url().startsWith('vscode-file://') || p.url().includes('workbench.html')) {
-                clearTimeout(timer);
-                resolve(p);
-              }
-            });
-          }
-        });
-      }
+    // VS Code may have multiple contexts — find the one with the workbench page
+    let workbenchPage: Page | undefined;
 
-      await waitForWorkbench(workbenchPage);
-
-      await use(workbenchPage);
-    } finally {
-      await browser?.close().catch(() => {});
-      proc.kill('SIGTERM');
-      await new Promise<void>(r => setTimeout(r, 1500));
-      proc.kill('SIGKILL');
-      fs.rmSync(userDataDir, { recursive: true, force: true });
-      fs.rmSync(workspacePath, { recursive: true, force: true });
+    // Try existing pages first
+    for (const ctx of browser.contexts()) {
+      const found = ctx.pages().find(p =>
+        p.url().startsWith('vscode-file://') || p.url().includes('workbench.html')
+      );
+      if (found) { workbenchPage = found; break; }
     }
-  },
+
+    // If not found yet, wait for a new page to appear
+    if (!workbenchPage) {
+      workbenchPage = await new Promise<Page>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Workbench page not found within 20s')), 20_000);
+        for (const ctx of browser!.contexts()) {
+          ctx.on('page', p => {
+            if (p.url().startsWith('vscode-file://') || p.url().includes('workbench.html')) {
+              clearTimeout(timer);
+              resolve(p);
+            }
+          });
+        }
+      });
+    }
+
+    await waitForWorkbench(workbenchPage);
+
+    await use(workbenchPage);
+  } finally {
+    await browser?.close().catch(() => {});
+    proc.kill('SIGTERM');
+    await new Promise<void>(r => setTimeout(r, 1500));
+    proc.kill('SIGKILL');
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(extensionsDir, { recursive: true, force: true });
+    fs.rmSync(workspacePath, { recursive: true, force: true });
+  }
+}
+
+export const test = base.extend<VSCodeFixture & VSCodeOptions, SuiteWorkerFixtures>({
+  vscodeSettings: [{}, { option: true }],
+
+  page: launchWorkbench,
+
+  workbench: [async ({}, use) => {
+    await launchWorkbench({ vscodeSettings: SUITE_SETTINGS }, use);
+  }, { scope: 'worker', timeout: 120_000 }],
 
   context: async ({ page }, use) => {
     await use(page.context());
   },
 
   tmpDir: async ({}, use) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bruno-test-collections-'));
+    const dir = makeTempDir('bruno-test-collections-');
     await use(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  },
+
+  pageWithCollections: async ({ page }, use, testInfo) => {
+    const fixturesDir = path.join(path.dirname(testInfo.file), 'fixtures');
+    const srcPath = [path.join(fixturesDir, 'collection'), path.join(fixturesDir, 'collections')]
+      .find((p) => fs.existsSync(p));
+    if (!srcPath) {
+      await use(page);
+      return;
+    }
+
+    const dir = makeTempDir('bruno-fixture-collections-');
+    fs.cpSync(srcPath, dir, { recursive: true });
+
+    const isCollection = (d: string) =>
+      fs.existsSync(path.join(d, 'opencollection.yml')) || fs.existsSync(path.join(d, 'bruno.json'));
+    const collectionDirs = isCollection(dir)
+      ? [dir]
+      : fs.readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => path.join(dir, entry.name));
+
+    const sidebar = await openBrunoSidebar(page);
+    for (const collectionDir of collectionDirs) {
+      await openCollectionFromDisk(sidebar, collectionDir);
+    }
+
+    await use(page);
     fs.rmSync(dir, { recursive: true, force: true });
   },
 });

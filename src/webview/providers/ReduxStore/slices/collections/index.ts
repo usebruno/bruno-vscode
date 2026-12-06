@@ -29,7 +29,7 @@ import { splitOnFirst, parsePathParams } from 'utils/url';
 import { parseQueryParams, getDataTypeFromValue } from '@usebruno/common/utils';
 // @ts-expect-error - @usebruno/common/utils may not export buildQueryString in types
 import { buildQueryString as stringifyQueryParams } from '@usebruno/common/utils';
-import type { AppCollection, AppItem, UID, KeyValue, DraftRequestBody, HttpRequestParam, ResponseState, AuthMode, OAuth2CredentialEntry, TimelineEntry } from '@bruno-types';
+import type { AppCollection, AppItem, UID, KeyValue, DraftRequestBody, HttpRequestParam, ResponseState, Auth, AuthMode, OAuth2CredentialEntry, TimelineEntry } from '@bruno-types';
 import type {
   CollectionUidPayload,
   ItemUidPayload,
@@ -51,6 +51,7 @@ import type {
   CloneItemPayload,
   ScriptEnvironmentUpdateEventPayload,
   ProcessEnvUpdateEventPayload,
+  SetDotEnvVariablesPayload,
   RequestCancelledPayload,
   ResponseReceivedPayload,
   ResponseClearedPayload,
@@ -118,7 +119,7 @@ import type {
   RunRequestEventPayload,
   StreamDataReceivedPayload,
   CollectionAddOauth2CredentialsByUrlPayload,
-  CollectionClearOauth2CredentialsByUrlPayload,
+  CollectionClearOauth2CredentialsPayload,
   CollectionAddEnvFileEventPayload,
   MoveCollectionPayload,
   ResetRunResultsPayload,
@@ -250,6 +251,30 @@ const getItemSeq = (data: any, fallback?: number): number => {
   return Number.isFinite(num) && num >= 1 ? num : (fallback ?? 1);
 };
 
+const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEventPayload) => {
+  const { meta, data, partial, loading, size, error } = payload;
+  const isHydrated = !item.partial && item.request !== undefined;
+  const keepHydrated = partial === true && !error && isHydrated;
+
+  item.name = data?.name;
+  item.type = data?.type;
+  item.seq = getItemSeq(data, item.seq);
+  item.tags = (data as any)?.tags;
+  item.filename = meta.name;
+  item.pathname = meta.pathname;
+  item.size = size;
+
+  if (keepHydrated) return;
+
+  item.request = data?.request;
+  item.settings = data?.settings;
+  item.examples = (data as any)?.examples;
+  item.app = (data as any)?.app;
+  item.partial = partial;
+  item.loading = loading;
+  item.error = error;
+};
+
 const ensureFolderRootDraft = (item: AppItem) => {
   if (!item.draft) {
     item.draft = {
@@ -260,6 +285,13 @@ const ensureFolderRootDraft = (item: AppItem) => {
     item.draft.root = cloneDeep(item.root);
   }
   return item.draft;
+};
+
+const resolveAuthForMode = (savedAuth: Auth | null | undefined, mode: AuthMode): Auth => {
+  if (savedAuth?.mode === mode) {
+    return cloneDeep(savedAuth);
+  }
+  return { mode };
 };
 
 export const collectionsSlice = createSlice({
@@ -626,7 +658,7 @@ export const collectionsSlice = createSlice({
     },
 
     updateRequestMethod: (state, action: PayloadAction<UpdateRequestMethodPayload>) => {
-      const { collectionUid, itemUid, method } = action.payload;
+      const { collectionUid, itemUid, method, methodType } = action.payload;
       const collection = findCollectionByUid(state.collections, collectionUid);
       if (collection) {
         const item = findItemInCollection(collection, itemUid);
@@ -634,6 +666,7 @@ export const collectionsSlice = createSlice({
           const draft = ensureDraft(item);
           if (draft.request) {
             (draft.request as { method?: string }).method = method;
+            (draft.request as { methodType?: string }).methodType = methodType;
           }
         }
       }
@@ -689,8 +722,7 @@ export const collectionsSlice = createSlice({
         if (item) {
           const draft = ensureDraft(item);
           if (draft.request) {
-            // Reset auth to empty object to clear any null values from YAML parsing
-            draft.request.auth = { mode };
+            draft.request.auth = resolveAuthForMode(get(item, 'request.auth'), mode);
           }
         }
       }
@@ -1230,8 +1262,7 @@ export const collectionsSlice = createSlice({
       if (collection) {
         const draft = ensureCollectionRootDraft(collection);
         if (!draft.root!.request) draft.root!.request = {};
-        // Reset auth to empty object to clear any null values from YAML parsing
-        draft.root!.request.auth = { mode };
+        draft.root!.request.auth = resolveAuthForMode(get(collection, 'root.request.auth'), mode);
       }
     },
 
@@ -1397,8 +1428,7 @@ export const collectionsSlice = createSlice({
         if (folder) {
           const draft = ensureFolderRootDraft(folder);
           if (!draft.root!.request) draft.root!.request = {};
-          // Reset auth to empty object to clear any null values from YAML parsing
-          draft.root!.request.auth = { mode };
+          draft.root!.request.auth = resolveAuthForMode(get(folder, 'root.request.auth'), mode);
         }
       }
     },
@@ -1594,16 +1624,11 @@ export const collectionsSlice = createSlice({
       if (collection) {
         collection.items = collection.items || [];
         if (!collection.items.some((i: any) => i.uid === item.uid)) {
+          if (['queued', 'sending'].includes(item.requestState)) {
+            item.requestState = 'idle';
+          }
           collection.items.push(item);
         }
-      }
-    },
-
-    removeTransientRequest: (state, action: PayloadAction<{ collectionUid: string; itemUid: string }>) => {
-      const { collectionUid, itemUid } = action.payload;
-      const collection = findCollectionByUid(state.collections, collectionUid);
-      if (collection && collection.items) {
-        collection.items = collection.items.filter((i: any) => i.uid !== itemUid);
       }
     },
 
@@ -1701,25 +1726,8 @@ export const collectionsSlice = createSlice({
       if (meta.name !== 'folder.bru') {
         const currentItem = find(currentSubItems, (i) => i.uid === data?.uid);
         if (currentItem) {
-          // Preserve existing draft and response if they exist (don't overwrite unsaved changes)
-          const existingDraft = currentItem.draft;
-          const existingResponse = currentItem.response;
-          currentItem.name = data?.name;
-          currentItem.type = data?.type;
-          currentItem.seq = getItemSeq(data, currentItem.seq);
-          currentItem.tags = (data as any)?.tags;
-          currentItem.request = data?.request;
-          currentItem.filename = meta.name;
-          currentItem.pathname = meta.pathname;
-          currentItem.settings = data?.settings;
-          currentItem.examples = (data as any)?.examples;
-          currentItem.partial = partial;
-          currentItem.loading = loading;
-          currentItem.size = size;
-          currentItem.error = error;
-          // Restore preserved draft and response
-          if (existingDraft) currentItem.draft = existingDraft;
-          if (existingResponse) currentItem.response = existingResponse;
+          // Draft and response live outside the payload's fields, so an update leaves them intact.
+          applyAddFilePayloadToItem(currentItem, action.payload);
         } else {
           currentSubItems.push({
             uid: data?.uid as UID,
@@ -1730,6 +1738,7 @@ export const collectionsSlice = createSlice({
             request: data?.request,
             settings: data?.settings,
             examples: (data as any)?.examples,
+            app: (data as any)?.app,
             filename: meta.name,
             pathname: meta.pathname,
             draft: null,
@@ -1830,23 +1839,7 @@ export const collectionsSlice = createSlice({
         if (meta.name !== 'folder.bru') {
           const currentItem = find(currentSubItems, (i) => i.uid === data?.uid);
           if (currentItem) {
-            const existingDraft = currentItem.draft;
-            const existingResponse = currentItem.response;
-            currentItem.name = data?.name;
-            currentItem.type = data?.type;
-            currentItem.seq = getItemSeq(data, currentItem.seq);
-            currentItem.tags = (data as any)?.tags;
-            currentItem.request = data?.request;
-            currentItem.filename = meta.name;
-            currentItem.pathname = meta.pathname;
-            currentItem.settings = data?.settings;
-            currentItem.examples = (data as any)?.examples;
-            currentItem.partial = partial;
-            currentItem.loading = loading;
-            currentItem.size = size;
-            currentItem.error = error;
-            if (existingDraft) currentItem.draft = existingDraft;
-            if (existingResponse) currentItem.response = existingResponse;
+            applyAddFilePayloadToItem(currentItem, payload);
           } else {
             currentSubItems.push({
               uid: data?.uid as UID,
@@ -1857,6 +1850,7 @@ export const collectionsSlice = createSlice({
               request: data?.request,
               settings: data?.settings,
               examples: (data as any)?.examples,
+              app: (data as any)?.app,
               filename: meta.name,
               pathname: meta.pathname,
               draft: null,
@@ -1925,6 +1919,7 @@ export const collectionsSlice = createSlice({
           existingItem.request = data?.request;
           existingItem.settings = data?.settings;
           existingItem.examples = (data as any)?.examples;
+          existingItem.app = (data as any)?.app;
           existingItem.filename = meta.name;
           existingItem.pathname = meta.pathname;
           existingItem.partial = partial;
@@ -2035,6 +2030,7 @@ export const collectionsSlice = createSlice({
       }
 
       item.response = response;
+      item.errorSource = (response as { errorSource?: string } | null)?.errorSource || null;
       item.requestState = 'received';
       item.loading = false;
 
@@ -2131,6 +2127,50 @@ export const collectionsSlice = createSlice({
       const collection = findCollectionByUid(state.collections, collectionUid);
       if (collection) {
         collection.processEnvVariables = processEnvVariables;
+      }
+    },
+
+    setDotEnvVariables: (state, action: PayloadAction<SetDotEnvVariablesPayload>) => {
+      const { collectionUid, filename, variables, content, exists } = action.payload;
+      const collection = findCollectionByUid(state.collections, collectionUid);
+      if (!collection) {
+        return;
+      }
+
+      const dotEnvFiles = collection.dotEnvFiles || [];
+      const existingIndex = dotEnvFiles.findIndex((file) => file.filename === filename);
+
+      if (existingIndex >= 0) {
+        if (exists) {
+          dotEnvFiles[existingIndex] = { filename, variables, content };
+        } else {
+          dotEnvFiles.splice(existingIndex, 1);
+        }
+      } else if (exists) {
+        dotEnvFiles.push({ filename, variables, content });
+      }
+
+      dotEnvFiles.sort((a, b) => {
+        if (a.filename === '.env') {
+          return -1;
+        }
+        if (b.filename === '.env') {
+          return 1;
+        }
+        return a.filename.localeCompare(b.filename);
+      });
+
+      collection.dotEnvFiles = dotEnvFiles;
+    },
+
+    runtimeVariablesUpdateEvent: (
+      state,
+      action: PayloadAction<{ collectionUid: string; runtimeVariables: Record<string, unknown> }>
+    ) => {
+      const { collectionUid, runtimeVariables } = action.payload;
+      const collection = findCollectionByUid(state.collections, collectionUid);
+      if (collection) {
+        collection.runtimeVariables = runtimeVariables;
       }
     },
 
@@ -2290,10 +2330,13 @@ export const collectionsSlice = createSlice({
             return;
           }
 
-          // WS/gRPC use their own event-driven reducers for state management
-          // They should never show the loading overlay (requestState = 'sending')
-          const isStreamingRequest = item.type === 'ws-request' || item.type === 'grpc-request';
-          item.requestState = isStreamingRequest ? null : 'sending';
+          // Only queued/sent events show the loading overlay
+          if (type === 'request-queued' || type === 'request-sent') {
+            // WS/gRPC use their own event-driven reducers for state management
+            // They should never show the loading overlay (requestState = 'sending')
+            const isStreamingRequest = item.type === 'ws-request' || item.type === 'grpc-request';
+            item.requestState = isStreamingRequest ? null : 'sending';
+          }
 
           if (type === 'request-sent' && requestSent) {
             item.requestSent = requestSent;
@@ -2627,14 +2670,18 @@ export const collectionsSlice = createSlice({
       });
     },
 
-    collectionClearOauth2CredentialsByUrl: (state, action: PayloadAction<CollectionClearOauth2CredentialsByUrlPayload>) => {
+    collectionClearOauth2Credentials: (state, action: PayloadAction<CollectionClearOauth2CredentialsPayload>) => {
       const { collectionUid, url, credentialsId } = action.payload;
       const collection = findCollectionByUid(state.collections, collectionUid);
       if (!collection) return;
       if (!collection.oauth2Credentials || !Array.isArray(collection.oauth2Credentials)) return;
 
       collection.oauth2Credentials = collection.oauth2Credentials.filter(
-        (creds: OAuth2CredentialEntry) => !(creds.url === url && creds.collectionUid === collectionUid && creds.credentialsId === credentialsId)
+        (creds: OAuth2CredentialEntry) => !(
+          (url === undefined || creds.url === url)
+          && creds.collectionUid === collectionUid
+          && creds.credentialsId === credentialsId
+        )
       );
     },
 
@@ -2710,6 +2757,7 @@ export const collectionsSlice = createSlice({
           SCRIPT_ERROR_FIELDS.forEach((field) => {
             (item as any)[field] = null;
           });
+          item.errorSource = null;
 
           (item as any).testResults = [];
           (item as any).assertionResults = [];
@@ -3273,7 +3321,6 @@ export const {
   resetCollectionRunner,
   updateRunnerTagsDetails,
   addTransientRequest,
-  removeTransientRequest,
   collectionAddFileEvent,
   collectionAddFilesEvent,
   collectionChangeFileEvent,
@@ -3285,7 +3332,9 @@ export const {
   responseReceived,
   responseCleared,
   scriptEnvironmentUpdateEvent,
+  runtimeVariablesUpdateEvent,
   processEnvUpdateEvent,
+  setDotEnvVariables,
   clearTimeline,
   clearRequestTimeline,
   collectionUnlinkEnvFileEvent,
@@ -3297,7 +3346,7 @@ export const {
   wsResponseReceived,
   streamDataReceived,
   collectionAddOauth2CredentialsByUrl,
-  collectionClearOauth2CredentialsByUrl,
+  collectionClearOauth2Credentials,
   collectionAddEnvFileEvent,
   moveCollection,
   resetRunResults,

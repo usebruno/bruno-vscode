@@ -12,7 +12,7 @@ import { openCollection, loadCollectionMetadata, setMessageSender as setCollecti
 import { setMessageSender as setWatcherMessageSender } from '../app/collection-watcher';
 import collectionWatcher from '../app/collection-watcher';
 import UiStateSnapshot from '../store/ui-state-snapshot';
-import { posixifyPath } from '../utils/filesystem';
+import { getRuntimeVariables } from '../store/runtime-variables';
 
 interface IpcMessage {
   type: 'invoke' | 'send';
@@ -140,17 +140,20 @@ export async function openRunnerPanel(
     try {
       await loadCollectionMetadata(collectionRoot, webviewSender);
 
-      const uiStateSnapshotStore = new UiStateSnapshot();
-      const collectionsSnapshotState = uiStateSnapshotStore.getCollections();
-      const posixCollectionRoot = posixifyPath(collectionRoot);
-      const collectionSnapshotState = collectionsSnapshotState?.find(
-        (c: { pathname?: string }) => c?.pathname === collectionRoot || c?.pathname === posixCollectionRoot
-      );
+      const collectionSnapshotState = new UiStateSnapshot().findByPathname(collectionRoot);
       if (collectionSnapshotState) {
         stateManager.sendTo(panel.webview, 'main:hydrate-app-with-ui-state-snapshot', collectionSnapshotState);
       }
 
       stateManager.sendTo(panel.webview, 'main:set-view', viewData);
+
+      const runtimeVariables = getRuntimeVariables(collectionUid);
+      if (Object.keys(runtimeVariables).length > 0) {
+        stateManager.sendTo(panel.webview, 'main:runtime-variables-update', {
+          collectionUid,
+          runtimeVariables
+        });
+      }
     } catch (error) {
       console.error('RunnerPanel: Error loading collection metadata:', error);
     }

@@ -53,7 +53,7 @@ interface CertsAndProxyConfigParams {
   collection: Collection;
   request: Request;
   envVars: Record<string, unknown>;
-  runtimeVariables: Record<string, string>;
+  runtimeVariables: Record<string, unknown>;
   processEnvVars: Record<string, string>;
   collectionPath: string;
   globalEnvironmentVariables: Record<string, unknown>;
@@ -204,6 +204,21 @@ const getCertsAndProxyConfig = async ({
   globalEnvironmentVariables
 }: CertsAndProxyConfigParams): Promise<CertsAndProxyConfigResult> => {
   const httpsAgentRequestFields: HttpsAgentFields = { keepAlive: true };
+
+  if (preferencesUtil.shouldVerifyTls()) {
+    // CAs only matter when verifying, so a stale custom CA path can't break requests with verification off.
+    const caCertFilePath = preferencesUtil.shouldUseCustomCaCertificate()
+      ? preferencesUtil.getCustomCaCertificateFilePath() ?? undefined
+      : undefined;
+    const { caCertificates, caCertificatesCount } = getCACertificates({
+      caCertFilePath,
+      shouldKeepDefaultCerts: preferencesUtil.shouldKeepDefaultCaCertificates()
+    });
+    httpsAgentRequestFields.ca = caCertificates;
+    httpsAgentRequestFields.caCertificatesCount = caCertificatesCount;
+  } else {
+    httpsAgentRequestFields.rejectUnauthorized = false;
+  }
 
   const { promptVariables } = collection;
   const collectionVariables = request.collectionVariables || {};

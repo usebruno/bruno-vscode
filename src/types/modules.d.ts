@@ -134,20 +134,21 @@ declare module 'markdown-it' {
 
 declare module '@usebruno/common' {
   export function parseQueryParams(url: string): Array<{ name: string; value?: string }>;
-  export function extractPromptVariables(str: string): string[];
+  export function extractPromptVariables(value: unknown): string[];
   export function parsePathParams(url: string): Record<string, string>;
   export function getSubdirectoriesFromRoot(collection: unknown, item: unknown): string[];
   export function getContentType(headers: unknown[]): string;
   export function createContentType(value: string): string;
   export function getHeaderValue(headers: unknown[], name: string): string | undefined;
   export function getTLDfromUrl(url: string): string | undefined;
+  export function transformExampleStatusInCollection<T>(collection: T): T;
   export const utils: unknown;
   export const mockDataFunctions: unknown[];
 }
 
 declare module '@usebruno/common/utils' {
   export function parseQueryParams(url: string): Array<{ name: string; value?: string }>;
-  export function extractPromptVariables(str: string): string[];
+  export function extractPromptVariables(value: unknown): string[];
   export function parsePathParams(url: string): Record<string, string>;
   export function getSubdirectoriesFromRoot(collection: unknown, item: unknown): string[];
   export function getContentType(headers: unknown[]): string;
@@ -162,10 +163,13 @@ declare module '@usebruno/common/utils' {
   export type BrunoVariableDataType = 'string' | 'number' | 'boolean' | 'object';
   export const BRUNO_VARIABLE_DATATYPES: readonly BrunoVariableDataType[];
   export function getDataTypeFromValue(value: unknown): BrunoVariableDataType;
+  export function isSameOrigin(url1: string, url2: string): boolean;
   // Mirrors @usebruno/common: value in / value out are `any` (coerced to the given data type).
   export function parseValueByDataType(value: any, dataType?: BrunoVariableDataType): any;
   export function valueToString(value: unknown, indent?: number): string;
   export function validateDataTypeValue(value: any, dataType?: BrunoVariableDataType): string | null;
+  export function jsonToDotenv(variables: Array<{ name: string; value?: string }>): string;
+  export function patternHasher(input: string, pattern?: string | RegExp): { hashed: string; restore: (text: string) => string };
 }
 
 declare module '@usebruno/schema' {
@@ -186,12 +190,29 @@ declare module '@usebruno/graphql-docs' {
 
 declare module '@usebruno/converters' {
   export function brunoToPostman(collection: unknown): unknown;
-  export function postmanToBruno(collection: unknown): unknown;
+  export function brunoToOpenCollection(collection: unknown): unknown;
+  export function postmanToBruno(
+    collection: unknown,
+    options?: { preserveScripts?: boolean }
+  ): Promise<{ collection: unknown; issues?: Array<{ severity: 'error' | 'warning'; path: string; message: string }> }>;
+  export function postmanToBrunoEnvironment(env: unknown): unknown;
+  export function openApiToBruno(spec: unknown, options?: { groupBy?: 'tags' | 'path'; collectionFormat?: 'bru' | 'yml' }): unknown;
+  export function insomniaToBruno(collection: unknown): unknown;
+  export function openCollectionToBruno(collection: unknown): unknown;
+  export function wsdlToBruno(wsdl: string): Promise<unknown>;
+
+  // Names from an older package version. None exists at runtime; importing one yields undefined.
+  /** @deprecated Not exported by the package; use `openApiToBruno`. */
   export function openapiToBruno(spec: unknown): unknown;
+  /** @deprecated Not exported by the package; there is no OpenAPI exporter. */
   export function brunoToOpenapi(collection: unknown): unknown;
+  /** @deprecated Not exported by the package; use `insomniaToBruno`. */
   export function insomniaCollectionToBruno(collection: unknown): unknown;
+  /** @deprecated Not exported by the package; use `openCollectionToBruno`. */
   export function opencollectionToBruno(collection: unknown): unknown;
+  /** @deprecated Not exported by the package; use `brunoToOpenCollection`. */
   export function brunoToOpencollection(collection: unknown): unknown;
+  /** @deprecated Not exported by the package; use `postmanToBrunoEnvironment`. */
   export function postmanEnvironmentToBruno(env: unknown): unknown;
 }
 
@@ -317,29 +338,6 @@ declare module 'semver' {
   export function compare(v1: string, v2: string): -1 | 0 | 1;
   export function coerce(version: string | null): { version: string } | null;
   export function parse(version: string): { major: number; minor: number; patch: number } | null;
-}
-
-declare module 'linkify-it' {
-  interface Match {
-    schema: string;
-    index: number;
-    lastIndex: number;
-    raw: string;
-    text: string;
-    url: string;
-  }
-  interface LinkifyIt {
-    test(text: string): boolean;
-    match(text: string): Match[] | null;
-    tlds(list: string | string[], keepOld?: boolean): LinkifyIt;
-    add(schema: string, definition: string | object | null): LinkifyIt;
-  }
-  interface LinkifyItConstructor {
-    new (schemas?: object, options?: object): LinkifyIt;
-    (schemas?: object, options?: object): LinkifyIt;
-  }
-  const LinkifyIt: LinkifyItConstructor;
-  export default LinkifyIt;
 }
 
 declare module 'jsesc' {

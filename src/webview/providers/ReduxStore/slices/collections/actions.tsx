@@ -1,6 +1,6 @@
 import React from 'react';
 import { collectionSchema, environmentSchema, itemSchema } from '@usebruno/schema';
-import { parseQueryParams, extractPromptVariables, getDataTypeFromValue } from '@usebruno/common/utils';
+import { extractPromptVariables, getDataTypeFromValue } from '@usebruno/common/utils';
 import { REQUEST_TYPES } from 'utils/common/constants';
 import cloneDeep from 'lodash/cloneDeep';
 import filter from 'lodash/filter';
@@ -9,7 +9,7 @@ import get from 'lodash/get';
 import set from 'lodash/set';
 import trim from 'lodash/trim';
 import type { RootState, AppDispatch } from 'providers/ReduxStore/index';
-import type { AppCollection, AppItem, RequestSent } from '@bruno-types';
+import type { AppCollection, AppItem, DotEnvVariable, RequestSent } from '@bruno-types';
 import { variableNameRegex } from 'utils/common/regex';
 
 /** Redux thunk action creator type */
@@ -164,7 +164,7 @@ import {
   updateLastAction,
   setCollectionSecurityConfig,
   collectionAddOauth2CredentialsByUrl,
-  collectionClearOauth2CredentialsByUrl,
+  collectionClearOauth2Credentials,
   initRunRequestEvent,
   updateRunnerConfiguration as _updateRunnerConfiguration,
   updateActiveConnections,
@@ -186,7 +186,7 @@ import { each, omit } from 'lodash';
 import { closeAllCollectionTabs, closeTabs, updateResponsePaneScrollPosition } from 'providers/ReduxStore/slices/tabs';
 import { removeCollectionFromWorkspace, addCollectionToWorkspace } from 'providers/ReduxStore/slices/workspaces';
 import { resolveRequestFilename } from 'utils/common/platform';
-import { interpolateUrl, parsePathParams, splitOnFirst } from 'utils/url/index';
+import { interpolateUrl, parseParamsFromUrl } from 'utils/url/index';
 import { sendCollectionOauth2Request as _sendCollectionOauth2Request } from 'utils/network/index';
 import {
   getGlobalEnvironmentVariables,
@@ -204,6 +204,7 @@ import { sanitizeName } from 'utils/common/regex';
 import { buildPersistedEnvVariables, applyScriptVars, getScriptModifiedKeys } from 'utils/environments';
 import { safeParseJSON, safeStringifyJSON } from 'utils/common/index';
 import { resolveInheritedAuth } from 'utils/auth';
+import { getPromptScannableBody, getPromptScannableParams } from 'utils/prompt-variables';
 import { addTab } from 'providers/ReduxStore/slices/tabs';
 import { updateSettingsSelectedTab } from './index';
 import { saveGlobalEnvironment } from 'providers/ReduxStore/slices/global-environments';
@@ -226,6 +227,9 @@ interface generateUniqueNameProps {
   collectionPathname?: unknown;
   brunoConfig?: unknown;
 }
+
+const isYmlCollection = (collection: any): boolean =>
+  collection?.format === 'yml' || Boolean(collection?.brunoConfig?.opencollection);
 
 // generate a unique names
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -488,7 +492,11 @@ export const saveMultipleCollections = (collectionDrafts: CollectionDraftInfo[])
         const collectionCopy = safeCloneCollection(collection);
         const collectionRootToSave = transformCollectionRootToSave(collectionCopy);
         const { ipcRenderer } = window;
-
+        /* 
+        TODO: Saving brunoConfig in openCollction.yml need to be handled in future. 
+        ** `saveCollectionSettings` has been refactored to save brunoConfig in openCollection.yml. 
+        ** Changes are not done here as the code is not reached in the current flow. 
+        */
         let savePromises = [];
 
         savePromises.push(ipcRenderer.invoke('renderer:save-collection-root', collectionCopy.pathname, collectionRootToSave, collectionCopy.brunoConfig));
@@ -683,11 +691,9 @@ const extractPromptVariablesForRequest = async (item: AppItem, collection: AppCo
 
     // Attempt to extract unique prompt variables from anywhere in the request and environment variables.
     prompts.push(...extractPromptVariables(allVariables));
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const bodyContent = (request.body as any)?.[request.body?.mode as string];
-    prompts.push(...extractPromptVariables(bodyContent));
+    prompts.push(...extractPromptVariables(getPromptScannableBody(request.body)));
     prompts.push(...extractPromptVariables(headers as any));
-    prompts.push(...extractPromptVariables((request as any).params));
+    prompts.push(...extractPromptVariables(getPromptScannableParams((request as any).params)));
     prompts.push(...extractPromptVariables(resolvedAuthRequest.auth));
     prompts.push(...extractPromptVariables(request.url));
 
@@ -885,7 +891,6 @@ export const runCollectionFolder
           folder,
           collectionCopy,
           environment,
-          collectionCopy.runtimeVariables,
           recursive,
           delay,
           tags,
@@ -1245,7 +1250,7 @@ export const moveItem
 interface HandleCollectionItemDropParams {
   targetItem: TargetItem;
   draggedItem: DraggedItem;
-  dropType: 'adjacent' | 'inside';
+  dropType: 'above' | 'inside' | 'below';
   collectionUid: string;
 }
 
@@ -1281,7 +1286,7 @@ export const handleCollectionItemDrop
         targetItem: TargetItem;
         targetItemDirectoryItems: AppItem[];
         newPathname: string;
-        dropType: 'adjacent' | 'inside';
+        dropType: 'above' | 'inside' | 'below';
       }
 
       const handleMoveToNewLocation = async ({
@@ -1327,7 +1332,7 @@ export const handleCollectionItemDrop
           }
         }
 
-        if (dropType === 'adjacent') {
+        if (dropType === 'above' || dropType === 'below') {
           const targetItemIndex = targetItemDirectoryItems.findIndex((i) => i.uid === targetItemUid);
           const targetItemSequence = targetItemIndex >= 0 ? targetItemDirectoryItems[targetItemIndex]?.seq : undefined;
 
@@ -1341,7 +1346,8 @@ export const handleCollectionItemDrop
           const reorderedTargetItems = getReorderedItemsInTargetDirectory({
             items: [...targetItemDirectoryItems, draggedItemWithNewPathAndSequence],
             targetItemUid,
-            draggedItemUid
+            draggedItemUid,
+            dropType
           });
 
           if (reorderedTargetItems?.length) {
@@ -1368,7 +1374,8 @@ export const handleCollectionItemDrop
         const reorderedItems = getReorderedItemsInTargetDirectory({
           items: targetItemDirectoryItems,
           targetItemUid,
-          draggedItemUid
+          draggedItemUid,
+          dropType
         });
 
         if (reorderedItems?.length) {
@@ -1481,27 +1488,7 @@ export const newHttpRequest = (params: NewHttpRequestParams): ThunkAction<Promis
       return reject(new Error('Collection not found'));
     }
 
-    interface RequestParam {
-      name: string;
-      value: string;
-      enabled?: boolean;
-      type?: 'query' | 'path';
-    }
-
-    const parts = splitOnFirst(requestUrl, '?');
-    const queryParams = (parseQueryParams(parts[1]) ?? []) as RequestParam[];
-    each(queryParams, (urlParam) => {
-      urlParam.enabled = true;
-      urlParam.type = 'query';
-    });
-
-    const pathParams = parsePathParams(requestUrl) as RequestParam[];
-    each(pathParams, (pathParam) => {
-      pathParam.enabled = true;
-      pathParam.type = 'path';
-    });
-
-    const requestParams = [...queryParams, ...pathParams];
+    const requestParams = parseParamsFromUrl(requestUrl);
 
     const item: Record<string, unknown> = {
       uid: uuid(),
@@ -2009,6 +1996,32 @@ export const renameEnvironment = (newName: string, environmentUid: string, colle
       .catch(reject);
   });
 };
+
+const invokeDotEnvHandler = (
+  collectionUid: string,
+  channel: string,
+  ...args: unknown[]
+): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+  const collection = findCollectionByUid(getState().collections.collections, collectionUid);
+  if (!collection) {
+    return Promise.reject(new Error('Collection not found'));
+  }
+
+  const { ipcRenderer } = window;
+  return ipcRenderer.invoke(channel, collection.pathname, ...args);
+};
+
+export const saveDotEnvVariables = (collectionUid: string, variables: DotEnvVariable[], filename = '.env') =>
+  invokeDotEnvHandler(collectionUid, 'renderer:save-dotenv-variables', variables, filename);
+
+export const saveDotEnvRaw = (collectionUid: string, content: string, filename = '.env') =>
+  invokeDotEnvHandler(collectionUid, 'renderer:save-dotenv-raw', content, filename);
+
+export const createDotEnvFile = (collectionUid: string, filename = '.env') =>
+  invokeDotEnvHandler(collectionUid, 'renderer:create-dotenv-file', filename);
+
+export const deleteDotEnvFile = (collectionUid: string, filename = '.env') =>
+  invokeDotEnvHandler(collectionUid, 'renderer:delete-dotenv-file', filename);
 
 export const deleteEnvironment = (environmentUid: string, collectionUid: string): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
   return new Promise((resolve, reject) => {
@@ -2533,19 +2546,27 @@ export const saveCollectionSettings = (collectionUid: any, brunoConfig: Record<s
     const collectionRootToSave = transformCollectionRootToSave(collectionCopy);
     const { ipcRenderer } = window;
 
-    const savePromises = [];
-
-    savePromises.push(ipcRenderer.invoke('renderer:save-collection-root', collectionCopy.pathname, collectionRootToSave, collectionCopy.brunoConfig));
-
     const brunoConfigToSave = brunoConfig || (collectionCopy.draft && collectionCopy.draft.brunoConfig);
-    if (brunoConfigToSave) {
-      // Pass transformed collectionRootToSave instead of collectionCopy.root
-      // For YML format, update-bruno-config also writes to opencollection.yml,
-      // so it needs the transformed root data to avoid overwriting headers/auth/scripts
-      savePromises.push(ipcRenderer.invoke('renderer:update-bruno-config', brunoConfigToSave, collectionCopy.pathname, collectionRootToSave));
-    }
 
-    Promise.all(savePromises)
+    const save = async () => {
+      if (isYmlCollection(collectionCopy)) {
+        await ipcRenderer.invoke(
+          'renderer:save-collection-root',
+          collectionCopy.pathname,
+          collectionRootToSave,
+          brunoConfigToSave || collectionCopy.brunoConfig
+        );
+        return;
+      }
+
+      await ipcRenderer.invoke('renderer:save-collection-root', collectionCopy.pathname, collectionRootToSave, collectionCopy.brunoConfig);
+
+      if (brunoConfigToSave) {
+        await ipcRenderer.invoke('renderer:update-bruno-config', brunoConfigToSave, collectionCopy.pathname, collectionRootToSave);
+      }
+    };
+
+    save()
       .then(() => {
         if (!silent) {
           toast.success('Collection Settings saved successfully');
@@ -2585,14 +2606,6 @@ export const openCollectionEvent = (uid: any, pathname: any, brunoConfig: any, s
   const { ipcRenderer } = window;
 
   return new Promise<void>((resolve, reject) => {
-    // In sidebar mode, skip auto-opened collections (shouldPersist=false)
-    // Sidebar should only show manually opened/created collections
-    const isSidebar = (window as any).BRUNO_WEBVIEW_MODE === 'sidebar';
-    if (isSidebar && !shouldPersist) {
-      resolve();
-      return;
-    }
-
     const state = getState();
 
     const existingCollection = state.collections.collections.find(
@@ -2749,63 +2762,20 @@ export const collectionAddEnvFileEvent = (payload: any) => (dispatch: any, getSt
       return reject(new Error('Collection not found'));
     }
 
-    environmentSchema
-      .validate(environment)
-      .then(() =>
-        dispatch(
-          _collectionAddEnvFileEvent({
-            environment,
-            collectionUid: meta.collectionUid
-          })
-        )
-      )
-      .then(resolve)
-      .catch(reject);
-  });
-};
-
-export const importCollection = (collection: any, collectionLocation: any, options: { format?: string } = {}) => (dispatch: any, getState: any) => {
-  return new Promise(async (resolve, reject) => {
-    const { ipcRenderer } = window;
-
+    // Validate synchronously so the environment is in the store before any following event is handled
     try {
-      const state = getState();
-      const activeWorkspace = state.workspaces.workspaces.find((w: any) => w.uid === state.workspaces.activeWorkspaceUid);
-
-      const collectionPath = await ipcRenderer.invoke('renderer:import-collection', collection, collectionLocation, options.format || 'yml');
-
-      if (activeWorkspace && activeWorkspace.pathname && activeWorkspace.type !== 'default') {
-        const workspaceCollection = {
-          name: collection.name,
-          path: collectionPath
-        };
-
-        await ipcRenderer.invoke('renderer:add-collection-to-workspace', activeWorkspace.pathname, workspaceCollection);
-      }
-
-      resolve(collectionPath);
+      environmentSchema.validateSync(environment);
+      dispatch(
+        _collectionAddEnvFileEvent({
+          environment,
+          collectionUid: meta.collectionUid
+        })
+      );
+      resolve(undefined);
     } catch (error) {
       reject(error);
     }
   });
-};
-
-export const importCollectionFromZip = (zipFilePath: string, collectionLocation: string) => async (dispatch: AppDispatch, getState: () => RootState) => {
-  const { ipcRenderer } = window;
-  const state = getState();
-  const activeWorkspace = state.workspaces.workspaces.find((w) => w.uid === state.workspaces.activeWorkspaceUid);
-
-  const collectionPath = await ipcRenderer.invoke('renderer:import-collection-zip', zipFilePath, collectionLocation) as string;
-
-  if (activeWorkspace && activeWorkspace.pathname && activeWorkspace.uid !== 'default') {
-    const collectionName = collectionPath.split('/').pop() || 'Collection';
-    await ipcRenderer.invoke('renderer:add-collection-to-workspace', activeWorkspace.pathname, {
-      name: collectionName,
-      path: collectionPath
-    });
-  }
-
-  return collectionPath;
 };
 
 export const moveCollectionAndPersist
@@ -2976,7 +2946,7 @@ export const clearOauth2Cache = (payload: { collectionUid: string; url: string; 
       .invoke('clear-oauth2-cache', collectionUid, url, credentialsId)
       .then(() => {
         dispatch(
-          collectionClearOauth2CredentialsByUrl({
+          collectionClearOauth2Credentials({
             collectionUid,
             url,
             credentialsId

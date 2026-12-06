@@ -62,6 +62,8 @@ declare module '@usebruno/js' {
     globalEnvironmentVariables?: Record<string, unknown> | null;
     nextRequestName?: string;
     skipRequest?: boolean;
+    stopExecution?: boolean;
+    oauth2CredentialsToReset?: string[];
     error?: string;
   }
 
@@ -78,6 +80,7 @@ declare module '@usebruno/js' {
     runtimeVariables?: Record<string, unknown> | null;
     collectionVariables?: Record<string, unknown> | null;
     globalEnvironmentVariables?: Record<string, unknown> | null;
+    stopExecution?: boolean;
   }
 
   export interface VarsResult {
@@ -195,6 +198,7 @@ declare module 'is-valid-path' {
 }
 
 declare module 'js-yaml' {
-  export function load(content: string): unknown;
+  export const JSON_SCHEMA: unknown;
+  export function load(content: string, options?: { schema?: unknown }): unknown;
   export function dump(obj: unknown, options?: unknown): string;
 }

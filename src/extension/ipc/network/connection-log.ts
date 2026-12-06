@@ -12,9 +12,14 @@ type LogEntry = (type: NetworkLogEntry['type'], message: string) => void;
 export interface ConnectionLogOptions {
   log: LogEntry;
   timeout?: number;
-  rejectUnauthorized?: boolean;
   caCertificatesCount?: Partial<CACertificatesCount>;
+  proxyModeMessage: string;
+  /** Set on every https request, since VS Code's proxy agent drops the ones set on the agent. */
+  tlsOptions?: https.AgentOptions;
 }
+
+export const sslValidationMessage = (rejectUnauthorized?: boolean): string =>
+  `SSL validation: ${rejectUnauthorized === false ? 'disabled' : 'enabled'}`;
 
 interface ConnectionTarget {
   host: string;
@@ -89,10 +94,10 @@ export const logRequestHeaders = (request: ClientRequest, log: LogEntry): void =
 export const logConnection = (
   request: ClientRequest,
   { host, port, isHttps }: ConnectionTarget,
-  { log, rejectUnauthorized, caCertificatesCount }: ConnectionLogOptions
+  { log, tlsOptions, caCertificatesCount }: ConnectionLogOptions
 ): void => {
   if (isHttps) {
-    log('info', `SSL validation: ${rejectUnauthorized === false ? 'disabled' : 'enabled'}`);
+    log('info', sslValidationMessage(tlsOptions?.rejectUnauthorized));
   }
 
   request.on('socket', (socket: Socket) => {
@@ -156,7 +161,8 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const transport = isHttps ? https : http;
 
     let clearRequestTimeout: (() => void) | undefined;
-    const request = transport.request(requestOptions, (response) => {
+    const sendOptions = isHttps ? { ...requestOptions, ...options.tlsOptions } : requestOptions;
+    const request = transport.request(sendOptions, (response) => {
       clearRequestTimeout?.();
       callback?.(response);
     });
@@ -165,6 +171,9 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     }
 
     logRequestHeaders(request, options.log);
+
+    // Sits between the header block and the connection trace, where the desktop app puts it.
+    options.log('info', options.proxyModeMessage);
 
     const host = requestOptions.hostname || requestOptions.host;
     if (host && !requestOptions.socketPath) {
