@@ -3175,6 +3175,7 @@ export const collectionsSlice = createSlice({
           if (param) {
             param.name = action.payload.pathParam.name;
             param.value = action.payload.pathParam.value;
+            param.description = action.payload.pathParam.description;
           }
         }
       }
