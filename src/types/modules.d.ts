@@ -174,7 +174,7 @@ declare module '@usebruno/common/utils' {
 
 declare module '@usebruno/schema' {
   export const collectionSchema: { validate: (data: unknown) => Promise<unknown>; validateSync: (data: unknown) => unknown };
-  export const environmentSchema: { validate: (data: unknown) => Promise<unknown>; validateSync: (data: unknown) => unknown };
+  export const environmentSchema: { validate: (data: unknown) => Promise<unknown>; validateSync: (data: unknown) => unknown; isValidSync: (data: unknown) => boolean };
   export const itemSchema: { validate: (data: unknown) => Promise<unknown>; validateSync: (data: unknown) => unknown };
 }
 

@@ -11,7 +11,7 @@ import StyledWrapper from './StyledWrapper';
 import { uuid } from 'utils/common';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
-import { variableNameRegex } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from 'utils/common/regex';
 import toast from 'react-hot-toast';
 import { saveEnvironment } from 'providers/ReduxStore/slices/collections/actions';
 import { setEnvironmentsDraft, clearEnvironmentsDraft } from 'providers/ReduxStore/slices/collections';
@@ -131,7 +131,7 @@ const EnvironmentVariables = ({
               schema
                 .required('Name cannot be empty')
                 .matches(
-                  variableNameRegex,
+                  VARIABLE_NAME_REGEX,
                   'Name contains invalid characters. Must only contain alphanumeric characters, "-", "_", "." and cannot start with a digit.'
                 )
                 .trim()
@@ -156,7 +156,7 @@ const EnvironmentVariables = ({
         if (!variable.name || variable.name.trim() === '') {
           if (!errors[index]) errors[index] = {};
           errors[index].name = 'Name cannot be empty';
-        } else if (!variableNameRegex.test(variable.name)) {
+        } else if (!VARIABLE_NAME_REGEX.test(variable.name)) {
           if (!errors[index]) errors[index] = {};
           errors[index].name
             = 'Name contains invalid characters. Must only contain alphanumeric characters, "-", "_", "." and cannot start with a digit.';
@@ -164,7 +164,7 @@ const EnvironmentVariables = ({
       });
       return Object.keys(errors).length > 0 ? errors : {};
     },
-    onSubmit: () => {}
+    onSubmit: () => { }
   });
 
   useEffect(() => {
@@ -255,22 +255,22 @@ const EnvironmentVariables = ({
 
     const hasEmptyLastRow
       = filteredValues.length > 0
-        && (!filteredValues[filteredValues.length - 1].name
-          || filteredValues[filteredValues.length - 1].name.trim() === '');
+      && (!filteredValues[filteredValues.length - 1].name
+        || filteredValues[filteredValues.length - 1].name.trim() === '');
 
     const newValues = hasEmptyLastRow
       ? filteredValues
       : [
-          ...filteredValues,
-          {
-            uid: uuid(),
-            name: '',
-            value: '',
-            type: 'text',
-            secret: false,
-            enabled: true
-          }
-        ];
+        ...filteredValues,
+        {
+          uid: uuid(),
+          name: '',
+          value: '',
+          type: 'text',
+          secret: false,
+          enabled: true
+        }
+      ];
 
     formik.setValues(newValues);
   }, [formik.values]);
@@ -319,7 +319,7 @@ const EnvironmentVariables = ({
       if (!variable.name || variable.name.trim() === '') {
         return true;
       }
-      if (!variableNameRegex.test(variable.name)) {
+      if (!VARIABLE_NAME_REGEX.test(variable.name)) {
         return true;
       }
       return false;

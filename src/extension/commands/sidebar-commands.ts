@@ -15,6 +15,7 @@ import { getRequestFromCurlCommand, isCurlCommand, normalizeCurlCommand } from '
 import { DEFAULT_GITIGNORE } from '../utils/constants';
 import type { CollectionFormat, NewTransientRequest, RequestKind } from '../../utils/collection';
 import { defaultBrunoConfig, defaultCollectionRoot } from '../../utils/collection';
+import { sanitizeName, validateName } from '../../utils/regex';
 import { parseParamsFromUrl } from '../../utils/url';
 
 import collectionWatcher from '../app/collection-watcher';
@@ -32,7 +33,7 @@ import { writeCollectionConfig } from '../utils/collection-v2';
 import { stringifyJson, uuid } from '../utils/common';
 import { closeBrunoEditorsUnder, closeTabsUnder, moveWithEditors, writeThroughEditor } from '../utils/editor';
 import { basename, dirname, doesItExist, getNextSequenceNumber, isInside, isSameDir, readText, writeText, META_FILES } from '../utils/file';
-import { posixifyPath, sanitizeName, validateName } from '../utils/filesystem';
+import { posixifyPath } from '../utils/filesystem';
 import type { ImportFile } from '../utils/import';
 import { convertToBruno, getImportedCollectionName, isUnbundledCollectionRoot, readImportFile, writeCollection, IMPORT_SOURCE_LABELS } from '../utils/import';
 import { readCollectionZip, writeCollectionZip, type CollectionZip } from '../utils/import-zip';

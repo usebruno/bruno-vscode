@@ -8,7 +8,8 @@ import path from 'path';
 import os from 'os';
 import yaml from 'js-yaml';
 import crypto from 'crypto';
-import { writeFile, validateName, isValidCollectionDirectory, posixifyPath } from './filesystem';
+import { validateName } from '../../utils/regex';
+import { writeFile, isValidCollectionDirectory, posixifyPath } from './filesystem';
 import { generateUidBasedOnHash } from './common';
 import { withLock, getWorkspaceLockKey } from './workspace-lock';
 

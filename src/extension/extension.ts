@@ -8,7 +8,7 @@ import {
 } from './ipc/handlers';
 
 import { setExtensionContext as setPreferencesContext } from './store/preferences';
-import { setExtensionContext as setGlobalEnvContext } from './store/global-environments';
+import { globalEnvironmentsStore, setExtensionContext as setGlobalEnvContext } from './store/global-environments';
 import LastOpenedCollections, { setExtensionContext as setLastCollectionsContext } from './store/last-opened-collections';
 import { setExtensionContext as setLastWorkspacesContext } from './store/last-opened-workspaces';
 import { setExtensionContext as setDefaultWorkspaceContext } from './store/default-workspace';
@@ -21,7 +21,7 @@ import { setExtensionContext as setOAuth2Context } from './store/oauth2';
 import registerPreferencesIpc from './ipc/preferences';
 import registerCollectionIpc from './ipc/collection';
 import registerFilesystemIpc from './ipc/filesystem';
-import registerGlobalEnvironmentsIpc from './ipc/global-environments';
+import registerGlobalEnvironmentsIpc, { broadcastGlobalEnvironments } from './ipc/global-environments';
 import registerNetworkIpc from './ipc/network/index';
 import registerWorkspaceIpc from './ipc/workspace';
 import registerSimplePanelIpc from './ipc/simple-panel';
@@ -114,6 +114,12 @@ export function activate(context: vscode.ExtensionContext): void {
   cookiesStore.initializeCookies();
   setupMessageBroadcaster();
   registerIpcHandlers();
+
+  // Webviews hear of every change to the global environments, made in this window or another one
+  context.subscriptions.push(
+    globalEnvironmentsStore.onDidChange(broadcastGlobalEnvironments),
+    globalEnvironmentsStore.watchOtherWindows()
+  );
 
   // Register OAuth2 URI handler for authorization code callbacks
   context.subscriptions.push(vscode.window.registerUriHandler(createOAuth2UriHandler()));

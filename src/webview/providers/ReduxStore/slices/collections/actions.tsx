@@ -10,7 +10,7 @@ import set from 'lodash/set';
 import trim from 'lodash/trim';
 import type { RootState, AppDispatch } from 'providers/ReduxStore/index';
 import type { AppCollection, AppItem, DotEnvVariable, RequestSent } from '@bruno-types';
-import { variableNameRegex } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from 'utils/common/regex';
 
 /** Redux thunk action creator type */
 type ThunkAction<R = void> = (dispatch: AppDispatch, getState: () => RootState) => R;
@@ -291,7 +291,7 @@ const validateRequestNames = (item: any): string | null => {
   // Validate request vars
   const reqVars = request.vars?.req || [];
   for (const v of reqVars) {
-    if (v.name && v.name.trim() !== '' && !variableNameRegex.test(v.name)) {
+    if (v.name && v.name.trim() !== '' && !VARIABLE_NAME_REGEX.test(v.name)) {
       return `Invalid variable name "${v.name}". Must only contain alphanumeric characters, "-", "_", "."`;
     }
   }
@@ -299,7 +299,7 @@ const validateRequestNames = (item: any): string | null => {
   // Validate response vars
   const resVars = request.vars?.res || [];
   for (const v of resVars) {
-    if (v.name && v.name.trim() !== '' && !variableNameRegex.test(v.name)) {
+    if (v.name && v.name.trim() !== '' && !VARIABLE_NAME_REGEX.test(v.name)) {
       return `Invalid variable name "${v.name}". Must only contain alphanumeric characters, "-", "_", "."`;
     }
   }

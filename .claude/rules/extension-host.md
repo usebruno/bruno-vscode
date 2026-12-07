@@ -116,6 +116,11 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   migrated in `migration/*`, so a renamed key needs a migration, not a silent reset.
 - Preferences, global environments, cookies, OAuth2 and secrets each have a store module; read it
   before adding a key, and never log a value from one.
+- The global environments store fires `onDidChange` on every write, and `activate` broadcasts
+  `main:load-global-environments` from it. A new writer (a command, a panel) calls the
+  store and does not broadcast by hand; a host surface that shows them listens to the same event.
+  `globalState` is shared by the windows of a profile and raises no event, so the store re-reads
+  it when the window regains focus (`watchOtherWindows`) and fires for a write made elsewhere.
 
 ## Tooling and assets
 

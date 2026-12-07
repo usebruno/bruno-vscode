@@ -8,7 +8,7 @@ import EditableTable from 'components/EditableTable';
 import VarsDataTypeSelector from 'components/DataTypeSelector/VarsDataTypeSelector';
 import StyledWrapper from './StyledWrapper';
 import toast from 'react-hot-toast';
-import { variableNameRegex } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from 'utils/common/regex';
 import { setFolderVars } from 'providers/ReduxStore/slices/collections/index';
 import { valueToString } from '@usebruno/common/utils';
 
@@ -43,7 +43,7 @@ const VarsTable = ({
   const getRowError = useCallback((row: any, index: any, key: any) => {
     if (key !== 'name') return null;
     if (!row.name || row.name.trim() === '') return null;
-    if (!variableNameRegex.test(row.name)) {
+    if (!VARIABLE_NAME_REGEX.test(row.name)) {
       return 'Variable contains invalid characters. Must only contain alphanumeric characters, "-", "_", "."';
     }
     return null;

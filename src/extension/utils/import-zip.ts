@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import AdmZip from 'adm-zip';
 import type { CollectionFormat } from '../../utils/collection';
-import { sanitizeName, uniqueFolderName } from './filesystem';
+import { sanitizeName } from '../../utils/regex';
+import { uniqueFolderName } from './filesystem';
 import { parseCollection } from './parse';
 
 /**

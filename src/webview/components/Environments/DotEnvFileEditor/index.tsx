@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import type { DotEnvVariable } from '@bruno-types';
 import { useTheme } from 'providers/Theme';
 import { uuid } from 'utils/common';
-import { variableNameRegex } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from 'utils/common/regex';
 import useDeferredLoading from 'hooks/useDeferredLoading';
 
 import StyledWrapper from './StyledWrapper';
@@ -64,7 +64,7 @@ const DotEnvFileEditor = ({
 
         if (isEmptyRow) {
           errors[index] = { name: 'Name cannot be empty' };
-        } else if (!variableNameRegex.test(variable.name)) {
+        } else if (!VARIABLE_NAME_REGEX.test(variable.name)) {
           errors[index] = {
             name: 'Name contains invalid characters. Must only contain alphanumeric characters, "-", "_", "." and cannot start with a digit.'
           };
@@ -72,7 +72,7 @@ const DotEnvFileEditor = ({
       });
       return Object.keys(errors).length > 0 ? errors : {};
     },
-    onSubmit: () => {}
+    onSubmit: () => { }
   });
 
   const formikRef = useRef(formik);
@@ -165,7 +165,7 @@ const DotEnvFileEditor = ({
     }
 
     const variablesToSave = formikRef.current.values.filter((variable) => variable.name && variable.name.trim() !== '');
-    const hasValidationErrors = variablesToSave.some((variable) => !variableNameRegex.test(variable.name));
+    const hasValidationErrors = variablesToSave.some((variable) => !VARIABLE_NAME_REGEX.test(variable.name));
 
     if (hasValidationErrors) {
       toast.error('Please fix validation errors before saving');

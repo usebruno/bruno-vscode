@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import { encryptStringSafe, decryptStringSafe } from '../utils/encryption';
 import { valueToString, parseValueByDataType, BrunoVariableDataType } from '@usebruno/common/utils';
-const { environmentSchema } = require('@usebruno/schema');
+import { environmentSchema } from '@usebruno/schema';
+import { encryptStringSafe, decryptStringSafe } from '../utils/encryption';
 
 interface EnvironmentVariable {
   name: string;
@@ -24,19 +24,25 @@ export function setExtensionContext(context: vscode.ExtensionContext): void {
 }
 
 class GlobalEnvironmentsStore {
-  private getFromStorage<T>(key: string, defaultValue: T): T {
-    if (!extensionContext) {
-      return defaultValue;
-    }
-    return extensionContext.globalState.get<T>(key, defaultValue);
-  }
+  private readonly _onDidChange = new vscode.EventEmitter<void>();
+  /** What was stored at the last announcement, to tell a write by another window apart. */
+  private lastAnnounced = '';
 
-  private setInStorage<T>(key: string, value: T): void {
-    if (!extensionContext) {
-      console.error('Extension context not set');
-      return;
-    }
-    extensionContext.globalState.update(key, value);
+  readonly onDidChange: vscode.Event<void> = this._onDidChange.event;
+
+  /**
+   * Windows on the same profile share this globalState, and VS Code raises no event for a write
+   * another one made. The stored values are compared when this window is focused again: the
+   * first moment a change made elsewhere can be seen here.
+   */
+  watchOtherWindows(): vscode.Disposable {
+    this.lastAnnounced = this.getStorage();
+
+    return vscode.window.onDidChangeWindowState(({ focused }) => {
+      if (focused && this.getStorage() !== this.lastAnnounced) {
+        this.announce();
+      }
+    });
   }
 
   filterValidEnvironments(environments: GlobalEnvironment[]): GlobalEnvironment[] {
@@ -180,6 +186,34 @@ class GlobalEnvironmentsStore {
       this.setActiveGlobalEnvironmentUid(null);
     }
     this.setGlobalEnvironments(globalEnvironments);
+  }
+
+  private getStorage(): string {
+    return JSON.stringify([
+      this.getFromStorage('global-environments.environments', []),
+      this.getFromStorage('global-environments.activeUid', null)
+    ]);
+  }
+
+  private announce(): void {
+    this.lastAnnounced = this.getStorage();
+    this._onDidChange.fire();
+  }
+
+  private getFromStorage<T>(key: string, defaultValue: T): T {
+    if (!extensionContext) {
+      return defaultValue;
+    }
+    return extensionContext.globalState.get<T>(key, defaultValue);
+  }
+
+  private setInStorage<T>(key: string, value: T): void {
+    if (!extensionContext) {
+      console.error('Extension context not set');
+      return;
+    }
+    extensionContext.globalState.update(key, value);
+    this.announce();
   }
 }
 
