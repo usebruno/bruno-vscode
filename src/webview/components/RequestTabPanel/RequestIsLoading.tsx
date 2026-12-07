@@ -4,7 +4,7 @@ interface RequestIsLoadingProps {
   item: any;
 }
 
-const RequestIsLoading: React.FC<RequestIsLoadingProps> = ({ item }) => {
+const RequestIsLoading: React.FC<RequestIsLoadingProps> = () => {
   return (
     <div className="flex flex-col items-center justify-center h-full p-8 text-center">
       <div className="text-lg font-semibold mb-2">Loading request...</div>

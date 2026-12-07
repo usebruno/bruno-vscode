@@ -115,7 +115,7 @@ export interface RequestCancelledPayload extends ItemUidPayload { }
 
 export interface ResponseReceivedPayload extends ItemUidPayload {
   response: Record<string, unknown> | null;
-  requestSent?: RequestSent;
+  requestSent?: RequestSent | undefined;
 }
 
 export interface RunGrpcRequestEventPayload extends ItemUidPayload {
@@ -588,7 +588,7 @@ export interface CollectionAddOauth2CredentialsByUrlPayload extends CollectionUi
   url: string;
   credentialsId: string;
   credentials: Record<string, unknown>;
-  debugInfo?: { data: unknown[] };
+  debugInfo?: { data: unknown[] } | undefined;
 }
 
 /** Without a url, clears every entry for the credentialsId (bru.resetOauth2Credential). */

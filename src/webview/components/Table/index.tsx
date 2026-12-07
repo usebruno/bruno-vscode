@@ -1,20 +1,13 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import StyledWrapper from './StyledWrapper';
 
-interface TableProps {
-  minColumnWidth?: number;
-  headers?: unknown;
-  children?: React.ReactNode;
-}
-
-
 const Table = ({
   minColumnWidth = 1,
   headers = [],
   children
 }: any) => {
   const [activeColumnIndex, setActiveColumnIndex] = useState(null);
-  const tableRef = useRef(null);
+  const tableRef = useRef<HTMLTableElement>(null);
 
   const columns = headers?.map((item: any) => ({
     ...item,
@@ -50,14 +43,20 @@ const Table = ({
         observer.disconnect();
       };
     }
+
+    return undefined;
   }, [columns]);
 
-  const handleMouseDown = (index: any) => (e: any) => {
+  const handleMouseDown = (index: any) => () => {
     setActiveColumnIndex(index);
   };
 
   const handleMouseMove = useCallback(
     (e: any) => {
+      if (!tableRef.current) {
+        return;
+      }
+
       const gridColumns = columns.map((col: any, i: any) => {
         if (i === activeColumnIndex) {
           const width = e.clientX - col.ref?.current?.getBoundingClientRect()?.left;

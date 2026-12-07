@@ -1,4 +1,3 @@
-import React from 'react';
 import { flattenItems } from 'utils/collections';
 import { IconAlertTriangle } from '@tabler/icons';
 import StyledWrapper from './StyledWrapper';
@@ -7,11 +6,6 @@ import { isItemARequest, itemIsOpenedInTabs } from 'utils/tabs/index';
 import { getDefaultRequestPaneTab } from 'utils/collections/index';
 import { addTab, focusTab } from 'providers/ReduxStore/slices/tabs';
 import { RootState } from 'providers/ReduxStore';
-
-interface RequestsNotLoadedProps {
-  collection: React.ReactNode;
-}
-
 
 const RequestsNotLoaded = ({
   collection

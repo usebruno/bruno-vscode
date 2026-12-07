@@ -3,14 +3,14 @@ import { forOwn, cloneDeep } from 'lodash';
 const { interpolate } = require('@usebruno/common');
 
 interface InterpolationOptions {
-  globalEnvironmentVariables?: Record<string, unknown>;
-  collectionVariables?: Record<string, unknown>;
-  envVars?: Record<string, unknown>;
-  folderVariables?: Record<string, unknown>;
-  requestVariables?: Record<string, unknown>;
-  runtimeVariables?: Record<string, unknown>;
-  processEnvVars?: Record<string, unknown>;
-  promptVariables?: Record<string, unknown>;
+  globalEnvironmentVariables?: Record<string, unknown> | undefined;
+  collectionVariables?: Record<string, unknown> | undefined;
+  envVars?: Record<string, unknown> | undefined;
+  folderVariables?: Record<string, unknown> | undefined;
+  requestVariables?: Record<string, unknown> | undefined;
+  runtimeVariables?: Record<string, unknown> | undefined;
+  processEnvVars?: Record<string, unknown> | undefined;
+  promptVariables?: Record<string, unknown> | undefined;
 }
 
 const interpolateString = (

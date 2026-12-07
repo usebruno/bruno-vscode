@@ -18,7 +18,7 @@ const CreateGlobalEnvironment: React.FC<CreateGlobalEnvironmentProps> = ({ onClo
   const inputRef = useRef<HTMLInputElement>(null);
   const globalEnvironments = useSelector((state: any) => state.globalEnvironments.globalEnvironments);
 
-  const validateEnvironmentName = (name: string) => {
+  const validateEnvironmentName = (name: string | undefined) => {
     return !globalEnvironments?.some((env: any) => env?.name?.toLowerCase().trim() === name?.toLowerCase().trim());
   };
 

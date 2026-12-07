@@ -16,13 +16,6 @@ import { getAllVariables } from 'utils/collections';
 import useDebounce from 'hooks/useDebounce';
 import get from 'lodash/get';
 
-interface CONNECTION_STATUSProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  handleRun?: (...args: unknown[]) => void;
-}
-
-
 const CONNECTION_STATUS = {
   CONNECTING: 'connecting',
   CONNECTED: 'connected',

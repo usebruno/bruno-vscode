@@ -1,12 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo, ReactElement } from 'react';
 import { IconGripVertical, IconMinusVertical } from '@tabler/icons';
 
-interface ReorderTableProps {
-  children?: React.ReactNode;
-  updateReorderedItem?: (...args: unknown[]) => unknown;
-}
-
-
 /**
  * ReorderTable Component
  *
@@ -21,9 +15,9 @@ const ReorderTable = ({
   children,
   updateReorderedItem
 }: any) => {
-  const tbodyRef = useRef();
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
   const [hoveredRow, setHoveredRow] = useState(null);
-  const [dragStart, setDragStart] = useState(null);
+  const [, setDragStart] = useState(null);
 
   const rowsOrder = useMemo(() => React.Children.toArray(children) as ReactElement[], [children]);
 

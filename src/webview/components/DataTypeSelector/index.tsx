@@ -7,8 +7,8 @@ import MenuDropdown from 'ui/MenuDropdown';
 import StyledWrapper from './StyledWrapper';
 
 interface DataTypeSelectorProps {
-  variable: { uid?: string; name?: string; value?: unknown; dataType?: BrunoVariableDataType };
-  onChange: (fields: { dataType?: BrunoVariableDataType }) => void;
+  variable: { uid?: string; name?: string; value?: unknown; dataType?: BrunoVariableDataType | undefined };
+  onChange: (fields: { dataType?: BrunoVariableDataType | undefined }) => void;
 }
 
 const DataTypeSelector = ({ variable, onChange }: DataTypeSelectorProps) => {

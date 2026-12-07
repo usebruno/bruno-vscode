@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { IconSettings, IconCookie, IconTool, IconSearch, IconBrandGithub } from '@tabler/icons';
 import Mousetrap from 'mousetrap';

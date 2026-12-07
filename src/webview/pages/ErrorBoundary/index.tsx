@@ -20,8 +20,8 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 
   componentDidMount() {
-    window.onerror = (message, source, lineno, colno, error) => {
-      this.setState({ hasError: true, error });
+    window.onerror = (_message, _source, _lineno, _colno, error) => {
+      this.setState({ hasError: true, error: error ?? null });
     };
   }
 

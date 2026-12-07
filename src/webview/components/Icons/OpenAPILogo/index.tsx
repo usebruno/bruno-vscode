@@ -1,4 +1,3 @@
-import React from 'react';
 const OpenApiLogo = () => {
   return (
     <svg width="28" height="28" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">

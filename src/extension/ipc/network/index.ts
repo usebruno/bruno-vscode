@@ -17,8 +17,8 @@ import { createAxiosInstance, axiosOptionsFromCertsAndProxyConfig, AxiosInstance
 import { resolveAwsV4Credentials, addAwsV4Interceptor, AwsV4Config } from './awsv4auth-helper';
 import { saveCancelToken, deleteCancelToken, cancelTokens } from '../../utils/cancel-token';
 import { cookiesStore } from '../../store/cookies';
-import { getCookieStringForUrl, saveCookies } from '../../utils/cookies';
-import { createFormData, formatMultipartData } from '../../utils/form-data';
+import { getCookieStringForUrl } from '../../utils/cookies';
+import { createFormData } from '../../utils/form-data';
 import { readFileBody, getSelectedFileBodyEntry, DEFAULT_FILE_BODY_CONTENT_TYPE } from '../../utils/file-body';
 import { safeStringifyJSON } from '../../utils/common';
 import { getPreferences, preferencesUtil } from '../../store/preferences';
@@ -144,8 +144,8 @@ interface BrunoRequest extends OAuth2CredentialRequest {
   url: string;
   method: string;
   headers?: Array<{ name: string; value: string; enabled?: boolean }> | Record<string, string>;
-  params?: Array<{ name: string; value: string; enabled?: boolean }>;
-  pathParams?: Array<{ name: string; value: string; enabled?: boolean }>;
+  params?: Array<{ name: string; value: string; enabled?: boolean }> | undefined;
+  pathParams?: Array<{ name: string; value: string; enabled?: boolean }> | undefined;
   body?: {
     mode?: string;
     json?: string;
@@ -158,10 +158,10 @@ interface BrunoRequest extends OAuth2CredentialRequest {
       query?: string;
       variables?: string;
     };
-  };
+  } | undefined;
   // data property is used by BrunoRequest class for getBody()
   // This should be set based on body mode for scripts/assertions to work
-  data?: unknown;
+  data?: unknown | undefined;
   auth?: {
     mode?: string;
     basic?: { username?: string; password?: string };
@@ -171,27 +171,27 @@ interface BrunoRequest extends OAuth2CredentialRequest {
     apikey?: { key?: string; value?: string; placement?: string };
     oauth2?: Record<string, unknown>;
     awsv4?: Record<string, unknown>;
-  };
+  } | undefined;
   script?: {
     req?: string;
     res?: string;
     reqMetadata?: ScriptMetadata | null;
     resMetadata?: ScriptMetadata | null;
-  };
-  tests?: string;
-  testsMetadata?: ScriptMetadata | null;
+  } | undefined;
+  tests?: string | undefined;
+  testsMetadata?: ScriptMetadata | null | undefined;
   vars?: {
     req?: Array<{ name: string; value: unknown; enabled?: boolean }>;
     res?: Array<{ name: string; value: unknown; enabled?: boolean }>;
-  };
-  assertions?: Array<{ name: string; value: string; enabled?: boolean; uid?: string }>;
-  timeout?: number;
+  } | undefined;
+  assertions?: Array<{ name: string; value: string; enabled?: boolean; uid?: string }> | undefined;
+  timeout?: number | undefined;
   settings?: {
-    followRedirects?: boolean;
-    maxRedirects?: number;
-    timeout?: number;
-    encodeUrl?: boolean;
-  };
+    followRedirects?: boolean | undefined;
+    maxRedirects?: number | undefined;
+    timeout?: number | undefined;
+    encodeUrl?: boolean | undefined;
+  } | undefined;
   digestConfig?: {
     username?: string;
     password?: string;
@@ -203,13 +203,13 @@ interface BrunoRequest extends OAuth2CredentialRequest {
   };
   awsv4config?: AwsV4Config;
   // Additional properties needed by @usebruno/js ScriptRuntime
-  name?: string;
-  tags?: string[];
-  collectionVariables?: Record<string, unknown>;
-  folderVariables?: Record<string, unknown>;
-  requestVariables?: Record<string, unknown>;
-  globalEnvironmentVariables?: Record<string, unknown>;
-  promptVariables?: Record<string, unknown>;
+  name?: string | undefined;
+  tags?: string[] | undefined;
+  collectionVariables?: Record<string, unknown> | undefined;
+  folderVariables?: Record<string, unknown> | undefined;
+  requestVariables?: Record<string, unknown> | undefined;
+  globalEnvironmentVariables?: Record<string, unknown> | undefined;
+  promptVariables?: Record<string, unknown> | undefined;
   onFailHandler?: OnFailHandler;
   __brunoDisableParsingResponseJson?: boolean;
   wsse?: { username?: string; password?: string };
@@ -262,7 +262,7 @@ interface RequestResult {
   size: number;
   duration: number;
   timeline?: ResponseTimeline;
-  requestSent?: RequestSent;
+  requestSent?: RequestSent | undefined;
   error?: string;
 }
 
@@ -955,7 +955,7 @@ const notifyScriptExecution = (
   channel: 'main:run-request-event' | 'main:run-folder-event',
   scriptType: 'pre-request' | 'post-response' | 'test',
   basePayload: Record<string, unknown>,
-  result: { success?: boolean; error?: string; errorContext?: ScriptErrorContext | null }
+  result: { success?: boolean | undefined; error?: string | undefined; errorContext?: ScriptErrorContext | null | undefined }
 ): void => {
   const failed = result.success === false;
 
@@ -1637,7 +1637,7 @@ const registerNetworkIpc = (): void => {
 
   // Run folder (sequential request execution)
   registerHandler('renderer:run-folder', async (args) => {
-    const [folderUid, collectionUid, collectionPath, recursive, delay] = args as [string, string, string, boolean, number?];
+    const [folderUid, collectionUid] = args as [string, string];
 
     const folderKey = `${collectionUid}:${folderUid}`;
 

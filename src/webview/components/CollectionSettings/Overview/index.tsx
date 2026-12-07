@@ -1,14 +1,7 @@
-import React from 'react';
-import StyledWrapper from './StyledWrapper';
 import Docs from '../Docs';
 import Info from './Info';
 import { IconBox } from '@tabler/icons';
 import RequestsNotLoaded from './RequestsNotLoaded';
-
-interface OverviewProps {
-  collection?: React.ReactNode;
-}
-
 
 const Overview = ({
   collection

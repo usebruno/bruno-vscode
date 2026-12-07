@@ -1,14 +1,6 @@
-import React from 'react';
 import classnames from 'classnames';
 import statusCodePhraseMap from './get-status-code-phrase';
 import StyledWrapper from './StyledWrapper';
-
-interface StatusCodeProps {
-  status?: React.ReactNode;
-  statusText?: unknown;
-  isStreaming?: boolean;
-}
-
 
 // Todo: text-error class is not getting pulled in for 500 errors
 const StatusCode = ({

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import get from 'lodash/get';
 import classnames from 'classnames';
 import QueryResponse from 'components/ResponsePane/QueryResponse/index';
@@ -14,13 +14,6 @@ import RunnerTimeline from 'components/ResponsePane/RunnerTimeline';
 import ScriptError from 'components/ResponsePane/ScriptError';
 import ScriptErrorIcon from 'components/ResponsePane/ScriptErrorIcon';
 import { hasScriptError, isScriptSourcedError } from '@bruno-types';
-
-interface ResponsePaneProps {
-  rightPaneWidth?: number;
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const ResponsePane = ({
   rightPaneWidth,

@@ -5,18 +5,6 @@ import { IconChevronDown, IconChevronRight, IconCopy, IconCheck } from '@tabler/
 import { getAllVariables } from 'utils/collections/index';
 import { interpolate } from '@usebruno/common';
 
-interface TokenSectionProps {
-  title?: React.ReactNode;
-  token?: React.ReactNode;
-  expiresIn?: React.ReactNode;
-  collection?: unknown;
-  item?: unknown;
-  url?: unknown;
-  credentialsId?: string;
-  handleRun?: (...args: unknown[]) => void;
-}
-
-
 const TokenSection = ({
   title,
   token
@@ -24,7 +12,7 @@ const TokenSection = ({
   if (!token) return null;
 
   const [isExpanded, setIsExpanded] = useState(false);
-  const [decodedToken, setDecodedToken] = useState(null);
+  const [decodedToken, setDecodedToken] = useState<Record<string, any> | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -143,8 +131,7 @@ const Oauth2TokenViewer = ({
   collection,
   item,
   url,
-  credentialsId,
-  handleRun
+  credentialsId
 }: any) => {
   const { uid: collectionUid } = collection;
 

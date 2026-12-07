@@ -1,4 +1,3 @@
-import React from 'react';
 const CodeMirror = require('codemirror');
 import { mockDataFunctions } from '@usebruno/common';
 
@@ -10,8 +9,8 @@ interface AllVariables {
 }
 
 interface AutoCompleteOptions {
-  showHintsFor?: string[];
-  showHintsOnClick?: boolean;
+  showHintsFor?: string[] | undefined;
+  showHintsOnClick?: boolean | undefined;
   getAllVariables?: () => AllVariables;
   getAnywordAutocompleteHints?: () => string[];
 }

@@ -19,10 +19,10 @@ const StyledWrapper = styled.div<TableProps>`
 
     position: inherit;
 
-    grid-template-columns: ${({ columns }) =>
-      columns?.[0]?.width
+    grid-template-columns: ${({ columns = [] }) =>
+      columns[0]?.width
         ? columns.map((col: any) => `${col?.width}`).join(' ')
-        : columns.map((col: any) => `${100 / columns.length}%`).join(' ')};
+        : columns.map(() => `${100 / columns.length}%`).join(' ')};
   }
 
   table thead,

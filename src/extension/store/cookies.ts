@@ -1,20 +1,9 @@
 import * as vscode from 'vscode';
 import { Cookie } from 'tough-cookie';
 import crypto from 'crypto';
-import moment from 'moment';
 import { encryptString, decryptString } from '../utils/encryption';
 // Use the shared cookieJar from utils/cookies to ensure cookies are shared across the system
 import { cookieJar, createCookieString, CookieInput } from '../utils/cookies';
-
-/** Stored cookie with encrypted value */
-interface StoredCookieInternal {
-  key?: string;
-  value: string;
-  domain: string;
-  path?: string;
-  secure?: boolean;
-  [key: string]: unknown;
-}
 
 const DEBOUNCE_MS = 5000;
 

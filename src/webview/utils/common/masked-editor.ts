@@ -151,7 +151,6 @@ export class MaskedEditor {
     this.isProcessing = true;
 
     try {
-      const content = this.editor.getValue();
       const lineCount = this.editor.lineCount();
 
       // For multiline content, use more efficient line-based masking
@@ -188,7 +187,7 @@ export class MaskedEditor {
     }, 10);
   }
 
-  handleBeforeChange(cm: any, changeObj: any) {
+  handleBeforeChange() {
     if (!this.enabled || this.isProcessing) return;
     // No cursor state management needed
   }

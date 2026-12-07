@@ -1,4 +1,4 @@
-import React, { useRef, useMemo, useCallback } from 'react';
+import { useRef, useMemo, useCallback } from 'react';
 import get from 'lodash/get';
 import { useDispatch } from 'react-redux';
 import {
@@ -23,12 +23,6 @@ import { hasRequestChanges } from 'utils/collections';
 import StyledWrapper from './StyledWrapper';
 import toast from 'react-hot-toast';
 
-interface QueryUrlProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  handleRun?: (...args: unknown[]) => void;
-}
-
 const QueryUrl = ({
   item,
   collection,
@@ -40,7 +34,7 @@ const QueryUrl = ({
   const url = item.draft ? get(item, 'draft.request.url', '') : get(item, 'request.url', '');
   const isMac = isMacOS();
   const saveShortcut = isMac ? 'Cmd + S' : 'Ctrl + S';
-  const editorRef = useRef(null);
+  const editorRef = useRef<SingleLineEditor>(null);
   const isLoading = ['queued', 'sending'].includes(item.requestState);
 
   const hasChanges = useMemo(() => hasRequestChanges(item), [item]);

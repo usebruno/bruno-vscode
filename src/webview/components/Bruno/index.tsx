@@ -1,10 +1,3 @@
-import React from 'react';
-
-interface BrunoProps {
-  width?: number;
-}
-
-
 const Bruno = ({
   width
 }: any) => {

@@ -4,7 +4,7 @@ const debugMiddleware = createListenerMiddleware();
 
 debugMiddleware.startListening({
   predicate: () => true, // it'll track every change
-  effect: (action, listenerApi) => {
+  effect: (action) => {
     // Only log action type and payload to avoid stack overflow from serializing large state
     console.debug('---redux action---');
     console.debug('action', action.type);

@@ -254,7 +254,7 @@ export const savePreferences = (preferences: Preferences): AppThunk => (dispatch
   });
 };
 
-export const deleteCookiesForDomain = (domain: any): AppThunk => (dispatch, getState) => {
+export const deleteCookiesForDomain = (domain: any): AppThunk => () => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
 
@@ -262,7 +262,7 @@ export const deleteCookiesForDomain = (domain: any): AppThunk => (dispatch, getS
   });
 };
 
-export const deleteCookie = (domain: any, path: any, cookieKey: any): AppThunk => (dispatch, getState) => {
+export const deleteCookie = (domain: any, path: any, cookieKey: any): AppThunk => () => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
 
@@ -270,7 +270,7 @@ export const deleteCookie = (domain: any, path: any, cookieKey: any): AppThunk =
   });
 };
 
-export const addCookie = (domain: any, cookie: any): AppThunk => (dispatch, getState) => {
+export const addCookie = (domain: any, cookie: any): AppThunk => () => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
 
@@ -278,7 +278,7 @@ export const addCookie = (domain: any, cookie: any): AppThunk => (dispatch, getS
   });
 };
 
-export const modifyCookie = (domain: any, oldCookie: any, cookie: any): AppThunk => (dispatch, getState) => {
+export const modifyCookie = (domain: any, oldCookie: any, cookie: any): AppThunk => () => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
 
@@ -300,12 +300,12 @@ export const createCookieString = (cookieObj: any) => () => {
   });
 };
 
-export const completeQuitFlow = (): AppThunk => (dispatch, getState) => {
+export const completeQuitFlow = (): AppThunk => () => {
   const { ipcRenderer } = window;
   return ipcRenderer.invoke('main:complete-quit-flow');
 };
 
-export const copyRequest = (item: any): AppThunk => (dispatch, getState) => {
+export const copyRequest = (item: any): AppThunk => (dispatch) => {
   brunoClipboard.write(item);
   dispatch(setClipboard({ hasCopiedItems: true }));
   return Promise.resolve();

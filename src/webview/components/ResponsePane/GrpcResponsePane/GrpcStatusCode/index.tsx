@@ -1,13 +1,6 @@
-import React from 'react';
 import classnames from 'classnames';
 import grpcStatusCodePhraseMap from './get-grpc-status-code-phrase';
 import StyledWrapper from './StyledWrapper';
-
-interface GrpcStatusCodeProps {
-  status?: React.ReactNode;
-  text?: unknown;
-}
-
 
 const GrpcStatusCode = ({
   status,

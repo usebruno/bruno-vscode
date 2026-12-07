@@ -1,4 +1,3 @@
-import React from 'react';
 import get from 'lodash/get';
 import { mockDataFunctions } from '@usebruno/common';
 import { PROMPT_VARIABLE_TEXT_PATTERN } from '@usebruno/common/utils';

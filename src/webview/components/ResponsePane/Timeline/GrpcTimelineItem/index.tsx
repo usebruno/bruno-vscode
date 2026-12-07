@@ -14,15 +14,6 @@ import {
 } from '@tabler/icons';
 import StyledWrapper from './StyledWrapper';
 
-interface EventTypeNamesProps {
-  timestamp?: React.ReactNode;
-  request?: unknown;
-  response: unknown;
-  eventType?: React.ReactNode;
-  eventData?: unknown[];
-  item: unknown;
-}
-
 // gRPC status codes are small integers, so the chip carries the code name alongside the code.
 const GrpcStatus = ({
   statusCode,
@@ -57,8 +48,8 @@ const GrpcTimelineItem = ({
   // Use requestSent if available, otherwise fall back to request
   const effectiveRequest = item.requestSent || request || item.request || {};
 
-  const { method, url = '' } = effectiveRequest;
-  const { statusCode, statusText, duration } = response || {};
+  const { url = '' } = effectiveRequest;
+  const { statusCode, statusText } = response || {};
 
   const getEventIcon = () => {
     const iconClass = `icon-${eventType}`;

@@ -17,7 +17,7 @@ interface TreeItemData {
   type: 'collection' | 'folder' | 'http-request' | 'graphql-request' | 'grpc-request' | 'ws-request';
   path: string;
   collectionPath: string;
-  method?: string;
+  method?: string | undefined;
   children?: TreeItemData[];
 }
 

@@ -1,25 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface ButtonProps {
-  children?: React.ReactNode;
-  size?: number;
-  variant?: React.ReactNode;
-  color?: React.ReactNode;
-  disabled?: boolean;
-  loading?: React.ReactNode;
-  icon?: React.ReactNode;
-  iconPosition?: React.ReactNode;
-  fullWidth?: number;
-  type?: React.ReactNode;
-  rounded?: React.ReactNode;
-  fontWeight?: React.ReactNode;
-  onClick?: (...args: unknown[]) => void;
-  onDoubleClick?: (...args: unknown[]) => void;
-  className?: string;
-  rest?: unknown;
-}
-
 
 const Button = ({
   children,

@@ -1,17 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface RadioButtonProps {
-  checked?: boolean;
-  disabled?: boolean;
-  onChange?: (...args: unknown[]) => void;
-  name?: React.ReactNode;
-  value?: React.ReactNode;
-  id?: string;
-  className?: string;
-  dataTestId?: string;
-}
-
 
 const RadioButton = ({
   checked,

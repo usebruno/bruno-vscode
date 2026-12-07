@@ -1,10 +1,5 @@
-import React, { useId } from 'react';
+import { useId } from 'react';
 import styled from 'styled-components';
-
-interface StyledSvgProps {
-  size?: number;
-}
-
 
 const StyledSvg = styled.svg`
   .icon-stroke {

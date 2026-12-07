@@ -1,18 +1,6 @@
 import ErrorBanner from 'ui/ErrorBanner';
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface parsedDataProps {
-  arrayKey?: string;
-  items?: unknown[];
-  depth?: React.ReactNode;
-  defaultExpanded?: React.ReactNode;
-  node?: unknown[];
-  nodeName?: unknown;
-  isRoot?: boolean;
-  isLast?: boolean;
-  data?: unknown[];
-}
 
 // The expected "data" prop must be an XML string.
 export default function XmlPreview({
@@ -136,8 +124,6 @@ const XmlArrayNode = ({
 const XmlNode = ({
   node,
   nodeName = '',
-  isRoot = false,
-  isLast = true,
   defaultExpanded = true,
   depth = 0
 }: any) => {
@@ -236,9 +222,6 @@ const XmlNode = ({
   if (!displayNodeName) {
     displayNodeName = '(unnamed)';
   }
-
-  const hasArrayValue = Array.isArray(node);
-  const arrayLength = hasArrayValue ? node.length : 0;
 
   return (
     <div style={{ paddingLeft: `${depth * 20}px` }}>

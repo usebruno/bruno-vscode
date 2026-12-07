@@ -2,21 +2,20 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as tls from 'tls';
-import * as vscode from 'vscode';
 import { get } from 'lodash';
 import { preferencesUtil } from '../../store/preferences';
 import { getBrunoConfig } from '../../store/bruno-config';
 import { interpolateString, InterpolationOptions } from './interpolate-string';
 
 interface Collection {
-  promptVariables?: Record<string, string>;
+  promptVariables?: Record<string, string> | undefined;
 }
 
 interface Request {
-  url?: string;
-  collectionVariables?: Record<string, unknown>;
-  folderVariables?: Record<string, unknown>;
-  requestVariables?: Record<string, unknown>;
+  url?: string | undefined;
+  collectionVariables?: Record<string, unknown> | undefined;
+  folderVariables?: Record<string, unknown> | undefined;
+  requestVariables?: Record<string, unknown> | undefined;
 }
 
 export interface CACertificatesCount {
@@ -68,7 +67,7 @@ interface CertsAndProxyConfigResult {
 }
 
 interface CACertificatesOptions {
-  caCertFilePath?: string;
+  caCertFilePath?: string | undefined;
   shouldKeepDefaultCerts?: boolean;
 }
 

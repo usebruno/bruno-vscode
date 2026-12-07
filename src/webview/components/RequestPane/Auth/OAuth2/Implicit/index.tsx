@@ -1,7 +1,7 @@
 import React, { useRef, forwardRef, useMemo } from 'react';
 import get from 'lodash/get';
 import { useTheme } from 'providers/Theme';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { IconCaretDown, IconSettings, IconKey, IconHelp, IconAdjustmentsHorizontal } from '@tabler/icons';
 import Dropdown from 'components/Dropdown';
 import SingleLineEditor from 'components/SingleLineEditor';
@@ -12,8 +12,6 @@ import Oauth2ActionButtons from '../Oauth2ActionButtons/index';
 import AdditionalParams from '../AdditionalParams/index';
 import { getAllVariables } from 'utils/collections/index';
 import { interpolate } from '@usebruno/common';
-import { savePreferences } from 'providers/ReduxStore/slices/app';
-import toast from 'react-hot-toast';
 
 interface OAuth2ImplicitProps {
   save: () => void;
@@ -31,12 +29,9 @@ const OAuth2Implicit = ({
   request,
   handleRun,
   updateAuth,
-  collection,
-  folder
+  collection
 }: OAuth2ImplicitProps) => {
   const dispatch = useDispatch();
-  const preferences = useSelector((state: any) => state.app.preferences);
-  const useSystemBrowser = get(preferences, 'request.oauth2.useSystemBrowser', false);
   const { storedTheme, theme } = useTheme();
   const tooltipStyle = {
     backgroundColor: theme?.background?.surface0,
@@ -64,7 +59,7 @@ const OAuth2Implicit = ({
     return interpolate(authorizationUrl, variables);
   }, [collection, item, authorizationUrl]);
 
-  const TokenPlacementIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const TokenPlacementIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end token-placement-label select-none">
         {tokenPlacement == 'url' ? 'URL' : 'Headers'}
@@ -101,29 +96,6 @@ const OAuth2Implicit = ({
 
   const handleAutoFetchTokenToggle = (e: React.ChangeEvent<HTMLInputElement>) => {
     handleChange('autoFetchToken', e.target.checked);
-  };
-
-  const handleUseSystemBrowserToggle = (e: React.ChangeEvent<HTMLInputElement> | { target: { checked: boolean } }) => {
-    const newValue = e.target.checked;
-    (dispatch(
-      savePreferences({
-        ...preferences,
-        request: {
-          ...preferences.request,
-          oauth2: {
-            ...preferences.request.oauth2,
-            useSystemBrowser: newValue
-          }
-        }
-      })
-    ) as unknown as Promise<void>)
-      .then(() => {
-        toast.success('Preference updated successfully');
-      })
-      .catch((err: any) => {
-        console.error(err);
-        toast.error('Failed to update preference');
-      });
   };
 
   return (

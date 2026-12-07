@@ -215,7 +215,7 @@ interface ButtonWrapperProps {
   $size?: SizeKey;
   $rounded?: RoundedKey;
   $variant?: VariantKey;
-  $color?: ColorKey;
+  $color: ColorKey;
   $disabled?: boolean;
   $loading?: boolean;
   $hasIcon?: boolean;

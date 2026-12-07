@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import get from 'lodash/get';
 import { useDispatch } from 'react-redux';
 import WSAuthMode from './WSAuthMode';
@@ -65,7 +65,7 @@ const WSAuth = ({
         );
       }
       case 'inherit': {
-        if (inheritedSource && AUTH_MODES_WS.includes(inheritedSource.auth?.mode)) {
+        if (inheritedSource?.auth?.mode && AUTH_MODES_WS.includes(inheritedSource.auth.mode)) {
           return (
             <>
               <div className="flex flex-row w-full mt-2 gap-2">
@@ -86,7 +86,7 @@ const WSAuth = ({
       }
       default: {
         // Handle undefined or unrecognized auth mode - show as inherit by default
-        if (inheritedSource && AUTH_MODES_WS.includes(inheritedSource.auth?.mode)) {
+        if (inheritedSource?.auth?.mode && AUTH_MODES_WS.includes(inheritedSource.auth.mode)) {
           return (
             <>
               <div className="flex flex-row w-full mt-2 gap-2">

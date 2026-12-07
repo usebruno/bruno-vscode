@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { get } from 'lodash';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTheme } from 'providers/Theme';
@@ -16,25 +16,6 @@ import { toastError } from 'utils/common/error';
 import toast from 'react-hot-toast';
 import { getAbsoluteFilePath } from 'utils/common/path';
 import { prettifyJsonString } from 'utils/common/index';
-
-interface MessageToolbarProps {
-  index?: number;
-  canClientStream?: React.ReactNode;
-  isConnectionActive?: boolean;
-  onSend?: (...args: unknown[]) => void;
-  onRegenerateMessage?: (...args: unknown[]) => void;
-  onPrettify?: (...args: unknown[]) => void;
-  onDeleteMessage?: (...args: unknown[]) => void;
-  showDelete?: boolean;
-  message?: React.ReactNode;
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  methodType?: React.ReactNode;
-  handleRun?: (...args: unknown[]) => void;
-  canClientSendMultipleMessages?: React.ReactNode;
-  isLast?: boolean;
-}
-
 
 const MessageToolbar = ({
   index,
@@ -249,7 +230,7 @@ const GrpcBody = ({
   handleRun
 }: any) => {
   const dispatch = useDispatch();
-  const messagesContainerRef = useRef(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const body = item.draft ? get(item, 'draft.request.body') : get(item, 'request.body');
   const methodType = item.draft ? get(item, 'draft.request.methodType') : get(item, 'request.methodType');
   const canClientSendMultipleMessages = methodType === 'client-streaming' || methodType === 'bidi-streaming';

@@ -12,7 +12,7 @@ type LogEntry = (type: NetworkLogEntry['type'], message: string) => void;
 export interface ConnectionLogOptions {
   log: LogEntry;
   timeout?: number;
-  caCertificatesCount?: Partial<CACertificatesCount>;
+  caCertificatesCount?: Partial<CACertificatesCount> | undefined;
   proxyModeMessage: string;
   /** Set on every https request, since VS Code's proxy agent drops the ones set on the agent. */
   tlsOptions?: https.AgentOptions;

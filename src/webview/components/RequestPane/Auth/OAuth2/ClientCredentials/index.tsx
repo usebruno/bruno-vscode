@@ -1,4 +1,4 @@
-import React, { useRef, forwardRef } from 'react';
+import { useRef, forwardRef } from 'react';
 import { useDetectSensitiveField } from 'hooks/useDetectSensitiveField';
 import get from 'lodash/get';
 import { useTheme } from 'providers/Theme';
@@ -49,7 +49,7 @@ const OAuth2ClientCredentials = ({
 
   const handleSave = () => { save(); };
 
-  const TokenPlacementIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const TokenPlacementIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end token-placement-label select-none">
         {tokenPlacement == 'url' ? 'URL' : 'Headers'}
@@ -58,7 +58,7 @@ const OAuth2ClientCredentials = ({
     );
   });
 
-  const CredentialsPlacementIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const CredentialsPlacementIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end token-placement-label select-none">
         {credentialsPlacement == 'body' ? 'Request Body' : 'Basic Auth Header'}

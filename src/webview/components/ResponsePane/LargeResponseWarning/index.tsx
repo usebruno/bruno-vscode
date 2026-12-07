@@ -1,17 +1,9 @@
-import React from 'react';
 import { IconDownload, IconCopy, IconEye, IconAlertTriangle } from '@tabler/icons';
 import toast from 'react-hot-toast';
 import get from 'lodash/get';
 import StyledWrapper from './StyledWrapper';
 import { formatSize } from 'utils/common/index';
 import Button from 'ui/Button/index';
-
-interface LargeResponseWarningProps {
-  item: unknown;
-  responseSize?: number;
-  onRevealResponse?: (...args: unknown[]) => void;
-}
-
 
 const LargeResponseWarning = ({
   item,

@@ -212,7 +212,7 @@ export const openCollection = async (
     // Add watcher immediately — the webview's ordered event queue guarantees
     // main:collection-opened is processed before any tree events from the watcher.
     if (!watcherExists) {
-      watcher.addWatcher(collectionPath, uid, brunoConfig);
+      watcher.addWatcher(collectionPath, uid);
     }
 
     return { alreadyOpen: watcherExists };

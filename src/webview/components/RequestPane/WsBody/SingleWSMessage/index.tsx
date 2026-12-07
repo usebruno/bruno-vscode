@@ -6,7 +6,7 @@ import invert from 'lodash/invert';
 import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
 import { saveRequest } from 'providers/ReduxStore/slices/collections/actions';
 import { useTheme } from 'providers/Theme';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { autoDetectLang } from 'utils/codemirror/lang-detect';
 import { toastError } from 'utils/common/error';
@@ -44,7 +44,6 @@ export const SingleWSMessage = ({
   item,
   collection,
   index,
-  methodType,
   handleRun,
   canClientSendMultipleMessages,
   isLast
@@ -105,7 +104,7 @@ export const SingleWSMessage = ({
   };
 
   let codeType = messageFormat;
-  if (TYPE_BY_DECODER[type]) {
+  if (type && TYPE_BY_DECODER[type]) {
     codeType = TYPE_BY_DECODER[type];
   }
 
@@ -118,7 +117,7 @@ export const SingleWSMessage = ({
   const onPrettify = () => {
     if (codeType === 'json') {
       try {
-        const prettyBodyJson = prettifyJsonString(content);
+        const prettyBodyJson = prettifyJsonString(content ?? '');
         const currentMessages = [...(body.ws || [])];
         currentMessages[index] = {
           ...currentMessages[index],
@@ -137,7 +136,7 @@ export const SingleWSMessage = ({
 
     if (codeType === 'xml') {
       try {
-        const prettyBodyXML = xmlFormat(content, { collapseContent: true });
+        const prettyBodyXML = xmlFormat(content ?? '', { collapseContent: true });
 
         const currentMessages = [...(body.ws || [])];
         currentMessages[index] = {

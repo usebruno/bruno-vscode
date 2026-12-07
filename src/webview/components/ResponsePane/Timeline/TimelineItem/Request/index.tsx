@@ -1,4 +1,3 @@
-import React from 'react';
 import Headers from '../Common/Headers/index';
 import BodyBlock from '../Common/Body/index';
 

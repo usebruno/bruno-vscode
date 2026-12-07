@@ -126,7 +126,7 @@ function handleClick(event: any, linkClass: any, isCmdOrCtrlPressed: any) {
   }
 }
 
-function setupLinkAware(editor: any, options = {}) {
+function setupLinkAware(editor: any) {
   if (!editor) {
     return;
   }

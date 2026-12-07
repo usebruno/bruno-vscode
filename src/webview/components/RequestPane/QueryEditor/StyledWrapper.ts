@@ -1,8 +1,8 @@
 import styled from 'styled-components';
 
 const StyledWrapper = styled.div<{
-  font?: string;
-  fontSize?: number;
+  font?: string | undefined;
+  fontSize?: number | undefined;
 }>`
   div.CodeMirror {
     background: ${(props) => props.theme.codemirror.bg};

@@ -1,4 +1,3 @@
-import React from 'react';
 import get from 'lodash/get';
 import { useDispatch } from 'react-redux';
 import AuthMode from './AuthMode';
@@ -13,11 +12,6 @@ import StyledWrapper from './StyledWrapper';
 import OAuth2 from './OAuth2';
 import NTLMAuth from './NTLMAuth';
 import Button from 'ui/Button';
-
-interface AuthProps {
-  collection?: React.ReactNode;
-}
-
 
 const Auth = ({
   collection
@@ -54,6 +48,8 @@ const Auth = ({
         return <ApiKeyAuth collection={collection} />;
       }
     }
+
+    return null;
   };
 
   return (

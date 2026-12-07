@@ -1,4 +1,3 @@
-import React from 'react';
 import Portal from 'components/Portal/index';
 import Modal from 'components/Modal/index';
 import StyledWrapper from './StyledWrapper';

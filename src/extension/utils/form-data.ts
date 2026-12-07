@@ -7,7 +7,7 @@ export interface MultipartField {
   name: string;
   type?: 'text' | 'file' | string;
   value: string | string[] | Buffer;
-  contentType?: string;
+  contentType?: string | undefined;
 }
 
 interface FormDataOptions {

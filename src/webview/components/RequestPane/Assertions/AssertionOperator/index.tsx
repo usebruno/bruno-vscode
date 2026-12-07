@@ -1,11 +1,3 @@
-import React from 'react';
-
-interface AssertionOperatorProps {
-  operator?: React.ReactNode;
-  onChange?: (...args: unknown[]) => void;
-}
-
-
 /**
  * Assertion operators
  *

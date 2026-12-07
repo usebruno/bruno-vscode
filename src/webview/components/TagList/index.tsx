@@ -4,16 +4,6 @@ import StyledWrapper from './StyledWrapper';
 import SingleLineEditor from 'components/SingleLineEditor/index';
 import { useTheme } from 'providers/Theme/index';
 
-interface TagListProps {
-  tagsHintList?: boolean;
-  handleAddTag?: (...args: unknown[]) => unknown;
-  tags: unknown[];
-  handleRemoveTag?: (...args: unknown[]) => void;
-  onSave?: (...args: unknown[]) => void;
-  handleValidation?: string;
-}
-
-
 const TagList = ({
   tagsHintList = [],
   handleAddTag,

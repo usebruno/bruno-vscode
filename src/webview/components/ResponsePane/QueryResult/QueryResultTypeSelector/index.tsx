@@ -1,19 +1,9 @@
-import React, { forwardRef, useState } from 'react';
+import { forwardRef, useState } from 'react';
 import { IconEye, IconCaretDown, IconBraces, IconCode, IconFileCode, IconBrandJavascript, IconFileText, IconHexagons, IconBinaryTree } from '@tabler/icons';
 import classnames from 'classnames';
 import MenuDropdown from 'ui/MenuDropdown';
 import ToggleSwitch from 'components/ToggleSwitch';
 import StyledWrapper from './StyledWrapper';
-
-interface FORMAT_ICONSProps {
-  formatOptions: unknown[];
-  formatValue?: React.ReactNode;
-  onFormatChange?: (...args: unknown[]) => void;
-  onPreviewTabSelect?: (...args: unknown[]) => void;
-  selectedTab?: unknown;
-  isActiveTab?: boolean;
-  onTabSelect?: (...args: unknown[]) => void;
-}
 
 // Icon mapping for format options
 const FORMAT_ICONS: Record<string, typeof IconBraces> = {

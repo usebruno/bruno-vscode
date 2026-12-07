@@ -1,11 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { IconAlertTriangle } from '@tabler/icons';
 import GradientCloseButton from './GradientCloseButton';
-
-interface RequestTabNotFoundProps {
-  handleCloseClick?: React.ReactNode;
-}
-
 
 const RequestTabNotFound = ({
   handleCloseClick

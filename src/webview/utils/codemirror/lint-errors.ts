@@ -35,7 +35,7 @@ function showLintTooltip(errors: any, targetElement: any, container: any) {
   const tooltip = document.createElement('div');
   tooltip.className = 'lint-error-tooltip';
 
-  errors.forEach((error: any, index: any) => {
+  errors.forEach((error: any) => {
     const errorDiv = document.createElement('div');
     errorDiv.className = `lint-tooltip-message ${error.severity || 'error'}`;
     errorDiv.textContent = error.message;

@@ -1,16 +1,7 @@
-import React from 'react';
 import { IconAlertTriangle } from '@tabler/icons';
 import Modal from 'components/Modal';
 import Portal from 'components/Portal';
 import Button from 'ui/Button';
-
-interface ConfirmCloseEnvironmentProps {
-  onCancel?: (...args: unknown[]) => void;
-  onCloseWithoutSave?: (...args: unknown[]) => void;
-  onSaveAndClose?: (...args: unknown[]) => void;
-  isGlobal?: boolean;
-}
-
 
 const ConfirmCloseEnvironment = ({
   onCancel,

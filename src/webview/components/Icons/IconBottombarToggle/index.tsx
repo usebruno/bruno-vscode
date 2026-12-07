@@ -1,14 +1,3 @@
-import React from 'react';
-
-interface IconBottombarToggleProps {
-  collapsed?: unknown;
-  size?: number;
-  strokeWidth?: number;
-  className?: string;
-  rest?: unknown;
-}
-
-
 const IconBottombarToggle = ({  collapsed = false, size = 16, strokeWidth = 1.5, className = '', ...rest }) => {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={`icon icon-tabler icons-tabler-outline icon-tabler-layout-bottombar ${className}`} {...rest}>

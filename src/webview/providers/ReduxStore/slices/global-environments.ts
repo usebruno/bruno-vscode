@@ -150,7 +150,7 @@ export const addGlobalEnvironment = ({
 export const copyGlobalEnvironment = ({
   name,
   environmentUid: baseEnvUid
-}: any): AppThunk => (dispatch, getState) => {
+}: any): AppThunk => (_dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const state = getState();
     const { workspaceUid, workspacePath } = getWorkspaceContext(state);
@@ -174,7 +174,7 @@ export const copyGlobalEnvironment = ({
 export const renameGlobalEnvironment = ({
   name: newName,
   environmentUid
-}: any): AppThunk => (dispatch, getState) => {
+}: any): AppThunk => (_dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
     const state = getState();
@@ -195,7 +195,7 @@ export const renameGlobalEnvironment = ({
 export const saveGlobalEnvironment = ({
   variables,
   environmentUid
-}: any): AppThunk => (dispatch, getState) => {
+}: any): AppThunk => (_dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const state = getState();
     const { workspaceUid, workspacePath } = getWorkspaceContext(state);
@@ -232,7 +232,7 @@ export const saveGlobalEnvironment = ({
 
 export const selectGlobalEnvironment = ({
   environmentUid
-}: any): AppThunk => (dispatch, getState) => {
+}: any): AppThunk => (_dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
     const state = getState();
@@ -247,7 +247,7 @@ export const selectGlobalEnvironment = ({
 
 export const deleteGlobalEnvironment = ({
   environmentUid
-}: any): AppThunk => (dispatch, getState) => {
+}: any): AppThunk => (_dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
     const state = getState();
@@ -262,7 +262,7 @@ export const deleteGlobalEnvironment = ({
 
 export const globalEnvironmentsUpdateEvent = ({
   globalEnvironmentVariables
-}: any): AppThunk => (dispatch, getState) => {
+}: any): AppThunk => (_dispatch, getState) => {
   return new Promise<void>((resolve, reject) => {
     const { ipcRenderer } = window;
     if (!globalEnvironmentVariables) resolve();
@@ -306,7 +306,7 @@ export const globalEnvironmentsUpdateEvent = ({
         workspaceUid,
         workspacePath
       }))
-      .then(resolve)
+      .then(() => resolve())
       .catch(reject);
   });
 };

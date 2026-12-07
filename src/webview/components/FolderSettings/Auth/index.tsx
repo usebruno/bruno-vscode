@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import get from 'lodash/get';
 import StyledWrapper from './StyledWrapper';
 import { saveFolderRoot } from 'providers/ReduxStore/slices/collections/actions';
@@ -20,11 +20,6 @@ import AwsV4Auth from 'components/RequestPane/Auth/AwsV4Auth';
 import { humanizeRequestAuthMode } from 'utils/collections/index';
 import { getEffectiveAuthSource } from 'utils/auth';
 import Button from 'ui/Button';
-
-interface GrantTypeComponentMapProps {
-  collection?: React.ReactNode;
-  folder?: React.ReactNode;
-}
 
 const GrantTypeComponentMap = ({
   collection,

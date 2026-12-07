@@ -178,11 +178,6 @@ interface FileData {
   error?: { message?: string };
 }
 
-interface BrunoConfig {
-  ignore?: string[];
-  [key: string]: unknown;
-}
-
 interface LoadingState {
   isDiscovering: boolean;
   isProcessing: boolean;
@@ -358,7 +353,7 @@ class CollectionWatcher {
     this.loadingStates.delete(collectionUid);
   }
 
-  private initializeLoadingStateWithSender(collectionUid: string, sender: MessageSender | null): void {
+  private initializeLoadingStateWithSender(collectionUid: string): void {
     if (!this.loadingStates.has(collectionUid)) {
       this.loadingStates.set(collectionUid, {
         isDiscovering: false,
@@ -369,7 +364,7 @@ class CollectionWatcher {
   }
 
   private startCollectionDiscoveryWithSender(collectionUid: string, sender: MessageSender | null): void {
-    this.initializeLoadingStateWithSender(collectionUid, sender);
+    this.initializeLoadingStateWithSender(collectionUid);
     const state = this.loadingStates.get(collectionUid)!;
 
     state.isDiscovering = true;
@@ -739,8 +734,7 @@ class CollectionWatcher {
 
   addWatcher(
     watchPath: string,
-    collectionUid: string,
-    brunoConfig?: BrunoConfig
+    collectionUid: string
   ): void {
     // If we've already done a full scan for this path, skip — the tree is
     // already populated in every webview and re-scanning would flip
@@ -1416,7 +1410,7 @@ class CollectionWatcher {
       await this.handleBrunoConfigChangeWithSender(brunoJsonPath, collectionUid, collectionPath, sender);
     }
 
-    this.initializeLoadingStateWithSender(collectionUid, sender);
+    this.initializeLoadingStateWithSender(collectionUid);
     this.startCollectionDiscoveryWithSender(collectionUid, sender);
 
     for (const dir of directoriesToAdd) {
@@ -1550,7 +1544,7 @@ class CollectionWatcher {
       // Process directories first (sort by path length for parent-first ordering)
       directories.sort((a, b) => a.length - b.length);
       for (const dirPath of directories) {
-        await this.handleDirectoryAddWithSender(dirPath, collectionUid, collectionPath, sender);
+        await this.handleDirectoryAddWithSender(dirPath, collectionUid, sender);
       }
 
       // Separate files by priority: config/env/root files first
@@ -1624,7 +1618,6 @@ class CollectionWatcher {
   private async handleDirectoryAddWithSender(
     dirPath: string,
     collectionUid: string,
-    collectionPath: string,
     sender: MessageSender | null
   ): Promise<void> {
     const dirMeta: FileMeta = {

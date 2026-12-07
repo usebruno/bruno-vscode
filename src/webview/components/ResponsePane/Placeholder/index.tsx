@@ -1,4 +1,3 @@
-import React from 'react';
 import { IconSend } from '@tabler/icons';
 import { useSelector } from 'react-redux';
 import StyledWrapper from './StyledWrapper';

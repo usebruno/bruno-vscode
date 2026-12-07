@@ -20,10 +20,6 @@ const CERT_FILE_FILTERS = [
   { name: 'All Files', extensions: ['*'] }
 ];
 
-interface ClientCertSettingsProps {
-  collection?: React.ReactNode;
-}
-
 const ClientCertSettings = ({
   collection
 }: any) => {
@@ -51,7 +47,7 @@ const ClientCertSettings = ({
       domain: Yup.string()
         .required()
         .trim()
-        .test('not-empty-after-trim', 'Domain is required', (value) => value && value.trim().length > 0),
+        .test('not-empty-after-trim', 'Domain is required', (value) => Boolean(value && value.trim().length > 0)),
       type: Yup.string().required().oneOf(['cert', 'pfx']),
       certFilePath: Yup.string().when('type', {
         is: (type: any) => type == 'cert',
@@ -143,7 +139,7 @@ const ClientCertSettings = ({
   };
 
   const handleRemove = (indexToRemove: any) => {
-    const updatedCerts = clientCertConfig.filter((cert: any, index: any) => index !== indexToRemove);
+    const updatedCerts = clientCertConfig.filter((_cert: any, index: any) => index !== indexToRemove);
     const clientCertificates = {
       enabled: true,
       certs: updatedCerts

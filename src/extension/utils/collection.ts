@@ -6,7 +6,7 @@
  */
 
 import path from 'path';
-import { get, each, find, compact, isString, filter } from 'lodash';
+import { get, each, find, compact, isString } from 'lodash';
 import { parseValueByDataType, BrunoVariableDataType } from '@usebruno/common/utils';
 import type { ScriptMetadata, ScriptSegment } from '@bruno-types';
 import { posixifyPath, getCollectionFormat } from './filesystem';
@@ -48,11 +48,11 @@ const getFormat = (collection: Collection): keyof typeof FORMAT_CONFIG => {
 };
 
 interface Header {
-  uid?: string;
+  uid?: string | undefined;
   name: string;
   value: string;
-  enabled?: boolean;
-  description?: string;
+  enabled?: boolean | undefined;
+  description?: string | undefined;
 }
 
 type VariableValue = string | number | boolean | Record<string, unknown> | null;
@@ -141,12 +141,12 @@ interface ItemRequest {
 }
 
 interface Param {
-  uid?: string;
+  uid?: string | undefined;
   name: string;
   value: string;
-  description?: string;
-  type?: string;
-  enabled?: boolean;
+  description?: string | undefined;
+  type?: string | undefined;
+  enabled?: boolean | undefined;
 }
 
 interface Body {
@@ -167,7 +167,7 @@ interface Assertion {
 
 interface Example {
   uid?: string;
-  itemUid?: string;
+  itemUid?: string | undefined;
   request?: {
     params?: Param[];
     headers?: Header[];

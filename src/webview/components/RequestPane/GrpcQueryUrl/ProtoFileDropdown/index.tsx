@@ -53,7 +53,7 @@ const ProtoFileDropdown = ({
     }
 
     const { success: addSuccess, relativePath, alreadyExists, error: addError } = await protoFileManagement.addProtoFileFromRequest(filePath!);
-    if (!addSuccess) {
+    if (!addSuccess || !relativePath) {
       if (addError) {
         toast.error(`Failed to add proto file: ${(addError as Error).message || 'Unknown error'}`);
       }
@@ -74,7 +74,7 @@ const ProtoFileDropdown = ({
 
     setShowProtoDropdown(false);
 
-    onProtoFileLoad(relativePath);
+    onProtoFileLoad?.(relativePath);
   };
 
   const handleSelectCollectionProtoFile = (protoFile: any) => {
@@ -91,7 +91,7 @@ const ProtoFileDropdown = ({
       collectionUid: collection.uid
     }));
 
-    onProtoFileLoad(protoFile.path);
+    onProtoFileLoad?.(protoFile.path);
   };
 
   const handleBrowseImportPath = async (e: React.MouseEvent) => {
@@ -132,7 +132,7 @@ const ProtoFileDropdown = ({
     dispatch(openCollectionSettings(collection.uid, 'protobuf'));
   };
 
-  const ProtoFileDropdownIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const ProtoFileDropdownIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="proto-file-dropdown-container" onClick={() => setShowProtoDropdown((prev: any) => !prev)} data-testid="grpc-proto-file-dropdown-icon">
         {!isReflectionMode && (

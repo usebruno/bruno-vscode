@@ -1,4 +1,3 @@
-import React from 'react';
 import type { FormikProps } from 'formik';
 import { IconAlertCircle } from '@tabler/icons';
 import { Tooltip } from 'react-tooltip';

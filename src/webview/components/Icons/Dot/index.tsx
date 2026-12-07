@@ -1,10 +1,3 @@
-import React from 'react';
-
-interface DotIconProps {
-  width?: number;
-}
-
-
 const DotIcon = ({
   width
 }: any) => {

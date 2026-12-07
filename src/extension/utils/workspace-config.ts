@@ -28,8 +28,8 @@ interface WorkspaceConfig {
     name: string;
     type: string;
   };
-  name?: string;
-  type?: string;
+  name?: string | undefined;
+  type?: string | undefined;
   collections?: CollectionEntry[];
   specs?: Array<{ name: string; path: string }>;
   docs?: string;

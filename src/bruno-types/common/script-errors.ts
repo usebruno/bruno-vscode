@@ -22,7 +22,7 @@ export const SCRIPT_ERROR_FIELDS = SCRIPT_ERROR_PHASES.flatMap(({ phase }) => [
 export const getScriptError = (
   item: Record<string, unknown> | null | undefined,
   phase: ScriptErrorPhase
-): { message?: string; context?: ScriptErrorContext } => ({
+): { message?: string | undefined; context?: ScriptErrorContext | undefined } => ({
   message: item?.[scriptErrorMessageField(phase)] as string | undefined,
   context: item?.[scriptErrorContextField(phase)] as ScriptErrorContext | undefined
 });

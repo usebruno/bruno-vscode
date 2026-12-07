@@ -2,15 +2,7 @@ import MarkdownIt from 'markdown-it';
 import * as MarkdownItReplaceLink from 'markdown-it-replace-link';
 import DOMPurify from 'dompurify';
 import StyledWrapper from './StyledWrapper';
-import React from 'react';
 import { isValidUrl } from 'utils/url/index';
-
-interface MarkdownProps {
-  collectionPath?: unknown;
-  onDoubleClick?: (...args: unknown[]) => void;
-  content?: unknown;
-}
-
 
 const Markdown = ({
   collectionPath,
@@ -21,7 +13,7 @@ const Markdown = ({
     html: true,
     breaks: true,
     linkify: true,
-    replaceLink: function (link: any, env: any) {
+    replaceLink: function (link: any) {
       return link.replace(/^\./, collectionPath);
     }
   };

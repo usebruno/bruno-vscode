@@ -36,7 +36,7 @@ interface WsRequestData {
   collectionVariables?: Record<string, unknown>;
   folderVariables?: Record<string, unknown>;
   requestVariables?: Record<string, unknown>;
-  globalEnvironmentVariables?: Record<string, unknown>;
+  globalEnvironmentVariables?: Record<string, unknown> | undefined;
   oauth2CredentialVariables?: Record<string, string>;
   auth?: unknown;
   script?: unknown;
@@ -74,21 +74,21 @@ interface WsOptions {
 
 interface PreparedWsRequest {
   uid: string;
-  mode?: string;
+  mode?: string | undefined;
   url: string;
   headers: Record<string, string>;
   processEnvVars: Record<string, string>;
   envVars: Record<string, unknown>;
   runtimeVariables: Record<string, unknown>;
-  body?: WsBody;
-  vars?: unknown;
-  collectionVariables?: Record<string, unknown>;
-  folderVariables?: Record<string, unknown>;
-  requestVariables?: Record<string, unknown>;
-  globalEnvironmentVariables?: Record<string, unknown>;
-  oauth2CredentialVariables?: Record<string, string>;
-  oauth2?: unknown;
-  oauth2Credentials?: unknown;
+  body?: WsBody | undefined;
+  vars?: unknown | undefined;
+  collectionVariables?: Record<string, unknown> | undefined;
+  folderVariables?: Record<string, unknown> | undefined;
+  requestVariables?: Record<string, unknown> | undefined;
+  globalEnvironmentVariables?: Record<string, unknown> | undefined;
+  oauth2CredentialVariables?: Record<string, string> | undefined;
+  oauth2?: unknown | undefined;
+  oauth2Credentials?: unknown | undefined;
 }
 
 const prepareWsRequest = async (
@@ -103,7 +103,6 @@ const prepareWsRequest = async (
     throw new Error('No request found in item');
   }
 
-  const collectionRoot = collection?.draft?.root ? get(collection, 'draft.root', {}) : get(collection, 'root', {});
   const brunoConfig = collection.draft?.brunoConfig
     ? get(collection, 'draft.brunoConfig', {})
     : get(collection, 'brunoConfig', {});
@@ -119,12 +118,6 @@ const prepareWsRequest = async (
     mergeAuth(collection as never, request as never, requestTreePath);
     (request as WsRequestData).globalEnvironmentVariables = collection?.globalEnvironmentVariables;
   }
-
-  each(get(collectionRoot, 'request.headers', []), (h: { enabled?: boolean; name?: string }) => {
-    if (h.enabled && h.name?.toLowerCase() === 'content-type') {
-      return false;
-    }
-  });
 
   each(get(request, 'headers', []), (h: { enabled?: boolean; name: string; value: string }) => {
     if (h.enabled) {

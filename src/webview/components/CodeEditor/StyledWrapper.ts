@@ -2,8 +2,8 @@ import styled from 'styled-components';
 import { rgba } from 'polished';
 
 const StyledWrapper = styled.div<{
-  font?: string;
-  fontSize?: number;
+  font?: string | undefined;
+  fontSize?: number | undefined;
 }>`
   &.read-only {
     div.CodeMirror .CodeMirror-cursor {

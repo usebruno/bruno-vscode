@@ -48,7 +48,7 @@ interface IndexedRequest {
 export interface ChildEntry {
   uri: vscode.Uri;
   name: string;
-  seq?: number;
+  seq?: number | undefined;
   params: EntityParams;
 }
 
@@ -135,15 +135,15 @@ export class NativeSidebarViewProvider implements vscode.TreeDataProvider<Entity
   private _onDidChangeTreeData: vscode.EventEmitter<Entity | undefined | null | void> = new vscode.EventEmitter<Entity | undefined | null | void>();
   readonly onDidChangeTreeData: vscode.Event<Entity | undefined | null | void> = this._onDidChangeTreeData.event;
 
-  private collectionsPromise?: Promise<CollectionRoot[]>;
+  private collectionsPromise?: Promise<CollectionRoot[]> | undefined;
   /** Lower-cased search text; empty when the tree is unfiltered. */
   private _filter = '';
   /** URIs of every item the filter keeps: matching requests and the directories that hold them. */
-  private matchesPromise?: Promise<Set<string>>;
+  private matchesPromise?: Promise<Set<string>> | undefined;
   /** Every request in the shown collections, read once per tree change and shared by every filter text. */
-  private requestIndexPromise?: Promise<IndexedRequest[]>;
-  private refreshTimer?: ReturnType<typeof setTimeout>;
-  private treeUpdateTimer?: ReturnType<typeof setTimeout>;
+  private requestIndexPromise?: Promise<IndexedRequest[]> | undefined;
+  private refreshTimer?: ReturnType<typeof setTimeout> | undefined;
+  private treeUpdateTimer?: ReturnType<typeof setTimeout> | undefined;
   private disposables: vscode.Disposable[] = [];
   /** Watchers inside discovered collections; replaced on every rescan. */
   private contentWatchers: vscode.Disposable[] = [];

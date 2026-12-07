@@ -106,7 +106,7 @@ function verifyGitignore(ctx: Context, collection: string) {
   expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(DEFAULT_GITIGNORE)
 }
 
-type FolderEntry = { folder: FolderConfig, parent?: string }
+type FolderEntry = { folder: FolderConfig, parent: string | undefined }
 type RequestEntry = { request: RequestConfig, folder?: string }
 
 // Every folder with its parent folder's name, parents before their children.

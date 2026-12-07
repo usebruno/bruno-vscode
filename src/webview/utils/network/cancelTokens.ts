@@ -1,4 +1,3 @@
-import React from 'react';
 // we maintain cancel tokens for a request separately as redux does not recommend to store
 // non-serializable value in the store
 

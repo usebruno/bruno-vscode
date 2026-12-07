@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrunoError } from 'utils/common/error';
 
 const readFile = (file: File) => {
@@ -39,7 +38,7 @@ export const readMultipleFiles = async (files: any) => {
       const parsedFile = await readFile(file);
       parsedFiles.push(parsedFile);
     } catch (err) {
-      throw new BrunoError(`Failed to read ${file.name}: ${err.message}`);
+      throw new BrunoError(`Failed to read ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

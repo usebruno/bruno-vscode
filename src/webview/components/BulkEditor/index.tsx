@@ -1,19 +1,10 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import get from 'lodash/get';
 import CodeEditor from 'components/CodeEditor';
 import { useTheme } from 'providers/Theme';
 import { useSelector } from 'react-redux';
 import { parseBulkKeyValue, serializeBulkKeyValue } from 'utils/common/bulkKeyValueUtils';
 import StyledWrapper from './StyledWrapper';
-
-interface BulkEditorProps {
-  params?: unknown;
-  onChange?: (...args: unknown[]) => void;
-  onToggle?: (...args: unknown[]) => void;
-  onSave?: (...args: unknown[]) => void;
-  onRun?: (...args: unknown[]) => void;
-}
-
 
 const BulkEditor = ({
   params,

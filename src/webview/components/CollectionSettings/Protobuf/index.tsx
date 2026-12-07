@@ -1,4 +1,3 @@
-import React from 'react';
 import { useDispatch } from 'react-redux';
 import StyledWrapper from './StyledWrapper';
 import {
@@ -47,21 +46,21 @@ const ProtobufSettings = ({
 
   const handleReplaceProtoFile = async (index: any) => {
     const result = await browseForProtoFile();
-    if (result.success) {
+    if (result.success && result.filePath) {
       await replaceProtoFileInCollection(index, result.filePath);
     }
   };
 
   const handleReplaceImportPath = async (index: any) => {
     const result = await browseForImportDirectory();
-    if (result.success) {
+    if (result.success && result.directoryPath) {
       await replaceImportPathInCollection(index, result.directoryPath);
     }
   };
 
   const getImportPath = async () => {
     const result = await browseForImportDirectory();
-    if (result.success) {
+    if (result.success && result.directoryPath) {
       await addImportPathToCollection(result.directoryPath);
     }
   };

@@ -1,4 +1,3 @@
-import React from 'react';
 import get from 'lodash/get';
 import CodeEditor from 'components/CodeEditor';
 import FormUrlEncodedParams from 'components/RequestPane/FormUrlEncodedParams';
@@ -9,12 +8,6 @@ import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
 import { sendRequest, saveRequest } from 'providers/ReduxStore/slices/collections/actions';
 import StyledWrapper from './StyledWrapper';
 import FileBody from '../FileBody/index';
-
-interface RequestBodyProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const RequestBody = ({
   item,

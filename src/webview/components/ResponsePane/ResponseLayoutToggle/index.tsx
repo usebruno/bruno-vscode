@@ -77,7 +77,7 @@ export const useResponseLayoutToggle = (): UseResponseLayoutToggleResult => {
   return { orientation, toggleOrientation };
 };
 
-interface ResponseLayoutToggleRef {
+export interface ResponseLayoutToggleRef {
   click: () => void;
   isDisabled: boolean;
 }
@@ -88,14 +88,14 @@ interface ResponseLayoutToggleProps {
 
 const ResponseLayoutToggle = forwardRef<ResponseLayoutToggleRef, ResponseLayoutToggleProps>(({ children }, ref) => {
   const { orientation, toggleOrientation } = useResponseLayoutToggle();
-  const elementRef = useRef(null);
+  const elementRef = useRef<HTMLDivElement>(null);
 
   useImperativeHandle(ref, () => ({
     click: () => elementRef.current?.click(),
     isDisabled: false
   }), []);
 
-  const title = !children ? (orientation === 'horizontal' ? 'Switch to vertical layout' : 'Switch to horizontal layout') : null;
+  const title = !children ? (orientation === 'horizontal' ? 'Switch to vertical layout' : 'Switch to horizontal layout') : undefined;
 
   return (
     <div

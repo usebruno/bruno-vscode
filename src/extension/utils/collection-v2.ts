@@ -6,7 +6,7 @@ import { defaultBrunoConfig, defaultCollectionRoot, type CollectionFormat } from
 
 /** Collection or folder level settings, as stored in collection.bru / folder.bru. */
 export interface CollectionRootFile {
-  meta?: { name?: string; seq?: number };
+  meta?: { name?: string; seq?: number | undefined };
 }
 
 /**
@@ -19,7 +19,7 @@ export async function writeCollectionConfig(
   dir: vscode.Uri,
   name: string,
   format: CollectionFormat,
-  options: { root?: CollectionRootFile; brunoConfig?: Record<string, unknown> } = {}
+  options: { root?: CollectionRootFile | undefined; brunoConfig?: Record<string, unknown> | undefined } = {}
 ): Promise<void> {
   const brunoConfig = options.brunoConfig ?? defaultBrunoConfig(name, format);
   const root: CollectionRootFile = options.root ?? defaultCollectionRoot(name);

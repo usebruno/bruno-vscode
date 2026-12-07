@@ -1,17 +1,9 @@
-import React, { useEffect, useRef, forwardRef } from 'react';
+import { useEffect, useRef, forwardRef } from 'react';
 import useGraphqlSchema from './useGraphqlSchema';
 import { IconBook, IconDownload, IconLoader2, IconRefresh } from '@tabler/icons';
 import get from 'lodash/get';
 import { findEnvironmentInCollection } from 'utils/collections';
 import Dropdown from '../../Dropdown';
-
-interface GraphQLSchemaActionsProps {
-  item: unknown;
-  collection: unknown;
-  onSchemaLoad?: (...args: unknown[]) => void;
-  toggleDocs?: React.ReactNode;
-}
-
 
 const GraphQLSchemaActions = ({
   item,
@@ -41,7 +33,7 @@ const GraphQLSchemaActions = ({
   const schemaDropdownTippyRef = useRef<{ hide: () => void } | null>(null);
   const onSchemaDropdownCreate = (ref: any) => schemaDropdownTippyRef.current = ref;
 
-  const MenuIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const MenuIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="dropdown-icon cursor-pointer flex hover:underline ml-2">
         {isSchemaLoading && <IconLoader2 className="animate-spin" size={18} strokeWidth={1.5} />}
@@ -61,7 +53,7 @@ const GraphQLSchemaActions = ({
       <Dropdown onCreate={onSchemaDropdownCreate} icon={<MenuIcon />} placement="bottom-start">
         <div
           className="dropdown-item"
-          onClick={(e) => {
+          onClick={() => {
             schemaDropdownTippyRef.current?.hide();
             loadSchema('introspection');
           }}
@@ -70,7 +62,7 @@ const GraphQLSchemaActions = ({
         </div>
         <div
           className="dropdown-item"
-          onClick={(e) => {
+          onClick={() => {
             schemaDropdownTippyRef.current?.hide();
             loadSchema('file');
           }}

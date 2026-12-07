@@ -1,14 +1,4 @@
-import React from 'react';
 import { IconSearch, IconX } from '@tabler/icons';
-
-interface SearchInputProps {
-  searchText?: React.ReactNode;
-  setSearchText?: (...args: unknown[]) => unknown;
-  placeholder?: React.ReactNode;
-  className?: string;
-  onChange?: (...args: unknown[]) => void;
-}
-
 
 const SearchInput = ({
   searchText,

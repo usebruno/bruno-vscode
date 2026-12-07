@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import { useCallback } from 'react';
 import get from 'lodash/get';
 import { useDispatch } from 'react-redux';
 import { useTheme } from 'providers/Theme';
@@ -10,12 +10,6 @@ import MultiLineEditor from 'components/MultiLineEditor';
 import { sendRequest, saveRequest } from 'providers/ReduxStore/slices/collections/actions';
 import EditableTable from 'components/EditableTable';
 import StyledWrapper from './StyledWrapper';
-
-interface FormUrlEncodedParamsProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const FormUrlEncodedParams = ({
   item,
@@ -59,7 +53,6 @@ const FormUrlEncodedParams = ({
       name: 'Value',
       placeholder: 'Value',
       render: ({
-        row,
         value,
         onChange,
         isLastEmptyRow

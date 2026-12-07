@@ -1,19 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 
-interface TruncatedTextProps {
-  text: unknown;
-  maxLines?: unknown;
-  className?: string;
-  textClassName?: React.ReactNode;
-  buttonClassName?: React.ReactNode;
-  viewMoreText?: unknown;
-  viewLessText?: unknown;
-  showButton?: boolean;
-  onToggle?: (...args: unknown[]) => void;
-  children?: React.ReactNode;
-  dataTestId?: string;
-}
-
 const TruncatedText = ({
   text,
   maxLines = 2,
@@ -29,7 +15,7 @@ const TruncatedText = ({
 }: any) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [shouldTruncate, setShouldTruncate] = useState(false);
-  const textRef = useRef(null);
+  const textRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (textRef.current) {

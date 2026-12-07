@@ -1,4 +1,3 @@
-import React from 'react';
 // @ts-expect-error - httpsnippet types are incomplete, targets export not properly typed
 import { targets } from 'httpsnippet';
 

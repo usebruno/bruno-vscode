@@ -1,10 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface ResponseTrailersProps {
-  trailers?: React.ReactNode;
-}
-
 
 const ResponseTrailers = ({
   trailers

@@ -1,16 +1,4 @@
-import React from 'react';
 import { useTheme } from 'providers/Theme';
-
-interface SettingsInputProps {
-  id?: string;
-  label?: React.ReactNode;
-  value?: React.ReactNode;
-  onChange?: (...args: unknown[]) => void;
-  className?: string;
-  description?: React.ReactNode;
-  onKeyDown?: (...args: unknown[]) => void;
-}
-
 
 const SettingsInput = ({
   id,

@@ -1,4 +1,3 @@
-import React from 'react';
 import find from 'lodash/find';
 import { useDispatch, useSelector } from 'react-redux';
 import { updateResponsePaneTab } from 'providers/ReduxStore/slices/tabs';
@@ -15,13 +14,6 @@ import { useTimelineEntries } from '../timeline-utils';
 import Tab from 'components/Tab';
 import WSMessagesList from './WSMessagesList';
 import WSResponseHeaders from './WSResponseHeaders';
-
-interface WSResultProps {
-  response?: React.ReactNode;
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const WSResult = ({
   response

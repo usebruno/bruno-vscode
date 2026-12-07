@@ -1,20 +1,6 @@
-import React from 'react';
 import { IconChevronDown, IconX } from '@tabler/icons';
 import { useTheme } from 'providers/Theme';
 import Dropdown from 'components/Dropdown';
-
-interface InheritableSettingsInputProps {
-  id?: string;
-  label?: React.ReactNode;
-  value?: React.ReactNode;
-  description?: React.ReactNode;
-  onKeyDown?: (...args: unknown[]) => void;
-  isInherited?: boolean;
-  onDropdownSelect?: (...args: unknown[]) => void;
-  onValueChange?: (...args: unknown[]) => void;
-  onCustomValueReset?: (...args: unknown[]) => void;
-}
-
 
 const InheritableSettingsInput = ({
   id,

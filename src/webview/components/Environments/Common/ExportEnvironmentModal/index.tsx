@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Portal from 'components/Portal/index';
 import Modal from 'components/Modal';
 import { exportBrunoEnvironment } from 'utils/exporters/bruno-environment';
@@ -7,12 +7,6 @@ import { useDispatch } from 'react-redux';
 import toast from 'react-hot-toast';
 import StyledWrapper from './StyledWrapper';
 import Button from 'ui/Button';
-
-interface ExportEnvironmentModalProps {
-  onClose?: (...args: unknown[]) => void;
-  environments?: unknown[];
-  environmentType?: React.ReactNode;
-}
 
 const ExportEnvironmentModal = ({
   onClose,
@@ -132,7 +126,7 @@ const ExportEnvironmentModal = ({
       onClose();
     } catch (error) {
       console.error('Export error:', error);
-      toast.error(error.message || 'Failed to export environments');
+      toast.error((error instanceof Error && error.message) || 'Failed to export environments');
     } finally {
       setIsExporting(false);
     }

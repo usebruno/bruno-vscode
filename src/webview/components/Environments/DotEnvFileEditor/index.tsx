@@ -114,7 +114,7 @@ const DotEnvFileEditor = ({
     setIsModified(viewMode === 'raw' ? rawValue !== content : JSON.stringify(normalizeForComparison(formik.values)) !== savedValuesJson);
   }, [formik.values, savedValuesJson, setIsModified, viewMode, rawValue, content]);
 
-  const handleRemoveVar = useCallback((id: string) => {
+  const handleRemoveVar = useCallback((id: string | undefined) => {
     const currentValues = formikRef.current.values;
     if (!currentValues.length) {
       return;
@@ -127,7 +127,7 @@ const DotEnvFileEditor = ({
 
     const filteredValues = currentValues.filter((variable) => variable.uid !== id);
     const lastFilteredRow = filteredValues.at(-1);
-    const hasEmptyLastRow = filteredValues.length > 0 && (!lastFilteredRow.name || lastFilteredRow.name.trim() === '');
+    const hasEmptyLastRow = lastFilteredRow !== undefined && (!lastFilteredRow.name || lastFilteredRow.name.trim() === '');
 
     formikRef.current.setValues(hasEmptyLastRow ? filteredValues : [...filteredValues, emptyRow()]);
   }, []);

@@ -1,13 +1,5 @@
-import React from 'react';
 import { IconFolder, IconFile } from '@tabler/icons';
-import path from 'utils/common/path';
 import StyledWrapper from './StyledWrapper';
-
-interface PathDisplayProps {
-  baseName?: React.ReactNode;
-  iconType?: unknown;
-}
-
 
 const PathDisplay = ({ 
   baseName = '',

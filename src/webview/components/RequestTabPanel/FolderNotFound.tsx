@@ -1,7 +1,7 @@
 import React from 'react';
 
 interface FolderNotFoundProps {
-  folderUid?: string;
+  folderUid?: string | undefined;
 }
 
 const FolderNotFound: React.FC<FolderNotFoundProps> = ({ folderUid }) => {

@@ -1,13 +1,3 @@
-import React from 'react';
-
-interface IconGrpcUnaryProps {
-  size?: number;
-  strokeWidth?: number;
-  className?: string;
-  color?: React.ReactNode;
-}
-
-
 // UNARY - Single request, single response (Blue)
 export const IconGrpcUnary = ({  size = 18, strokeWidth = 1.5, className = '', color = '#3B82F6' }) => (
   <svg

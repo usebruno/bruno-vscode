@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import path from 'utils/common/path';
 import { useDispatch } from 'react-redux';
 import { get, cloneDeep } from 'lodash';
@@ -11,14 +11,6 @@ import StyledWrapper from './StyledWrapper';
 import RunnerTags from './RunnerTags/index';
 import RunConfigurationPanel from './RunConfigurationPanel';
 import Button from 'ui/Button/index';
-
-interface getDisplayNameProps {
-  label?: React.ReactNode;
-  count?: number;
-  active?: boolean;
-  onClick?: (...args: unknown[]) => void;
-  collection?: React.ReactNode;
-}
 
 const getDisplayName = (fullPath: any, pathname: any, name = '') => {
   let relativePath = path.relative(fullPath, pathname);
@@ -224,7 +216,7 @@ export default function RunnerResults({
       dispatch(runCollectionFolder(collection.uid, folderUid || null, true, Number(delay), activeTags, selectedRequestItems));
     } else {
       dispatch(updateRunnerConfiguration(collection.uid, [], [], delay));
-      dispatch(runCollectionFolder(collection.uid, folderUid || null, true, Number(delay), activeTags, undefined));
+      dispatch(runCollectionFolder(collection.uid, folderUid || null, true, Number(delay), activeTags, null));
     }
   };
 
@@ -308,7 +300,7 @@ export default function RunnerResults({
                 autoCorrect="off"
                 autoCapitalize="off"
                 spellCheck="false"
-                value={delay}
+                value={delay ?? undefined}
                 onChange={(e) => setDelay(e.target.value)}
               />
             </div>

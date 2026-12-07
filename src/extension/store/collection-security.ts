@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { find } from 'lodash';
 
 interface SecurityConfig {
-  jsSandboxMode?: string;
+  jsSandboxMode?: string | undefined;
   [key: string]: unknown;
 }
 

@@ -53,7 +53,7 @@ export const persistOauth2Credentials = ({ collectionUid, url, credentials, cred
 
 export const clearOauth2Credentials = ({ collectionUid, url, credentialsId }: {
   collectionUid: string;
-  url?: string;
+  url?: string | undefined;
   credentialsId: string;
 }): void => {
   oauth2Store.clearCredentialsForCollection({ collectionUid, url, credentialsId });
@@ -278,11 +278,11 @@ const resolveStoredCredentials = async ({
   collectionUid: string;
   url: string;
   credentialsId: string;
-  autoRefreshToken?: boolean;
-  autoFetchToken?: boolean;
+  autoRefreshToken?: boolean | undefined;
+  autoFetchToken?: boolean | undefined;
   requestCopy?: Record<string, unknown>;
   forceFetch: boolean;
-  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig;
+  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig | undefined;
 }): Promise<{ shouldFetch: boolean; result?: OAuth2TokenResult }> => {
   if (forceFetch) return { shouldFetch: true };
 
@@ -326,7 +326,7 @@ export const getOAuth2TokenUsingClientCredentials = async ({ request, collection
   request: Record<string, unknown>;
   collectionUid: string;
   forceFetch?: boolean;
-  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig;
+  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig | undefined;
 }): Promise<OAuth2TokenResult> => {
   const oAuth = (request.oauth2 || {}) as OAuth2;
   const {
@@ -385,7 +385,7 @@ export const getOAuth2TokenUsingPasswordCredentials = async ({ request, collecti
   request: Record<string, unknown>;
   collectionUid: string;
   forceFetch?: boolean;
-  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig;
+  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig | undefined;
 }): Promise<OAuth2TokenResult> => {
   const oAuth = (request.oauth2 || {}) as OAuth2;
   const {
@@ -457,13 +457,12 @@ export const getOAuth2TokenUsingAuthorizationCode = async ({ request, collection
   request: Record<string, unknown>;
   collectionUid: string;
   forceFetch?: boolean;
-  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig;
+  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig | undefined;
 }): Promise<OAuth2TokenResult> => {
   const oAuth = (request.oauth2 || {}) as OAuth2;
   const {
     clientId,
     clientSecret,
-    callbackUrl,
     scope,
     state,
     pkce,
@@ -571,7 +570,6 @@ export const getOAuth2TokenUsingImplicitGrant = async ({ request, collectionUid,
     clientId,
     scope,
     state,
-    callbackUrl,
     credentialsId = 'default',
     autoFetchToken,
     additionalParameters
@@ -632,7 +630,7 @@ export const getOAuth2TokenUsingImplicitGrant = async ({ request, collectionUid,
 export const refreshOauth2Token = async ({ requestCopy, collectionUid, resolveCertsAndProxyConfig }: {
   requestCopy: Record<string, unknown>;
   collectionUid: string;
-  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig;
+  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig | undefined;
 }): Promise<OAuth2TokenResult> => {
   const oAuth = (requestCopy.oauth2 || {}) as OAuth2;
   const { clientId, clientSecret, credentialsId = 'default', credentialsPlacement, additionalParameters } = oAuth;

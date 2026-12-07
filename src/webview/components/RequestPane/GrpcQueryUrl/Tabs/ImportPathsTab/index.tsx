@@ -1,4 +1,3 @@
-import React from 'react';
 import { IconFolder, IconSettings, IconAlertCircle, IconFileImport } from '@tabler/icons';
 import StyledWrapper from './StyledWrapper';
 
@@ -97,14 +96,6 @@ const ImportPathsTab = ({
       </div>
     </StyledWrapper>
   );
-
-interface ImportPathsTabProps {
-  collectionImportPaths: unknown[];
-  invalidImportPaths: string;
-  onOpenCollectionProtobufSettings?: (...args: unknown[]) => void;
-  onBrowseImportPath?: (...args: unknown[]) => void;
-  onToggleImportPath?: (...args: unknown[]) => void;
-}
 
 };
 

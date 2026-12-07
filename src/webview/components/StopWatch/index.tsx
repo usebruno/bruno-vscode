@@ -1,10 +1,5 @@
 import React, { useState, useEffect } from 'react';
 
-interface StopWatchProps {
-  startTime?: React.ReactNode;
-}
-
-
 const StopWatch = ({
   startTime
 }: any) => {

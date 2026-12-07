@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import get from 'lodash/get';
 import debounce from 'lodash/debounce';
 import { useSelector, useDispatch } from 'react-redux';
@@ -6,14 +6,7 @@ import { savePreferences } from 'providers/ReduxStore/slices/app';
 import StyledWrapper from './StyledWrapper';
 import toast from 'react-hot-toast';
 
-interface FontProps {
-  close?: React.ReactNode;
-}
-
-
-const Font = ({
-  close
-}: any) => {
+const Font = () => {
   const dispatch = useDispatch();
   const preferences = useSelector((state: any) => state.app.preferences);
   const isInitialMount = useRef(true);

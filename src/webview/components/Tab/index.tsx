@@ -1,15 +1,4 @@
-import React from 'react';
 import classnames from 'classnames';
-
-interface TabProps {
-  name?: React.ReactNode;
-  label?: React.ReactNode;
-  isActive?: boolean;
-  onClick?: (...args: unknown[]) => void;
-  count?: number;
-  className?: string;
-}
-
 
 const Tab = ({
   name,

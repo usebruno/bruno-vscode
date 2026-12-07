@@ -4,8 +4,6 @@
  * TODO: Complete implementation
  */
 
-import type { AxiosRequestConfig } from 'axios';
-
 const INTROSPECTION_QUERY = `
   query IntrospectionQuery {
     __schema {

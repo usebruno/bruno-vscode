@@ -64,7 +64,7 @@ const registerPreferencesIpc = (): void => {
   });
 
   // Note: VS Code manages its own theme, so we just acknowledge the change
-  registerEventListener('renderer:theme-change', (theme: unknown) => {
+  registerEventListener('renderer:theme-change', () => {
     // In VS Code, theme changes are managed by VS Code itself
     // We can optionally store the preference for the webview
   });

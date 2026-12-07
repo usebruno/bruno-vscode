@@ -10,7 +10,6 @@ import CollectionToolBar from './CollectionToolBar';
 import RequestTab from './RequestTab';
 import StyledWrapper from './StyledWrapper';
 import DraggableTab from './DraggableTab';
-import CreateUntitledRequest from 'components/CreateUntitledRequest';
 import { IconPlus } from '@tabler/icons';
 import ActionIcon from 'ui/ActionIcon/index';
 
@@ -110,8 +109,8 @@ const RequestTabs = () => {
   };
   return (
     <StyledWrapper className={getRootClassname()}>
-      {newRequestModalOpen && (
-        <NewRequest collectionUid={activeCollection?.uid} onClose={() => setNewRequestModalOpen(false)} />
+      {newRequestModalOpen && activeCollection && (
+        <NewRequest collectionUid={activeCollection.uid} onClose={() => setNewRequestModalOpen(false)} />
       )}
       {collectionRequestTabs && collectionRequestTabs.length ? (
         <>

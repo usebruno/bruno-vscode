@@ -1,13 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface TabNavigationProps {
-  activeTab?: boolean;
-  onTabChange?: (...args: unknown[]) => void;
-  collectionProtoFiles?: unknown;
-  collectionImportPaths?: unknown;
-}
-
 
 const TabNavigation = ({
   activeTab,

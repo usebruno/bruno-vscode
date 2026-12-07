@@ -27,7 +27,7 @@ export const workspace: Workspace = {
 
 // Optional. Registered for this suite only, before the collection is created.
 // Use the conditional forms here: test.skip(true, ...), test.slow(true), test.fixme(true, ...).
-export function setup(test: typeof Test) {
+export function setup(_test: typeof Test) {
   // test.skip(!!process.env.CI, 'not on CI'); // skip without creating the collection
   // test.fixme(true, 'known bug'); // same, reported as fixme
   // test.describe.configure({ timeout: 2 * 60_000 }); // timeout for this suite
@@ -38,14 +38,14 @@ export function setup(test: typeof Test) {
 
 // Only needed when a suite has more than one case (e.g. 2 cases): one function per case, called from run() in order.
 // With a single case, put the steps directly in run().
-async function firstCase(page: Page) {
+async function firstCase(_page: Page) {
   // These also work here. Import `test` as a value: import { test } from './utils/fixtures'
   // test.skip(true, 'reason'); // skips the rest of this suite, but its collection is already created
   // await setAuth(page, 'sample-request', 'bearer', { token: 'abc' });
   // await expect(locator).toBeVisible();
 }
 
-async function secondCase(page: Page) {
+async function secondCase(_page: Page) {
   // await verifyRequestPane(page, 'sample-folder', 'Auth', { contains: ['Bearer Token'] });
   // await expect(locator).toHaveText('value');
 }
