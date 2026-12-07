@@ -15,7 +15,7 @@ export interface RequestWithAwsConfig {
   awsv4config?: AwsV4Config;
 }
 
-function isStrPresent(str: string | undefined | null): boolean {
+function isStrPresent(str: string | undefined | null): str is string {
   return Boolean(str && str !== '' && str !== 'undefined');
 }
 

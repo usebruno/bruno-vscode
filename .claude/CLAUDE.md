@@ -25,7 +25,7 @@ what to flag: `.claude/rules/extension-host.md`, `.claude/rules/webview.md` and
 ```bash
 npm run build            # extension (esbuild) + webview (rsbuild: the full app and the light screens) into dist/
 npm run dev              # both in watch mode (POSIX shells; on Windows run dev:extension, dev:webview:app and dev:webview:screens in separate terminals); then F5 "Run Bruno Extension"
-npm run typecheck        # tsc for src/ and for tests/e2e (CI runs this)
+npm run typecheck        # tsc for src/, src/extension (strictNullChecks) and tests/e2e (CI runs this)
 npm run test             # vitest unit tests, src/**/*.{spec,test}.ts (CI runs this)
 npm run test:e2e -- tests/e2e/sidebar/sidebar-actions.test.ts   # one Playwright spec
 npm run package          # .vsix via vsce (CI runs this)

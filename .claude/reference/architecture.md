@@ -119,6 +119,8 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
   the emitted scripts in rsbuild's order (chunk dependency order). `rsbuild.screens.config.mjs`
   builds each light screen's `src/webview/screens/<screen>/index.tsx` to one
   `dist/screens/<screen>.js` and `.css`, with Tailwind from `tailwind.screens.config.mjs`.
+- Typecheck: `tsconfig.json` covers all of `src/`; `src/extension/tsconfig.json` checks the
+  extension host again with `strictNullChecks` and the ES2021 lib of its Node runtime.
 - Debug: `.vscode/launch.json` → "Run Bruno Extension" (extension host with
   `--extensionDevelopmentPath`, source maps from `dist/`).
 - Unit tests: vitest, `src/**/*.{spec,test}.ts`, Node environment, `vscode` aliased to

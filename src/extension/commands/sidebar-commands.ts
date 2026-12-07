@@ -752,6 +752,10 @@ async function handleImportCollection(
             dirs.push(await writeCollectionZip(candidate.zip, location));
             continue;
           }
+          // Picked above whenever a candidate is not a zip.
+          if (!format) {
+            continue;
+          }
 
           const converted = await convertToBruno(candidate.imported, { groupBy, collectionFormat: format });
           const written = await writeCollection(converted.collection, location, format);
@@ -1165,8 +1169,8 @@ async function handleNewRequest(item: Entity | undefined, getTarget: GetTargetFn
     return;
   }
 
-  const curlCommand = requestType.value === 'curl' ? await promptCurlCommand() : undefined;
-  if (requestType.value === 'curl' && !curlCommand) {
+  const curlCommand = requestType.value === 'curl' ? await promptCurlCommand() : '';
+  if (curlCommand === undefined) {
     return;
   }
 
@@ -1271,7 +1275,11 @@ async function openSettingsFile(entity: Entity): Promise<void> {
     // A YAML collection keeps its settings in the opencollection file that identified it, .yml or .yaml.
     // A BRU one keeps them in collection.bru, which it has only once something was set.
     if (format === 'yml') {
-      file = await findCollectionConfig(entity.uri);
+      const config = await findCollectionConfig(entity.uri);
+      if (!config) {
+        throw new Error(`"${entity.label}" has no opencollection.yml`);
+      }
+      file = config;
     } else {
       file = vscode.Uri.joinPath(entity.uri, 'collection.bru');
 

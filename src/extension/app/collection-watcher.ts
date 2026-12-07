@@ -709,12 +709,13 @@ class CollectionWatcher {
 
       const format = getCollectionFormat(collectionPath);
 
-      file.data = await parseRequest(content, { format });
+      const data: ParsedFileData = await parseRequest(content, { format });
+      file.data = data;
 
       file.partial = false;
       file.loading = false;
       file.size = sizeInMB(fileStats?.size);
-      hydrateRequestWithUuid(file.data, pathname);
+      hydrateRequestWithUuid(data, pathname);
 
       if (sender) {
         sender('main:collection-tree-updated', 'addFile', file);

@@ -236,7 +236,7 @@ const registerWsEventHandlers = (): void => {
         runtimeVariables,
         processEnvVars: preparedRequest.processEnvVars,
         collectionPath: collection.pathname,
-        globalEnvironmentVariables: collection.globalEnvironmentVariables
+        globalEnvironmentVariables: collection.globalEnvironmentVariables || {}
       });
 
       const { httpsAgentRequestFields } = certsAndProxyConfig;

@@ -928,7 +928,7 @@
     "copy:ui": "node scripts/copy-ui.js",
     "copy:packages": "node scripts/copy-packages.js",
     "lint": "eslint src",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tests/e2e",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/extension && tsc --noEmit -p tests/e2e",
     "package": "npx @vscode/vsce package --no-dependencies",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -20,7 +20,8 @@ export type Type = 'request' | 'folder' | 'collection';
 export type RequestType = 'HTTP' | 'GRAPHQL' | 'GRPC' | 'WS' | 'APP';
 type EntityParams =
   | [type: 'request', requestMethod: RequestMethod, requestType: RequestType]
-  | [type: 'folder' | 'collection'];
+  | [type: 'folder']
+  | [type: 'collection'];
 
 export interface CollectionRoot {
   uid: string;
@@ -420,7 +421,7 @@ export class NativeSidebarViewProvider implements vscode.TreeDataProvider<Entity
     const roots: Candidate[] = [];
     for (const key of [...configByDir.keys()].sort()) {
       const candidate = configByDir.get(key);
-      if (!roots.some((root) => isInside(candidate.dir, root.dir))) {
+      if (candidate && !roots.some((root) => isInside(candidate.dir, root.dir))) {
         roots.push(candidate);
       }
     }
@@ -618,7 +619,7 @@ export class NativeSidebarViewProvider implements vscode.TreeDataProvider<Entity
       // Metadata only: the tree needs the type, name, seq and method, not the whole request.
       const content = stripDirtyMarker(await readText(uri));
       const parsed = parseFileMeta(content, format) as { type?: string; name?: unknown; request?: { method?: string } } | null;
-      const requestType = REQUEST_TYPES[parsed?.type];
+      const requestType = parsed?.type ? REQUEST_TYPES[parsed.type] : undefined;
 
       if (!requestType) {
         // Not a request (e.g. an unrelated .yml file in a yml collection).
@@ -794,6 +795,10 @@ export class Entity extends vscode.TreeItem {
       case 'folder':
         return `Folder ${this.label}`;
       case 'request': {
+        if (!requestType) {
+          return `Request ${this.label}`;
+        }
+
         const kind: Record<RequestType, string> = {
           HTTP: `HTTP ${requestMethod} request`,
           GRAPHQL: 'GraphQL request',
