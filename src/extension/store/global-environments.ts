@@ -1,21 +1,8 @@
 import * as vscode from 'vscode';
-import { valueToString, parseValueByDataType, BrunoVariableDataType } from '@usebruno/common/utils';
+import { valueToString, parseValueByDataType } from '@usebruno/common/utils';
+import type { EnvironmentVariable, GlobalEnvironment } from '@bruno-types';
 import { environmentSchema } from '@usebruno/schema';
 import { encryptStringSafe, decryptStringSafe } from '../utils/encryption';
-
-interface EnvironmentVariable {
-  name: string;
-  value: string | number | boolean | Record<string, unknown> | null;
-  secret?: boolean;
-  type?: string;
-  dataType?: BrunoVariableDataType;
-}
-
-interface GlobalEnvironment {
-  uid: string;
-  name: string;
-  variables: EnvironmentVariable[];
-}
 
 let extensionContext: vscode.ExtensionContext | null = null;
 

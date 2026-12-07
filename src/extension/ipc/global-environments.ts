@@ -1,22 +1,9 @@
 
+import type { Environment, EnvironmentVariable } from '@bruno-types';
 import { registerHandler, broadcastToAllWebviews } from './handlers';
 import { globalEnvironmentsStore } from '../store/global-environments';
 import { sanitizeName } from '../../utils/regex';
 import { generateUniqueName } from '../utils/filesystem';
-
-interface EnvironmentVariable {
-  uid?: string;
-  name: string;
-  value: string;
-  secret?: boolean;
-  enabled?: boolean;
-}
-
-interface Environment {
-  uid: string;
-  name: string;
-  variables: EnvironmentVariable[];
-}
 
 interface CreateEnvironmentParams {
   uid: string;

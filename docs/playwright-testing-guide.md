@@ -28,7 +28,7 @@ A test server (`tests/e2e/server/index.ts`) starts with the run and serves the e
 ## Prerequisites
 
 - Node 22 and `npm ci`.
-- A built extension: `npm run build`, or `node esbuild.extension.mjs` for the extension host and `npm run build:webview` for the webview. The tests load `dist/`, so rebuild after every change to `src/` or the tests run yesterday's code.
+- A built extension: `npm run build`, or `node esbuild.extension.mjs` for the extension host and `npm run build:webview` for the webview and the light screens. The tests load `dist/`, so rebuild after every change to `src/` or the tests run yesterday's code.
 - Docker, only for the OAuth2 tests.
 - OpenSSL on `PATH`: the test server generates the client-certificate (mTLS) certificates with `openssl` when it starts, so without it every run fails with `Error: spawnSync openssl ENOENT`. macOS and most Linux distributions ship it. On Windows, Git for Windows includes one; check with `Test-Path "C:\Program Files\Git\usr\bin\openssl.exe"` and, if it returns `True`, add the folder for the session with `$env:Path = "C:\Program Files\Git\usr\bin;$env:Path"` (or permanently under **Edit environment variables for your account** → **Path**), then confirm with `openssl version`. Otherwise install OpenSSL and add the folder holding `openssl.exe` to `PATH`.
 - Nothing else: the VS Code download and the test server are handled by the run.

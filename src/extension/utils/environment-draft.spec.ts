@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Environment, EnvironmentVariable } from '@bruno-types';
+import type { Environment, EnvironmentVariable } from '../../bruno-types';
 import { isDraftModified, prepareDraftSave, resolveSelectedEnvironment } from './environment-draft';
 
 const uid = (prefix: string) => prefix.padEnd(21, 'a');

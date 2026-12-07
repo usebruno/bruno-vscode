@@ -16,14 +16,15 @@ store is being reduced with a view to removing it, and `retainContextWhenHidden`
 panel) is to be dropped as the host takes over, so a webview must be rebuildable from host state.
 Existing code is not wrong, but **new code must not deepen the webview, Redux or retained-context
 dependency**: new state lives in the host and reaches a webview as a message; a new screen is
-native, or a light webview the host can rebuild on demand. What to do and what to flag:
-`.claude/rules/extension-host.md` and `.claude/rules/webview.md`.
+native, or a light webview the host can rebuild on demand (`src/webview/screens`). What to do and
+what to flag: `.claude/rules/extension-host.md`, `.claude/rules/webview.md` and
+`.claude/rules/screens.md`.
 
 ## Quick commands
 
 ```bash
-npm run build            # extension (esbuild) + webview (rsbuild) into dist/
-npm run dev              # both in watch mode (POSIX shells; on Windows run dev:extension and dev:webview in two terminals); then F5 "Run Bruno Extension"
+npm run build            # extension (esbuild) + webview (rsbuild: the full app and the light screens) into dist/
+npm run dev              # both in watch mode (POSIX shells; on Windows run dev:extension and the two halves of dev:webview in separate terminals); then F5 "Run Bruno Extension"
 npm run typecheck        # tsc for src/ and for tests/e2e (CI runs this)
 npm run test             # vitest unit tests, src/**/*.{spec,test}.ts (CI runs this)
 npm run test:e2e -- tests/e2e/sidebar/sidebar-actions.test.ts   # one Playwright spec
@@ -61,6 +62,10 @@ read by hand against `CODING_STANDARDS.md`: match the surrounding file.
 - **Webview**: React 19, Redux Toolkit **1.x**, react-redux **7**, styled-components **5**,
   Tailwind 3, CodeMirror **5**; rsbuild aliases (`components/`, `utils/`, …) and `@usebruno/*`
   shims in `src/webview/shims/`. Full map: `.claude/reference/architecture.md`.
+- **Light screens**: `src/webview/screens/<screen>/`, one small bundle each
+  (`rsbuild.screens.config.mjs` → `dist/screens/`), Tailwind only, nothing imported from the rest
+  of `src/webview`. The hosting panel (`src/extension/panels/global-environments-screen.ts`)
+  holds the state and sends it whole.
 - **`@usebruno/*` packages** pin each other at exact versions: bump the whole set together (CI
   fails on a nested copy in `package-lock.json`).
 
@@ -72,8 +77,9 @@ Full list: `CODING_STANDARDS.md` (CodeRabbit reads it too, via `.coderabbit.yaml
   `if (x) return;`.
 - Use the binding already in scope; no helper or label map for a one-liner. No refactors, renames
   or whitespace churn the task did not ask for; no `cloneDeep` in new code.
-- Webview: import hooks by name (never `React.useX`), avoid `useEffect`, Tailwind for layout and
-  the styled-components `theme` for colours, a unique `data-testid` per rendered item.
+- React: import hooks by name (never `React.useX`), avoid `useEffect`, a unique `data-testid` per
+  rendered item. Styling: a light screen is Tailwind only, on the VS Code theme palette; the full
+  app keeps Tailwind for layout and the styled-components `theme` for colours.
 - A rename, move or delete updates every doc, comment, JSDoc and `.coderabbit.yaml` line that
   named the old thing.
 
@@ -81,7 +87,7 @@ Full list: `CODING_STANDARDS.md` (CodeRabbit reads it too, via `.coderabbit.yaml
 
 Path-scoped rules in `.claude/rules/` attach when you touch matching files: `extension-host.md`
 (VS Code API lifecycles, prompts, tree view, protocol, contributions), `webview.md` (boundaries,
-store, protocol, test ids), `app-parity.md` (desktop-app behaviour, `@usebruno/*` reuse, shared
+store, protocol, test ids), `screens.md` (light screens), `app-parity.md` (desktop-app behaviour, `@usebruno/*` reuse, shared
 types), `cross-platform.md` (URI schemes, paths, CRLF, child processes), `testing.md` (Playwright
 e2e: fixtures, combined tests, drivers vs assertions, VS Code pitfalls), `conventions.md`
 (readability, comments, replacement and pre-submit hygiene).

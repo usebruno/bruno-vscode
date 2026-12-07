@@ -1,0 +1,40 @@
+/*
+ * The stylesheet every light screen starts from. A screen's content security policy allows no
+ * inline styles, so everything else is a Tailwind class.
+ */
+
+/* The screens' own Tailwind config, in place of the full app's that postcss.config.js would use */
+@config "../../../tailwind.screens.config.mjs";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  /* VS Code gives a webview's body side padding; it already sets the theme's text colour, background and font */
+  body {
+    padding: 0;
+  }
+
+  /* Tailwind's reset paints placeholders a fixed grey, under these same selectors */
+  input::placeholder,
+  textarea::placeholder {
+    color: theme('colors.input-placeholderForeground');
+  }
+}
+
+/*
+ * Checkboxes, scrollbars and other native controls draw dark in the themes VS Code marks as dark.
+ * Outside a layer on purpose: Tailwind drops a layer's rule when its classes are not in the
+ * source, and VS Code adds these to the body at run time.
+ */
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+  color-scheme: dark;
+}

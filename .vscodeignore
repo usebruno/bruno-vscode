@@ -3,9 +3,11 @@ src/**
 scripts/**
 .yarnrc.yml
 esbuild.extension.mjs
+rsbuild.screens.config.mjs
 rsbuild.webview.config.mjs
 postcss.config.js
 tailwind.config.js
+tailwind.screens.config.mjs
 tsconfig.json
 tsconfig.extension.json
 tsconfig.webview.json

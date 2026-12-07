@@ -180,6 +180,19 @@
         "when": "bruno.sidebar.empty"
       }
     ],
+    "configuration": {
+      "title": "Bruno",
+      "properties": {
+        "bruno.experimental.lightGlobalEnvironments": {
+          "type": "boolean",
+          "default": false,
+          "tags": [
+            "experimental"
+          ],
+          "description": "Open Global Environments in the new lightweight screen instead of the full Bruno app. Work in progress: for now the screen only shows the environments and their variables."
+        }
+      }
+    },
     "commands": [
       {
         "command": "bruno.switchFileEditor",
@@ -846,10 +859,10 @@
     "build": "npm run build:extension && npm run build:webview",
     "build:extension": "node esbuild.extension.mjs",
     "build:method-icons": "node scripts/build-method-icons.mjs",
-    "build:webview": "rsbuild build -c rsbuild.webview.config.mjs",
+    "build:webview": "rsbuild build -c rsbuild.webview.config.mjs && rsbuild build -c rsbuild.screens.config.mjs",
     "dev": "npm run dev:extension & npm run dev:webview",
     "dev:extension": "node esbuild.extension.mjs --watch",
-    "dev:webview": "rsbuild dev -c rsbuild.webview.config.mjs",
+    "dev:webview": "rsbuild dev -c rsbuild.webview.config.mjs & rsbuild build --watch -c rsbuild.screens.config.mjs",
     "copy:ui": "node scripts/copy-ui.js",
     "copy:packages": "node scripts/copy-packages.js",
     "lint": "eslint src",
@@ -885,6 +898,7 @@
     "@types/styled-components": "^5.1.26",
     "@types/uuid": "^10.0.0",
     "@types/vscode": "^1.80.0",
+    "@types/vscode-webview": "^1.57.5",
     "@typescript-eslint/eslint-plugin": "^7.0.0",
     "@typescript-eslint/parser": "^7.0.0",
     "@vitest/coverage-v8": "^4.1.2",
@@ -924,6 +938,7 @@
     "axios": "^1.8.3",
     "axios-ntlm": "^1.4.6",
     "classnames": "^2.3.1",
+    "clsx": "^2.1.1",
     "codemirror": "^5.65.3",
     "codemirror-graphql": "2.1.1",
     "cookie": "^0.6.0",

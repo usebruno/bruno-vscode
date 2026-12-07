@@ -16,9 +16,12 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
 - **A new screen is native first**: a tree view, quick pick, input box, VS Code dialog, status bar
   item, or a custom editor over a `TextDocument`. The native sidebar
   (`views/NativeSidebarViewProvider.ts` + `commands/sidebar-commands.ts`) is the reference.
-- **Otherwise a light webview**: the host sends the data it renders, the webview posts user actions
-  back, and the host can send everything again on `onDidChangeViewState` when the panel becomes
-  visible, so the panel is rebuildable without `retainContextWhenHidden`.
+- **Otherwise a light webview** (`src/webview/screens`, `.claude/rules/screens.md`): the host sends the
+  data it renders, the webview posts user actions back, and the panel is created without
+  `retainContextWhenHidden`. VS Code destroys the webview when its tab is hidden and loads it
+  again when shown; each load posts `<screen>:ready` and the host answers with the whole state.
+  `panels/global-environments-screen.ts` is the reference. Such a panel is not registered with
+  `stateManager`, so the full app's broadcasts do not reach it.
 - **Flag** a new `retainContextWhenHidden`, a new panel whose content exists only in the webview,
   and new state the host could hold but a webview keeps for itself. The seven existing retained
   panels (`panels/*`, and the custom editor, whose option is set where `extension.ts` registers

@@ -15,7 +15,8 @@ Review the diff against **`.claude/rules/webview.md`** and **`CODING_STANDARDS.m
   a payload type or union that exists in `src/utils` / `src/bruno-types`; a retry loop waiting
   for a collection instead of the existing loaded-collection helper in `useIpcEvents.ts`.
 - **blocker** — a `useEffect` that could be derived state, a handler or a custom hook; a
-  hardcoded colour instead of the styled-components `theme` prop; a namespaced hook
+  hardcoded colour instead of the styled-components `theme` prop (under `src/webview/screens`:
+  a colour from outside the Tailwind palette, `.claude/rules/screens.md`); a namespaced hook
   (`React.useX`); a component mixing controlled and uncontrolled state; a hook after a
   conditional return.
 - **suggestion** — a selector or middleware that iterates items without handling transient items
