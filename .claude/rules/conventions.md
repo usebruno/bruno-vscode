@@ -81,7 +81,7 @@ raising:
 
 ## Before you call it done
 
-- `npm run typecheck` (both tsconfigs) and `npm run test` for the area you touched.
+- `npm run typecheck` (all three tsconfigs) and `npm run test` for the area you touched.
 - For a UI or driver change, the targeted e2e spec(s) — never the whole suite — rebuilt from
   `dist/` first; name them in the hand-over.
 - **Changed a return value or payload shape?** Other specs assert it too.

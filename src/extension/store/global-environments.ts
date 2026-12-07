@@ -162,7 +162,7 @@ class GlobalEnvironmentsStore {
     this.setGlobalEnvironments(globalEnvironments);
   }
 
-  selectGlobalEnvironment({ environmentUid }: { environmentUid: string }): void {
+  selectGlobalEnvironment({ environmentUid }: { environmentUid: string | null }): void {
     const globalEnvironments = this.getGlobalEnvironments();
     const environment = globalEnvironments.find((env) => env?.uid === environmentUid);
     if (environment) {

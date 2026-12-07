@@ -89,7 +89,7 @@ export const generateCodeVerifier = (): string => {
 };
 
 // Uses the user-configured state as-is if set, otherwise a cryptographically random value.
-export const generateOAuthState = (userState?: string): string => {
+export const generateOAuthState = (userState?: string | null): string => {
   const trimmedUserState = userState?.trim();
   return trimmedUserState ? trimmedUserState : crypto.randomBytes(16).toString('hex')
 };

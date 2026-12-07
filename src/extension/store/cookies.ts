@@ -166,7 +166,9 @@ class CookiesStore {
     try {
       // Use type assertion as fromJSON exists but types may not include it
       const cookie = (Cookie as unknown as { fromJSON: (json: unknown) => Cookie | null }).fromJSON(rawCookie);
-      if (!cookie) return;
+      if (!cookie?.domain) {
+        return;
+      }
 
       const protocol = cookie.secure ? 'https' : 'http';
       const domain = cookie.domain.startsWith('.') ? cookie.domain.slice(1) : cookie.domain;

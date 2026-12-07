@@ -334,7 +334,7 @@ function upgradeBrunoExport(collection: BrunoExport): ImportedCollection {
         upgradeRequest(item.type, item.request);
 
         for (const example of item.examples ?? []) {
-          if (isLegacyRequestType(example.type)) {
+          if (example.type && isLegacyRequestType(example.type)) {
             example.type = `${example.type}-request`;
             upgradeRequest(example.type, example.request);
           }
@@ -410,7 +410,9 @@ export async function writeCollection(
     brunoConfig: collection.brunoConfig
   });
 
-  const environments = (collection.environments ?? []).filter((env) => env.name && env.variables);
+  const environments = (collection.environments ?? []).filter(
+    (env): env is ImportedEnvironment & { name: string } => Boolean(env.name && env.variables)
+  );
   if (environments.length > 0) {
     const envDir = vscode.Uri.joinPath(dir, 'environments');
     await vscode.workspace.fs.createDirectory(envDir);

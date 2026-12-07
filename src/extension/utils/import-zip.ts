@@ -117,7 +117,7 @@ function findCollectionRoot(
     [...names]
       //matches a path with at most one directory level
       .map((name) => /^(?:([^/]+)\/)?[^/]+$/.exec(name))
-      .filter(Boolean)
+      .filter((match) => match !== null)
       .map((match) => (match[1] ? `${match[1]}/` : ''))
   );
 

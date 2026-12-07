@@ -257,7 +257,7 @@ const registerGrpcEventHandlers = (): void => {
         runtimeVariables,
         processEnvVars: preparedRequest.processEnvVars,
         collectionPath: collection.pathname,
-        globalEnvironmentVariables: collection.globalEnvironmentVariables
+        globalEnvironmentVariables: collection.globalEnvironmentVariables || {}
       });
 
       await configureRequest(
@@ -402,7 +402,7 @@ const registerGrpcEventHandlers = (): void => {
         runtimeVariables,
         processEnvVars: preparedRequest.processEnvVars,
         collectionPath: collection.pathname,
-        globalEnvironmentVariables: collection.globalEnvironmentVariables
+        globalEnvironmentVariables: collection.globalEnvironmentVariables || {}
       });
 
       await configureRequest(

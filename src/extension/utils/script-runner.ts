@@ -94,8 +94,8 @@ const emitScriptTestResults = (
 
 const emitScriptVariableUpdates = (
   result: {
-    envVariables?: Record<string, unknown>;
-    runtimeVariables?: Record<string, unknown>;
+    envVariables?: Record<string, unknown> | null;
+    runtimeVariables?: Record<string, unknown> | null;
     collectionVariables?: unknown;
     globalEnvironmentVariables?: unknown;
   },
