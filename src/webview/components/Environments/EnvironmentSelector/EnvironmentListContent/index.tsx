@@ -1,17 +1,5 @@
-import React from 'react';
 import { IconPlus, IconDownload, IconSettings } from '@tabler/icons';
 import ToolHint from 'components/ToolHint';
-
-interface EnvironmentListContentProps {
-  environments: unknown[];
-  activeEnvironmentUid?: boolean;
-  description?: React.ReactNode;
-  onEnvironmentSelect?: (...args: unknown[]) => void;
-  onSettingsClick?: (...args: unknown[]) => void;
-  onCreateClick?: (...args: unknown[]) => void;
-  onImportClick?: (...args: unknown[]) => void;
-}
-
 
 const EnvironmentListContent = ({
   environments,

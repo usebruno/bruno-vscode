@@ -136,8 +136,8 @@ export const fetchNotifications = ({ currentVersion }: { currentVersion: string 
     }
 
     ipcRenderer
-      .invoke('renderer:fetch-notifications')
-      .then((notifications: Notification[] | null) => {
+      .invoke<Notification[] | null>('renderer:fetch-notifications')
+      .then((notifications) => {
         const filteredNotifications = filterNotificationsByVersion(notifications, currentVersion);
         dispatch(setNotifications({ notifications: filteredNotifications }));
         dispatch(setFetchingStatus({ fetching: false }));

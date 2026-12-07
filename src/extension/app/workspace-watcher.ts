@@ -43,8 +43,8 @@ interface WorkspaceConfig {
     name?: string;
     type?: string;
   };
-  name?: string;
-  type?: string;
+  name?: string | undefined;
+  type?: string | undefined;
   collections?: string[];
   specs?: Array<{ name: string; path: string }>;
   apiSpecs?: Array<{ name: string; path: string }>;

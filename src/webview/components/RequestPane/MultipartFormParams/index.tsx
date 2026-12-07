@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import { useCallback } from 'react';
 import get from 'lodash/get';
 import { useDispatch } from 'react-redux';
 import { useTheme } from 'providers/Theme';
@@ -14,13 +14,6 @@ import { sendRequest, saveRequest } from 'providers/ReduxStore/slices/collection
 import EditableTable from 'components/EditableTable';
 import StyledWrapper from './StyledWrapper';
 import path from 'utils/common/path';
-
-
-interface MultipartFormParamsProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const MultipartFormParams = ({
   item,
@@ -51,7 +44,7 @@ const MultipartFormParams = ({
     }));
   }, [dispatch, collection.uid, item.uid]);
 
-  const handleBrowseFiles = useCallback((row: any, onChange: any) => {
+  const handleBrowseFiles = useCallback((row: any) => {
     (dispatch(browseFiles([], ['multiSelections'])) as unknown as Promise<string[]>)
       .then((filePaths: string[]) => {
         const processedPaths = filePaths.map((filePath: any) => {
@@ -178,7 +171,7 @@ const MultipartFormParams = ({
             {!hasTextValue && !isLastEmptyRow && (
               <button
                 className="upload-btn ml-1"
-                onClick={() => handleBrowseFiles(row, onChange)}
+                onClick={() => handleBrowseFiles(row)}
                 title="Select file"
               >
                 <IconUpload size={16} />
@@ -194,7 +187,6 @@ const MultipartFormParams = ({
       placeholder: 'Auto',
       width: '20%',
       render: ({
-        row,
         value,
         onChange,
         isLastEmptyRow

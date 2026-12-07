@@ -11,7 +11,7 @@ interface DotEnvTableViewProps {
   onNameChange: (index: number, e: React.ChangeEvent<HTMLInputElement>) => void;
   onNameBlur: (index: number) => void;
   onNameKeyDown: (index: number, e: React.KeyboardEvent<HTMLInputElement>) => void;
-  onRemoveVar: (uid: string) => void;
+  onRemoveVar: (uid: string | undefined) => void;
   onSave: () => void;
   onReset: () => void;
   isSaving: boolean;

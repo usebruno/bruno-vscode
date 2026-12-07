@@ -1,21 +1,14 @@
 import { IconFilter, IconX } from '@tabler/icons';
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { useRef } from 'react';
 import { useState } from 'react';
 import { Tooltip as ReactInfotip } from 'react-tooltip';
 
-interface QueryResultFilterProps {
-  filter?: unknown;
-  onChange?: (...args: unknown[]) => void;
-  mode: unknown;
-}
-
 const QueryResultFilter = ({
-  filter,
   onChange,
   mode
 }: any) => {
-  const inputRef = useRef(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [isExpanded, toggleExpand] = useState(false);
 
   const handleFilterClick = () => {
@@ -47,7 +40,7 @@ const QueryResultFilter = ({
       return '/store/books//author';
     }
 
-    return null;
+    return undefined;
   }, [mode]);
 
   return (

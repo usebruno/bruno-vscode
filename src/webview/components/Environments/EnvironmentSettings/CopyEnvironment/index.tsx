@@ -8,14 +8,6 @@ import toast from 'react-hot-toast';
 import { useDispatch } from 'react-redux';
 import * as Yup from 'yup';
 
-interface CopyEnvironmentProps {
-  collection: unknown;
-  environment: unknown;
-  onClose?: (...args: unknown[]) => void;
-  isGlobal?: boolean;
-}
-
-
 const CopyEnvironment = ({
   collection,
   environment,

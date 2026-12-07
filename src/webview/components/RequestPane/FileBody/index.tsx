@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { get, cloneDeep, isArray } from 'lodash';
+import { useState } from 'react';
+import { get, cloneDeep } from 'lodash';
 import { IconTrash } from '@tabler/icons';
 import { useDispatch } from 'react-redux';
 import { useTheme } from 'providers/Theme';
@@ -8,12 +8,6 @@ import { sendRequest, saveRequest } from 'providers/ReduxStore/slices/collection
 import StyledWrapper from './StyledWrapper';
 import FilePickerEditor from 'components/FilePickerEditor/index';
 import SingleLineEditor from 'components/SingleLineEditor/index';
-
-interface FileBodyProps {
-  item: unknown;
-  collection?: React.ReactNode;
-}
-
 
 const FileBody = ({
   item,
@@ -93,7 +87,7 @@ const FileBody = ({
         </thead>
         <tbody>
           {params && params.length
-            ? params.map((param: any, index: any) => {
+            ? params.map((param: any) => {
                 return (
                   <tr key={param.uid}>
                     <td>

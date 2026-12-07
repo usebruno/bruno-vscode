@@ -1,11 +1,9 @@
-import React from 'react';
 import path from 'path';
 import {
   createWorkspace,
   removeWorkspace,
   setActiveWorkspace,
   updateWorkspace,
-  addCollectionToWorkspace,
   removeCollectionFromWorkspace,
   updateWorkspaceLoadingState
 } from '../workspaces';
@@ -309,7 +307,7 @@ export const workspaceOpenedEvent = (workspacePath: any, workspaceUid: any, work
   };
 };
 
-export const workspaceConfigUpdatedEvent = (workspacePath: any, workspaceUid: any, workspaceConfig: any = {}) => {
+export const workspaceConfigUpdatedEvent = (_workspacePath: any, workspaceUid: any, workspaceConfig: any = {}) => {
   return async (dispatch: any, getState: any) => {
     if (!workspaceConfig) {
       return;
@@ -379,7 +377,7 @@ export const saveWorkspaceDocs = (workspaceUid: any, docs: any) => {
   };
 };
 
-export const createCollectionInWorkspace = (collectionName: any, collectionFolderName: any, collectionLocation: any, workspaceUid: any) => {
+export const createCollectionInWorkspace = (collectionName: any, collectionFolderName: any, _collectionLocation: any, workspaceUid: any) => {
   return async (dispatch: any, getState: any) => {
     const currentWorkspace = getState().workspaces.workspaces.find((w: any) => w.uid === workspaceUid);
     if (!currentWorkspace) {
@@ -404,7 +402,7 @@ const handleWorkspaceAction = async (action: any, workspaceUid: any, ...args: an
     return true;
   } catch (error) {
     const actionName = action.name.replace('renderer:', '').replace('-', ' ');
-    toast.error(error.message || `Failed to ${actionName} workspace`);
+    toast.error((error instanceof Error && error.message) || `Failed to ${actionName} workspace`);
     throw error;
   }
 };
@@ -446,7 +444,7 @@ export const closeWorkspaceAction = (workspaceUid: any) => {
       await ipcRenderer.invoke('renderer:close-workspace', workspace.pathname);
       dispatch(removeWorkspace(workspaceUid));
     } catch (error) {
-      toast.error(error.message || 'Failed to close workspace');
+      toast.error((error instanceof Error && error.message) || 'Failed to close workspace');
       throw error;
     }
   };
@@ -611,7 +609,7 @@ export const copyWorkspaceEnvironment = (workspaceUid: any, environmentUid: any,
 };
 
 export const exportWorkspaceAction = (workspaceUid: any) => {
-  return async (dispatch: any, getState: any) => {
+  return async (_dispatch: any, getState: any) => {
     try {
       const { workspaces } = getState().workspaces;
       const workspace = workspaces.find((w: any) => w.uid === workspaceUid);

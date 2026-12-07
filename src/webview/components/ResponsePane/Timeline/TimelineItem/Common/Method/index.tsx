@@ -1,11 +1,6 @@
 import { useMemo } from 'react';
 import { useTheme } from 'providers/Theme';
 
-interface MethodProps {
-  method?: React.ReactNode;
-}
-
-
 const Method = ({
   method
 }: any) => {

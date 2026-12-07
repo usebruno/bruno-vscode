@@ -6,19 +6,9 @@ import { parseParamsFromUrl, parsePathParams, splitOnFirst, type PathParam } fro
 export { parseParamsFromUrl, parsePathParams, splitOnFirst };
 
 interface InterpolateUrlParams {
-  url: string;
+  url: string | null | undefined;
   variables: Record<string, unknown>;
 }
-
-const hasLength = (str: string | null | undefined): boolean => {
-  if (!str || !str.length) {
-    return false;
-  }
-
-  const trimmed = str.trim();
-
-  return trimmed.length > 0;
-};
 
 export const isValidUrl = (url: string): boolean => {
   try {

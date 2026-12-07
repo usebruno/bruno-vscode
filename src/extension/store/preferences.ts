@@ -258,7 +258,7 @@ export const preferencesUtil = {
   getResponsePaneOrientation: (): 'horizontal' | 'vertical' => {
     return get(getPreferences(), 'layout.responsePaneOrientation', 'horizontal');
   },
-  getSystemProxyEnvVariables: (): { http_proxy?: string; https_proxy?: string; no_proxy?: string } => {
+  getSystemProxyEnvVariables: (): { http_proxy?: string | undefined; https_proxy?: string | undefined; no_proxy?: string | undefined } => {
     const { http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, no_proxy, NO_PROXY } = process.env;
     return {
       http_proxy: http_proxy || HTTP_PROXY,

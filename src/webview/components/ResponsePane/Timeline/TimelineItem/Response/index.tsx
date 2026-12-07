@@ -1,4 +1,3 @@
-import React from 'react';
 import { useTheme } from 'providers/Theme';
 import { formatSize } from 'utils/common/index';
 import BodyBlock from '../Common/Body/index';

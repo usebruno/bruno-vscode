@@ -1,5 +1,5 @@
 
-import { ScriptRuntime, VarsRuntime, TestRuntime, AssertRuntime, ScriptResult, TestResult, VarsResult, formatErrorWithContextV2 } from '@usebruno/js';
+import { ScriptRuntime, VarsRuntime, TestRuntime, AssertRuntime, ScriptResult, VarsResult, formatErrorWithContextV2 } from '@usebruno/js';
 import get from 'lodash/get';
 import isEqual from 'lodash/isEqual';
 import { sendToWebview, broadcastToAllWebviews } from '../ipc/handlers';
@@ -31,15 +31,15 @@ interface ScriptContext {
 
 interface ScriptRunResult {
   success: boolean;
-  skipRequest?: boolean;
-  stopExecution?: boolean;
-  nextRequestName?: string;
-  envVariables?: Record<string, unknown> | null;
-  runtimeVariables?: Record<string, unknown> | null;
-  collectionVariables?: Record<string, unknown> | null;
-  globalEnvironmentVariables?: Record<string, unknown> | null;
-  error?: string;
-  errorContext?: ScriptErrorContext | null;
+  skipRequest?: boolean | undefined;
+  stopExecution?: boolean | undefined;
+  nextRequestName?: string | undefined;
+  envVariables?: Record<string, unknown> | null | undefined;
+  runtimeVariables?: Record<string, unknown> | null | undefined;
+  collectionVariables?: Record<string, unknown> | null | undefined;
+  globalEnvironmentVariables?: Record<string, unknown> | null | undefined;
+  error?: string | undefined;
+  errorContext?: ScriptErrorContext | null | undefined;
 }
 
 interface TestRunResult {
@@ -50,7 +50,7 @@ interface TestRunResult {
     passed: boolean;
     error?: string;
   }>;
-  stopExecution?: boolean;
+  stopExecution?: boolean | undefined;
   error?: string;
   errorContext?: ScriptErrorContext | null;
 }
@@ -176,7 +176,7 @@ export const runPreRequestScript = async (
 
   try {
     const scriptRuntime = new ScriptRuntime({
-      runtime: context.scriptingConfig?.runtime
+      ...(context.scriptingConfig?.runtime !== undefined && { runtime: context.scriptingConfig.runtime })
     });
 
     const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid);
@@ -267,7 +267,7 @@ export const runPostResponseVars = (
 
   try {
     const varsRuntime = new VarsRuntime({
-      runtime: context.scriptingConfig?.runtime
+      ...(context.scriptingConfig?.runtime !== undefined && { runtime: context.scriptingConfig.runtime })
     });
 
     const envVarsBefore = { ...context.envVars };
@@ -312,7 +312,7 @@ export const runPostResponseScript = async (
 
   try {
     const scriptRuntime = new ScriptRuntime({
-      runtime: context.scriptingConfig?.runtime
+      ...(context.scriptingConfig?.runtime !== undefined && { runtime: context.scriptingConfig.runtime })
     });
 
     const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid);
@@ -378,7 +378,7 @@ export const runTests = async (
 
   try {
     const testRuntime = new TestRuntime({
-      runtime: context.scriptingConfig?.runtime
+      ...(context.scriptingConfig?.runtime !== undefined && { runtime: context.scriptingConfig.runtime })
     });
 
     const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid);
@@ -456,7 +456,7 @@ export const runAssertions = (
 
   try {
     const assertRuntime = new AssertRuntime({
-      runtime: context.scriptingConfig?.runtime
+      ...(context.scriptingConfig?.runtime !== undefined && { runtime: context.scriptingConfig.runtime })
     });
 
     // AssertRuntime.runAssertions signature:

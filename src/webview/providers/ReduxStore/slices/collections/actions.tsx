@@ -1,4 +1,3 @@
-import React from 'react';
 import { collectionSchema, environmentSchema, itemSchema } from '@usebruno/schema';
 import { extractPromptVariables, getDataTypeFromValue } from '@usebruno/common/utils';
 import { REQUEST_TYPES } from 'utils/common/constants';
@@ -14,13 +13,6 @@ import { variableNameRegex } from 'utils/common/regex';
 
 /** Redux thunk action creator type */
 type ThunkAction<R = void> = (dispatch: AppDispatch, getState: () => RootState) => R;
-
-/** Item with optional items array (folder or collection) */
-interface ItemContainer {
-  items?: AppItem[];
-  pathname?: string;
-  [key: string]: unknown;
-}
 
 /** Dragged item in drag-and-drop operations */
 interface DraggedItem {
@@ -139,7 +131,6 @@ import {
   findItemInCollection,
   findParentItemInCollection,
   isItemAFolder,
-  refreshUidsInItem,
   isItemARequest,
   getAllVariables,
   transformRequestToSaveToFilesystem,
@@ -156,7 +147,6 @@ import {
   removeCollection as _removeCollection,
   selectEnvironment as _selectEnvironment,
   sortCollections as _sortCollections,
-  updateCollectionMountStatus,
   moveCollection,
   requestCancelled,
   resetRunResults,
@@ -193,7 +183,6 @@ import {
   findCollectionByPathname,
   findEnvironmentInCollectionByName,
   getReorderedItemsInTargetDirectory,
-  resetSequencesInFolder,
   getReorderedItemsInSourceDirectory,
   calculateDraggedItemNewPathname,
   transformFolderRootToSave,
@@ -208,25 +197,6 @@ import { getPromptScannableBody, getPromptScannableParams } from 'utils/prompt-v
 import { addTab } from 'providers/ReduxStore/slices/tabs';
 import { updateSettingsSelectedTab } from './index';
 import { saveGlobalEnvironment } from 'providers/ReduxStore/slices/global-environments';
-
-interface generateUniqueNameProps {
-  newName?: unknown;
-  newFilename?: unknown;
-  itemUid?: string;
-  collectionUid?: string;
-  targetDirname?: unknown;
-  sourcePathname?: unknown;
-  targetItem?: unknown;
-  draggedItem: unknown;
-  dropType?: unknown;
-  itemsToResequence?: unknown[];
-  name?: (...args: unknown[]) => unknown;
-  variables?: unknown[];
-  persistentEnvVariables?: boolean;
-  pathname?: unknown;
-  collectionPathname?: unknown;
-  brunoConfig?: unknown;
-}
 
 const isYmlCollection = (collection: any): boolean =>
   collection?.format === 'yml' || Boolean(collection?.brunoConfig?.opencollection);
@@ -266,7 +236,7 @@ const generateUniqueName = (originalName: string, existingItems: any[], isFolder
   };
 };
 
-export const renameCollection = (newName: string, collectionUid: string): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+export const renameCollection = (newName: string, collectionUid: string): ThunkAction<Promise<unknown>> => (_dispatch, getState) => {
   const state = getState();
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
 
@@ -375,7 +345,7 @@ interface ItemToSave {
   [key: string]: unknown;
 }
 
-export const saveMultipleRequests = (items: ItemToSave[]): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+export const saveMultipleRequests = (items: ItemToSave[]): ThunkAction<Promise<unknown>> => (_dispatch, getState) => {
   const state = getState();
   const { collections } = state.collections;
 
@@ -439,7 +409,7 @@ export const saveCollectionRoot = (collectionUid: string): ThunkAction<Promise<u
 export const saveFolderRoot = (collectionUid: string, folderUid: string, silent = false): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
   const state = getState();
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
-  const folder = findItemInCollection(collection, folderUid);
+  const folder = collection ? findItemInCollection(collection, folderUid) : undefined;
 
   return new Promise((resolve, reject) => {
     if (!collection) {
@@ -579,7 +549,7 @@ export const saveMultipleFolders = (folderDrafts: FolderDraftInfo[]): ThunkActio
   });
 };
 
-export const sendCollectionOauth2Request = (collectionUid: string, itemUid: string): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+export const sendCollectionOauth2Request = (collectionUid: string, _itemUid: string): ThunkAction<Promise<unknown>> => (_dispatch, getState) => {
   const state = getState();
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
@@ -599,8 +569,8 @@ export const sendCollectionOauth2Request = (collectionUid: string, itemUid: stri
 
     const environment = findEnvironmentInCollection(collectionCopy, collection.activeEnvironmentUid);
 
-    _sendCollectionOauth2Request(collectionCopy, environment, collectionCopy.runtimeVariables)
-      .then((response: IpcResponse) => {
+    (_sendCollectionOauth2Request(collectionCopy, environment, collectionCopy.runtimeVariables) as Promise<IpcResponse>)
+      .then((response) => {
         if (response?.data?.error) {
           toast.error(String(response.data.error));
         } else {
@@ -615,7 +585,7 @@ export const sendCollectionOauth2Request = (collectionUid: string, itemUid: stri
   });
 };
 
-export const wsConnectOnly = (item: AppItem, collectionUid: string): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+export const wsConnectOnly = (item: AppItem, collectionUid: string): ThunkAction<Promise<unknown>> => (_dispatch, getState) => {
   const state = getState();
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
@@ -678,7 +648,7 @@ const extractPromptVariablesForRequest = async (item: AppItem, collection: AppCo
     const prompts = [];
     const request = item.draft?.request ?? item.request ?? {};
     const allVariables = getAllVariables(collection, item);
-    const clientCertConfig = get(collection, 'brunoConfig.clientCertificates.certs', []);
+    const clientCertConfig: Array<{ domain?: string }> = get(collection, 'brunoConfig.clientCertificates.certs', []);
     const requestTreePath = getTreePathFromCollectionToItem(collection, item);
     const headers = mergeHeaders(collection, request, requestTreePath);
     const resolvedAuthRequest = resolveInheritedAuth(item, collection);
@@ -689,7 +659,7 @@ const extractPromptVariablesForRequest = async (item: AppItem, collection: AppCo
       if (domain) {
         const hostRegex = '^(https:\\/\\/|grpc:\\/\\/|grpcs:\\/\\/)?' + domain.replaceAll('.', '\\.').replaceAll('*', '.*');
         const requestUrl = interpolateUrl({ url: request.url, variables: allVariables });
-        if (requestUrl.match(hostRegex)) {
+        if (requestUrl?.match(hostRegex)) {
           prompts.push(...extractPromptVariables(clientCert));
         }
       }
@@ -791,8 +761,8 @@ export const sendRequest = (item: AppItem, collectionUid: string): ThunkAction<P
           toast.error(err.message);
         });
     } else {
-      sendNetworkRequest(itemCopy, collectionCopy, environment, collectionCopy.runtimeVariables)
-        .then((response: Record<string, unknown>) => {
+      (sendNetworkRequest(itemCopy, collectionCopy, environment, collectionCopy.runtimeVariables) as Promise<Record<string, unknown>>)
+        .then((response) => {
           dispatch(
             responseReceived({
               itemUid,
@@ -835,7 +805,7 @@ export const sendRequest = (item: AppItem, collectionUid: string): ThunkAction<P
   });
 };
 
-export const cancelRequest = (cancelTokenUid: string, item: AppItem, collection: AppCollection): ThunkAction => (dispatch) => {
+export const cancelRequest = (cancelTokenUid: string | null | undefined, item: AppItem, collection: AppCollection): ThunkAction => (dispatch) => {
   cancelNetworkRequest(cancelTokenUid)
     .then(() => {
       dispatch(
@@ -848,7 +818,7 @@ export const cancelRequest = (cancelTokenUid: string, item: AppItem, collection:
     .catch((err: Error) => console.error(err));
 };
 
-export const cancelRunnerExecution = (cancelTokenUid: string): ThunkAction => (dispatch) => {
+export const cancelRunnerExecution = (cancelTokenUid: string): ThunkAction => () => {
   cancelNetworkRequest(cancelTokenUid).catch((err: Error) => console.error(err));
 };
 
@@ -876,7 +846,7 @@ export const runCollectionFolder
       });
       collectionCopy.globalEnvironmentVariables = globalEnvironmentVariables;
 
-      const folder = findItemInCollection(collectionCopy, folderUid);
+      const folder = folderUid ? findItemInCollection(collectionCopy, folderUid) : undefined;
 
       if (folderUid && !folder) {
         return reject(new Error('Folder not found'));
@@ -910,21 +880,19 @@ export const runCollectionFolder
     });
   };
 
-export const newFolder = (folderName: string, directoryName: string, collectionUid: string, itemUid: string | null): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+export const newFolder = (_folderName: string, directoryName: string, collectionUid: string, itemUid: string | null): ThunkAction<Promise<unknown>> => (_dispatch, getState) => {
   const state = getState();
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
-  const parentItem = itemUid ? findItemInCollection(collection, itemUid) : collection;
-  const items = filter(parentItem.items, (i) => isItemAFolder(i) || isItemARequest(i));
 
   return new Promise((resolve, reject) => {
-    if (!collection) {
+    if (!collection?.pathname) {
       return reject(new Error('Collection not found'));
     }
 
     if (!itemUid) {
       const folderWithSameNameExists = find(
         collection.items,
-        (i) => i.type === 'folder' && trim(i.filename) === trim(directoryName)
+        (i) => i.type === 'folder' && trim(i.filename ?? '') === trim(directoryName)
       );
       if (!folderWithSameNameExists) {
         const fullName = path.join(collection.pathname, directoryName);
@@ -939,10 +907,10 @@ export const newFolder = (folderName: string, directoryName: string, collectionU
       }
     } else {
       const currentItem = findItemInCollection(collection, itemUid);
-      if (currentItem) {
+      if (currentItem?.pathname) {
         const folderWithSameNameExists = find(
           currentItem.items,
-          (i) => i.type === 'folder' && trim(i.filename) === trim(directoryName)
+          (i) => i.type === 'folder' && trim(i.filename ?? '') === trim(directoryName)
         );
         if (!folderWithSameNameExists) {
           const fullName = path.join(currentItem.pathname, directoryName);
@@ -976,7 +944,7 @@ export const renameItem
   itemUid,
   collectionUid
 }: RenameItemParams): ThunkAction<Promise<void>> =>
-    (dispatch, getState) => {
+    (_dispatch, getState) => {
       const state = getState();
       const collection = findCollectionByUid(state.collections.collections, collectionUid);
 
@@ -987,7 +955,7 @@ export const renameItem
 
         const collectionCopy = safeCloneCollection(collection);
         const item = findItemInCollection(collectionCopy, itemUid);
-        if (!item) {
+        if (!item?.pathname) {
           return reject(new Error('Unable to locate item'));
         }
 
@@ -1020,12 +988,12 @@ export const cloneItem = (newName: string, newFilename: string, itemUid: string,
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
 
   return new Promise((resolve, reject) => {
-    if (!collection) {
+    if (!collection?.pathname) {
       throw new Error('Collection not found');
     }
     const collectionCopy = safeCloneCollection(collection);
     const item = findItemInCollection(collectionCopy, itemUid);
-    if (!item) {
+    if (!item?.pathname) {
       throw new Error('Unable to locate item');
     }
 
@@ -1034,7 +1002,7 @@ export const cloneItem = (newName: string, newFilename: string, itemUid: string,
 
       const folderWithSameNameExists = find(
         parentFolder.items,
-        (i) => i.type === 'folder' && trim(i?.filename) === trim(newFilename)
+        (i) => i.type === 'folder' && trim(i?.filename ?? '') === trim(newFilename)
       );
 
       if (folderWithSameNameExists) {
@@ -1044,7 +1012,11 @@ export const cloneItem = (newName: string, newFilename: string, itemUid: string,
       set(item, 'name', newName);
       set(item, 'filename', newFilename);
       set(item, 'root.meta.name', newName);
-      set(item, 'root.meta.seq', parentFolder?.items?.length + 1);
+      set(item, 'root.meta.seq', (parentFolder.items?.length ?? 0) + 1);
+
+      if (!parentFolder.pathname) {
+        return reject(new Error('Unable to locate parent folder'));
+      }
 
       const collectionPath = path.join(parentFolder.pathname, newFilename);
 
@@ -1058,7 +1030,7 @@ export const cloneItem = (newName: string, newFilename: string, itemUid: string,
     if (!parentItem) {
       const reqWithSameNameExists = find(
         collection.items,
-        (i) => i.type !== 'folder' && trim(i.filename) === trim(filename)
+        (i) => i.type !== 'folder' && trim(i.filename ?? '') === trim(filename)
       );
       if (!reqWithSameNameExists) {
         const fullPathname = path.join(collection.pathname, filename);
@@ -1084,7 +1056,7 @@ export const cloneItem = (newName: string, newFilename: string, itemUid: string,
     } else {
       const reqWithSameNameExists = find(
         parentItem.items,
-        (i) => i.type !== 'folder' && trim(i.filename) === trim(filename)
+        (i) => i.type !== 'folder' && trim(i.filename ?? '') === trim(filename)
       );
       if (!reqWithSameNameExists) {
         const dirname = path.dirname(item.pathname);
@@ -1147,8 +1119,11 @@ export const pasteItem = (targetCollectionUid: string, targetItemUid: string | n
           }
           targetParentPathname = targetItem.pathname;
         }
+        if (!targetParentPathname) {
+          return reject(new Error('Target folder not found'));
+        }
 
-        const existingItems = targetItem ? targetItem.items : targetCollection.items;
+        const existingItems = (targetItem ? targetItem.items : targetCollection.items) ?? [];
 
         if (isItemAFolder(copiedItem)) {
           const { newName, newFilename } = generateUniqueName(copiedItem.name, existingItems, true);
@@ -1245,7 +1220,7 @@ export const moveItem
   targetDirname,
   sourcePathname
 }: MoveItemParams): ThunkAction<Promise<unknown>> =>
-    (dispatch, getState) => {
+    () => {
       return new Promise((resolve, reject) => {
         const { ipcRenderer } = window;
 
@@ -1275,6 +1250,10 @@ export const handleCollectionItemDrop
       const sourceCollectionUid = draggedItem.sourceCollectionUid;
       const isCrossCollectionMove = sourceCollectionUid && collectionUid !== sourceCollectionUid;
       const sourceCollection = isCrossCollectionMove ? findCollectionByUid(state.collections.collections, sourceCollectionUid) : collection;
+      if (!collection || !sourceCollection) {
+        return Promise.reject(new Error('Collection not found'));
+      }
+
       const { uid: draggedItemUid, pathname: draggedItemPathname } = draggedItem;
       const { uid: targetItemUid, pathname: targetItemPathname } = targetItem;
       const targetItemDirectory = findParentItemInCollection(collection, targetItemUid) || collection;
@@ -1441,7 +1420,7 @@ export const updateItemsSequences
   itemsToResequence,
   collectionUid
 }: UpdateItemsSequencesParams): ThunkAction<Promise<unknown>> =>
-    (dispatch, getState) => {
+    (_dispatch, getState) => {
       return new Promise((resolve, reject) => {
         const state = getState();
         const collection = findCollectionByUid(state.collections.collections, collectionUid);
@@ -1490,7 +1469,7 @@ export const newHttpRequest = (params: NewHttpRequestParams): ThunkAction<Promis
   return new Promise<void>((resolve, reject) => {
     const state = getState();
     const collection = findCollectionByUid(state.collections.collections, collectionUid);
-    if (!collection) {
+    if (!collection?.pathname) {
       return reject(new Error('Collection not found'));
     }
 
@@ -1535,7 +1514,7 @@ export const newHttpRequest = (params: NewHttpRequestParams): ThunkAction<Promis
     if (!itemUid) {
       const reqWithSameNameExists = find(
         collection.items,
-        (i) => i.type !== 'folder' && trim(i.filename) === trim(resolvedFilename)
+        (i) => i.type !== 'folder' && trim(i.filename ?? '') === trim(resolvedFilename)
       );
       const items = filter(collection.items, (i) => isItemAFolder(i) || isItemARequest(i));
       item.seq = items.length + 1;
@@ -1571,7 +1550,7 @@ export const newHttpRequest = (params: NewHttpRequestParams): ThunkAction<Promis
       if (currentItem) {
         const reqWithSameNameExists = find(
           currentItem.items,
-          (i) => i.type !== 'folder' && trim(i.filename) === trim(resolvedFilename)
+          (i) => i.type !== 'folder' && trim(i.filename ?? '') === trim(resolvedFilename)
         );
         if (reqWithSameNameExists) {
           return reject(new Error('Duplicate request names are not allowed under the same folder'));
@@ -1667,7 +1646,7 @@ export const newGrpcRequest = (params: NewGrpcRequestParams): ThunkAction<Promis
 
     if (parentItem) {
       const reqWithSameNameExists = find(parentItem.items,
-        (i) => i.type !== 'folder' && trim(i.filename) === trim(resolvedFilename));
+        (i) => i.type !== 'folder' && trim(i.filename ?? '') === trim(resolvedFilename));
       if (reqWithSameNameExists) {
         return reject(new Error('Duplicate request names are not allowed under the same folder'));
       }
@@ -1762,7 +1741,7 @@ export const newWsRequest = (params: NewWsRequestParams): ThunkAction<Promise<vo
 
     if (parentItem) {
       const reqWithSameNameExists = find(parentItem.items,
-        (i) => i.type !== 'folder' && trim(i.filename) === trim(resolvedFilename));
+        (i) => i.type !== 'folder' && trim(i.filename ?? '') === trim(resolvedFilename));
       if (reqWithSameNameExists) {
         return reject(new Error('Duplicate request names are not allowed under the same folder'));
       }
@@ -1787,7 +1766,7 @@ export const newWsRequest = (params: NewWsRequestParams): ThunkAction<Promise<vo
   });
 };
 
-export const loadGrpcMethodsFromReflection = (item: AppItem, collectionUid: string, url: string): ThunkAction<Promise<void>> => async (dispatch, getState) => {
+export const loadGrpcMethodsFromReflection = (item: AppItem, collectionUid: string, url: string): ThunkAction<Promise<void>> => async (_dispatch, getState) => {
   const state = getState();
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
@@ -1829,12 +1808,12 @@ export const loadGrpcMethodsFromReflection = (item: AppItem, collectionUid: stri
         environment,
         runtimeVariables
       })
-      .then(resolve)
+      .then(() => resolve())
       .catch(reject);
   });
 };
 
-export const generateGrpcurlCommand = (item: AppItem, collectionUid: string): ThunkAction<Promise<unknown>> => async (dispatch, getState) => {
+export const generateGrpcurlCommand = (item: AppItem, collectionUid: string): ThunkAction<Promise<unknown>> => async (_dispatch, getState) => {
   const state = getState();
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
@@ -1929,13 +1908,6 @@ export const importEnvironment = ({
   });
 };
 
-interface EnvironmentVariable {
-  name: string;
-  value: string;
-  secret?: boolean;
-  ephemeral?: boolean;
-}
-
 export const copyEnvironment = (name: string, baseEnvUid: string, collectionUid: string): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const state = getState();
@@ -1945,7 +1917,7 @@ export const copyEnvironment = (name: string, baseEnvUid: string, collectionUid:
     }
 
     const baseEnv = findEnvironmentInCollection(collection, baseEnvUid);
-    if (!collection) {
+    if (!baseEnv) {
       return reject(new Error('Environment not found'));
     }
 
@@ -1976,7 +1948,7 @@ export const copyEnvironment = (name: string, baseEnvUid: string, collectionUid:
   });
 };
 
-export const renameEnvironment = (newName: string, environmentUid: string, collectionUid: string): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+export const renameEnvironment = (newName: string, environmentUid: string, collectionUid: string): ThunkAction<Promise<unknown>> => (_dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const state = getState();
     const collection = findCollectionByUid(state.collections.collections, collectionUid);
@@ -2007,7 +1979,7 @@ const invokeDotEnvHandler = (
   collectionUid: string,
   channel: string,
   ...args: unknown[]
-): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+): ThunkAction<Promise<unknown>> => (_dispatch, getState) => {
   const collection = findCollectionByUid(getState().collections.collections, collectionUid);
   if (!collection) {
     return Promise.reject(new Error('Collection not found'));
@@ -2029,7 +2001,7 @@ export const createDotEnvFile = (collectionUid: string, filename = '.env') =>
 export const deleteDotEnvFile = (collectionUid: string, filename = '.env') =>
   invokeDotEnvHandler(collectionUid, 'renderer:delete-dotenv-file', filename);
 
-export const deleteEnvironment = (environmentUid: string, collectionUid: string): ThunkAction<Promise<unknown>> => (dispatch, getState) => {
+export const deleteEnvironment = (environmentUid: string, collectionUid: string): ThunkAction<Promise<unknown>> => (_dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const state = getState();
     const collection = findCollectionByUid(state.collections.collections, collectionUid);
@@ -2250,7 +2222,7 @@ export const updateVariableInScope = (variableName: any, newValue: any, scopeInf
             return reject(new Error('Request item not found'));
           }
 
-          const requestItem = findItemInCollection(collection, item.uid);
+          const requestItem = collection ? findItemInCollection(collection, item.uid) : undefined;
           if (!requestItem) {
             return reject(new Error('Request item not found'));
           }
@@ -2264,7 +2236,7 @@ export const updateVariableInScope = (variableName: any, newValue: any, scopeInf
           dispatch(updatePathParam({
             collectionUid,
             itemUid: item.uid,
-            pathParam: { uid: pathParam.uid, name: pathParam.name, value: newValue }
+            pathParam: { uid: pathParam.uid, name: variableName, value: newValue }
           }));
 
           return dispatch(saveRequest(item.uid, collectionUid, true))
@@ -2276,7 +2248,7 @@ export const updateVariableInScope = (variableName: any, newValue: any, scopeInf
           return reject(new Error(`Unknown scope type: ${type}`));
       }
     } catch (error) {
-      toast.error(`Failed to update variable: ${error.message}`);
+      toast.error(`Failed to update variable: ${error instanceof Error ? error.message : String(error)}`);
       reject(error);
     }
   });
@@ -2364,7 +2336,7 @@ export const mergeAndPersistEnvironment
         environmentSchema
           .validate(environmentToSave)
           .then(() => ipcRenderer.invoke('renderer:save-environment', collection.pathname, environmentToSave))
-          .then(resolve)
+          .then(() => resolve())
           .catch(reject);
       });
     };
@@ -2489,9 +2461,9 @@ export const removeCollection = (collectionUid: any) => (dispatch: any, getState
     ipcRenderer
       .invoke('renderer:remove-collection', collection.pathname, collectionUid, workspaceId)
       .then(() => {
-        return ipcRenderer.invoke('renderer:get-collection-workspaces', collection.pathname);
+        return ipcRenderer.invoke<unknown[]>('renderer:get-collection-workspaces', collection.pathname);
       })
-      .then((remainingWorkspaces: unknown[]) => {
+      .then((remainingWorkspaces) => {
         dispatch(closeAllCollectionTabs({ collectionUid }));
 
         if (activeWorkspace) {
@@ -2510,6 +2482,7 @@ export const removeCollection = (collectionUid: any) => (dispatch: any, getState
           });
         } else {
           // Collection still exists in other workspaces
+          return undefined;
         }
       })
       .then(resolve)
@@ -2517,7 +2490,7 @@ export const removeCollection = (collectionUid: any) => (dispatch: any, getState
   });
 };
 
-export const browseDirectory = () => (dispatch: any, getState: any) => {
+export const browseDirectory = () => () => {
   const { ipcRenderer } = window;
 
   return new Promise((resolve, reject) => {
@@ -2582,7 +2555,7 @@ export const saveCollectionSettings = (collectionUid: any, brunoConfig: Record<s
   });
 };
 
-export const updateBrunoConfig = (brunoConfig: any, collectionUid: any) => (dispatch: any, getState: any) => {
+export const updateBrunoConfig = (brunoConfig: any, collectionUid: any) => (_dispatch: any, getState: any) => {
   const state = getState();
 
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
@@ -2606,7 +2579,7 @@ export const updateBrunoConfig = (brunoConfig: any, collectionUid: any) => (disp
 export const openCollectionEvent = (uid: any, pathname: any, brunoConfig: any, shouldPersist = true) => (dispatch: any, getState: any) => {
   const { ipcRenderer } = window;
 
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<void>((resolve) => {
     const state = getState();
 
     const existingCollection = state.collections.collections.find(
@@ -2747,7 +2720,7 @@ export const openMultipleCollections = (collectionPaths: any, options = {}) => (
 
     ipcRenderer.invoke('renderer:open-multiple-collections', collectionPaths, options)
       .then(resolve)
-      .catch((err) => {
+      .catch(() => {
         reject();
       });
   });
@@ -2784,7 +2757,7 @@ export const moveCollectionAndPersist
   draggedItem,
   targetItem
 }: any) =>
-    (dispatch: any, getState: any) => {
+    (dispatch: any) => {
       dispatch(moveCollection({ draggedItem, targetItem }));
       return Promise.resolve();
     };
@@ -2881,8 +2854,8 @@ export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): 
 
   return new Promise((resolve, reject) => {
     window.ipcRenderer
-      .invoke('renderer:fetch-oauth2-credentials', { itemUid, request, collection })
-      .then(({ credentials, url, collectionUid, credentialsId, debugInfo }: OAuth2TokenResponse) => {
+      .invoke<OAuth2TokenResponse>('renderer:fetch-oauth2-credentials', { itemUid, request, collection })
+      .then(({ credentials, url, collectionUid, credentialsId, debugInfo }) => {
         dispatch(
           collectionAddOauth2CredentialsByUrl({
             credentials,
@@ -2921,8 +2894,8 @@ export const refreshOauth2Credentials = (payload: FetchOauth2CredentialsPayload)
 
   return new Promise((resolve, reject) => {
     window.ipcRenderer
-      .invoke('renderer:refresh-oauth2-credentials', { itemUid, request, collection })
-      .then(({ credentials, url, collectionUid, debugInfo, credentialsId }: OAuth2TokenResponse) => {
+      .invoke<OAuth2TokenResponse>('renderer:refresh-oauth2-credentials', { itemUid, request, collection })
+      .then(({ credentials, url, collectionUid, debugInfo, credentialsId }) => {
         dispatch(
           collectionAddOauth2CredentialsByUrl({
             credentials,
@@ -2983,7 +2956,7 @@ export const loadRequestViaWorker
   collectionUid,
   pathname
 }: any) =>
-    (dispatch: any, getState: any) => {
+    () => {
       return new Promise(async (resolve, reject) => {
         const { ipcRenderer } = window;
         ipcRenderer.invoke('renderer:load-request-via-worker', { collectionUid, pathname }).then(resolve).catch(reject);
@@ -2996,7 +2969,7 @@ export const loadRequest
   collectionUid,
   pathname
 }: any) =>
-    (dispatch: any, getState: any) => {
+    () => {
       return new Promise(async (resolve, reject) => {
         const { ipcRenderer } = window;
         ipcRenderer.invoke('renderer:load-request', { collectionUid, pathname }).then(resolve).catch(reject);
@@ -3008,7 +2981,7 @@ export const loadLargeRequest
   collectionUid,
   pathname
 }: any) =>
-    (dispatch: any, getState: any) => {
+    () => {
       return new Promise(async (resolve, reject) => {
         const { ipcRenderer } = window;
         ipcRenderer.invoke('renderer:load-large-request', { collectionUid, pathname }).then(resolve).catch(reject);
@@ -3018,10 +2991,9 @@ export const loadLargeRequest
 export const mountCollection
   = ({
   collectionUid,
-  collectionPathname,
-  brunoConfig
+  collectionPathname
 }: any) =>
-    (dispatch: any, getState: any) => {
+    () => {
       return new Promise(async (resolve, reject) => {
         callIpc('renderer:mount-collection', { collectionUid, collectionPathname })
           .then(resolve)
@@ -3051,7 +3023,7 @@ export const updateRunnerConfiguration
     );
   };
 
-export const updateActiveConnectionsInStore = (activeConnectionIds: any) => (dispatch: any, getState: any) => {
+export const updateActiveConnectionsInStore = (activeConnectionIds: any) => (dispatch: any) => {
   dispatch(updateActiveConnections(activeConnectionIds));
 };
 

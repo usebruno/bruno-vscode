@@ -1,13 +1,6 @@
-import React from 'react';
 import get from 'lodash/get';
 import VarsTable from './VarsTable';
 import StyledWrapper from './StyledWrapper';
-
-interface VarsProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const Vars = ({
   item,

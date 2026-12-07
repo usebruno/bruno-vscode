@@ -1,8 +1,8 @@
-import React, { useRef, forwardRef } from 'react';
+import { useRef, forwardRef } from 'react';
 import { useDetectSensitiveField } from 'hooks/useDetectSensitiveField';
 import get from 'lodash/get';
 import { useTheme } from 'providers/Theme';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { IconCaretDown, IconSettings, IconKey, IconHelp, IconAdjustmentsHorizontal } from '@tabler/icons';
 import Dropdown from 'components/Dropdown';
 import SingleLineEditor from 'components/SingleLineEditor';
@@ -12,8 +12,6 @@ import Oauth2TokenViewer from '../Oauth2TokenViewer/index';
 import Oauth2ActionButtons from '../Oauth2ActionButtons/index';
 import AdditionalParams from '../AdditionalParams/index';
 import SensitiveFieldWarning from 'components/SensitiveFieldWarning';
-import { savePreferences } from 'providers/ReduxStore/slices/app';
-import toast from 'react-hot-toast';
 
 const OAuth2AuthorizationCode = ({
   save,
@@ -21,17 +19,14 @@ const OAuth2AuthorizationCode = ({
   request,
   handleRun,
   updateAuth,
-  collection,
-  folder
+  collection
 }: any) => {
   const dispatch = useDispatch();
-  const preferences = useSelector((state: any) => state.app.preferences);
   const { storedTheme, theme } = useTheme();
   const tooltipStyle = {
     backgroundColor: theme?.background?.surface0,
     color: theme?.text
   };
-  const useSystemBrowser = get(preferences, 'request.oauth2.useSystemBrowser', false);
   const dropdownTippyRef = useRef<{ hide: () => void } | null>(null);
   const onDropdownCreate = (ref: any) => dropdownTippyRef.current = ref;
   const { isSensitive } = useDetectSensitiveField(collection);
@@ -59,7 +54,7 @@ const OAuth2AuthorizationCode = ({
   const refreshTokenUrlAvailable = refreshTokenUrl?.trim() !== '';
   const isAutoRefreshDisabled = !refreshTokenUrlAvailable;
 
-  const TokenPlacementIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const TokenPlacementIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end token-placement-label select-none">
         {tokenPlacement == 'url' ? 'URL' : 'Headers'}
@@ -68,7 +63,7 @@ const OAuth2AuthorizationCode = ({
     );
   });
 
-  const CredentialsPlacementIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const CredentialsPlacementIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end token-placement-label select-none">
         {credentialsPlacement == 'body' ? 'Request Body' : 'Basic Auth Header'}
@@ -110,7 +105,7 @@ const OAuth2AuthorizationCode = ({
     );
   };
 
-  const handlePKCEToggle = (e: any) => {
+  const handlePKCEToggle = () => {
     dispatch(
       updateAuth({
         mode: 'oauth2',
@@ -136,29 +131,6 @@ const OAuth2AuthorizationCode = ({
         }
       })
     );
-  };
-
-  const handleUseSystemBrowserToggle = (e: any) => {
-    const newValue = e.target.checked;
-    (dispatch(
-      savePreferences({
-        ...preferences,
-        request: {
-          ...preferences.request,
-          oauth2: {
-            ...preferences.request.oauth2,
-            useSystemBrowser: newValue
-          }
-        }
-      })
-    ) as unknown as Promise<void>)
-      .then(() => {
-        toast.success('Preference updated successfully');
-      })
-      .catch((err: any) => {
-        console.error(err);
-        toast.error('Failed to update preference');
-      });
   };
 
   return (

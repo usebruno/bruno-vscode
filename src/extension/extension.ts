@@ -3,8 +3,7 @@ import path from 'path';
 
 import {
   setMessageSender,
-  setWebviewSender,
-  getRegisteredChannels
+  setWebviewSender
 } from './ipc/handlers';
 
 import { setExtensionContext as setPreferencesContext } from './store/preferences';

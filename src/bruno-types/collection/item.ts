@@ -39,8 +39,8 @@ export interface Item {
   seq?: number | null;
   name: string;
   tags?: string[] | null;
-  request?: Request | null;
-  settings?: ItemSettings;
+  request?: Request | null | undefined;
+  settings?: ItemSettings | undefined;
   fileContent?: string | null;
   root?: FolderRoot | null;
   items?: Item[] | null;

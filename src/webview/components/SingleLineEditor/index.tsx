@@ -7,7 +7,7 @@ import { setupAutoComplete } from 'utils/codemirror/autocomplete';
 import StyledWrapper from './StyledWrapper';
 import { IconEye, IconEyeOff } from '@tabler/icons';
 import { setupLinkAware } from 'utils/codemirror/linkAware';
-import type { Collection, Item } from '@bruno-types';
+import type { Item } from '@bruno-types';
 
 import 'utils/codemirror/setup';
 const CodeMirror = require('codemirror');
@@ -17,19 +17,19 @@ interface SingleLineEditorProps {
   collection?: any;
   item?: Item;
   theme?: 'dark' | 'light';
-  placeholder?: string;
+  placeholder?: string | undefined;
   readOnly?: boolean;
-  isSecret?: boolean;
+  isSecret?: boolean | undefined;
   enableBrunoVarInfo?: boolean;
-  onRun?: () => void;
+  onRun?: (() => void) | undefined;
   onSave?: () => void;
   onChange?: (value: string) => void;
-  onPaste?: (event: ClipboardEvent) => void;
+  onPaste?: ((event: ClipboardEvent) => void) | undefined;
   autocomplete?: string[];
   className?: string;
   allowNewlines?: boolean;
   showHintsFor?: string[];
-  showHintsOnClick?: boolean;
+  showHintsOnClick?: boolean | undefined;
   showNewlineArrow?: boolean;
   highlightPathParams?: boolean;
   isCompact?: boolean;
@@ -73,11 +73,6 @@ class SingleLineEditor extends Component<SingleLineEditorProps, SingleLineEditor
     const runHandler = () => {
       if (this.props.onRun) {
         this.props.onRun();
-      }
-    };
-    const saveHandler = () => {
-      if (this.props.onSave) {
-        this.props.onSave();
       }
     };
     const noopHandler = () => { };
@@ -138,7 +133,7 @@ class SingleLineEditor extends Component<SingleLineEditorProps, SingleLineEditor
     this.editor.on('paste', this._onPaste);
     this.addOverlay(variables);
     this._enableMaskedEditor(this.props.isSecret);
-    this.setState({ maskInput: this.props.isSecret });
+    this.setState({ maskInput: this.props.isSecret || false });
 
     if (this.props.showNewlineArrow) {
       this._updateNewlineMarkers();
@@ -229,7 +224,7 @@ class SingleLineEditor extends Component<SingleLineEditorProps, SingleLineEditor
     if (this.props.isSecret !== prevProps.isSecret) {
       // If the secret flag has changed, update the editor to reflect the change
       this._enableMaskedEditor(this.props.isSecret);
-      this.setState({ maskInput: this.props.isSecret });
+      this.setState({ maskInput: this.props.isSecret || false });
     }
     if (this.props.readOnly !== prevProps.readOnly && this.editor) {
       this.editor.setOption('readOnly', this.props.readOnly);

@@ -1,5 +1,5 @@
 import classnames from 'classnames';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { IconSettings, IconInfoCircle } from '@tabler/icons';
 
 import General from './General';
@@ -25,6 +25,8 @@ const Preferences = () => {
         return <About />;
       }
     }
+
+    return null;
   };
 
   return (

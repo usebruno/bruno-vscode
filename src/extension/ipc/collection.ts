@@ -10,7 +10,6 @@ import { registerHandler, registerEventListener, sendToWebview, broadcastToAllWe
 import { stateManager } from '../webview/state-manager';
 import {
   writeFile,
-  hasBruExtension,
   isDirectory,
   createDirectory,
   sanitizeName,
@@ -20,22 +19,17 @@ import {
   searchForRequestFiles,
   validateName,
   sizeInMB,
-  safeWriteFileSync,
   copyPath,
   removePath,
   getPaths,
   generateUniqueName,
-  isDotEnvFile,
   isValidDotEnvFilename,
-  isBrunoConfigFile,
-  isBruEnvironmentConfig,
-  isCollectionRootBruFile,
   posixifyPath
 } from '../utils/filesystem';
 import { openCollectionDialog, openCollectionsByPathname, loadCollectionMetadata } from '../app/collections';
 import { writeFileViaVSCode, isDocumentRegistered } from '../editors/dirty-state-manager';
-import { generateUidBasedOnHash, stringifyJson, safeStringifyJSON, safeParseJSON } from '../utils/common';
-import { moveRequestUid, deleteRequestUid, getRequestUid } from '../cache/requestUids';
+import { generateUidBasedOnHash, stringifyJson, safeParseJSON } from '../utils/common';
+import { moveRequestUid, deleteRequestUid } from '../cache/requestUids';
 import EnvironmentSecretsStore from '../store/env-secrets';
 import CollectionSecurityStore from '../store/collection-security';
 import UiStateSnapshotStore from '../store/ui-state-snapshot';
@@ -48,8 +42,7 @@ import {
   getWorkspaceUid
 } from '../utils/workspace-config';
 import { prepareWorkspaceConfigForClient } from './workspace';
-import { getEnvVars, getTreePathFromCollectionToItem, mergeVars, parseBruFileMeta, hydrateRequestWithUuid, transformRequestToSaveToFilesystem } from '../utils/collection';
-import { getProcessEnvVars } from '../store/process-env';
+import { parseBruFileMeta, hydrateRequestWithUuid } from '../utils/collection';
 import collectionWatcher from '../app/collection-watcher';
 import { transformBrunoConfigBeforeSave } from '../utils/transformBrunoConfig';
 import { defaultBrunoConfig, defaultCollectionRoot } from '../../utils/collection';
@@ -1008,8 +1001,8 @@ const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
     }
   };
 
-  registerHandler('renderer:resequence-items', async (args: [Array<{ type: string; pathname: string; seq: number }>, string]) => {
-    const [itemsToResequence, collectionPathname] = args;
+  registerHandler('renderer:resequence-items', async (args) => {
+    const [itemsToResequence, collectionPathname] = args as [Array<{ type: string; pathname: string; seq: number }>, string];
 
     try {
       const format = getCollectionFormat(collectionPathname);
@@ -1132,14 +1125,14 @@ const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
   // loading only the necessary files. This event listener is for cases where we want to load
   // the full collection (e.g., opening from sidebar "Open Collection" dialog).
   // The skipFullLoad flag indicates the caller will handle file loading separately.
-  registerEventListener('main:collection-opened', (collectionPath: unknown, uid: unknown, brunoConfig: unknown, skipFullLoad?: unknown) => {
+  registerEventListener('main:collection-opened', (collectionPath: unknown, uid: unknown, _brunoConfig: unknown, skipFullLoad?: unknown) => {
     // Skip full collection load if skipFullLoad flag is set (e.g., single request mode)
     if (skipFullLoad === true) {
       return;
     }
 
     if (watcher && typeof collectionPath === 'string' && typeof uid === 'string') {
-      watcher.addWatcher(collectionPath, uid, brunoConfig as object);
+      watcher.addWatcher(collectionPath, uid);
     }
   });
 
@@ -1527,7 +1520,7 @@ get {
 
   // Rename item from sidebar
   registerHandler('sidebar:rename-item', async (args) => {
-    const [itemPath, itemUid] = args as [string, string];
+    const [itemPath] = args as [string];
 
     try {
       const ext = path.extname(itemPath);
@@ -1563,7 +1556,7 @@ get {
   });
 
   registerHandler('sidebar:delete-item', async (args) => {
-    const [itemPath, itemUid] = args as [string, string];
+    const [itemPath] = args as [string];
 
     try {
       const isFile = fs.statSync(itemPath).isFile();
@@ -1594,7 +1587,7 @@ get {
 
   // Duplicate item from sidebar
   registerHandler('sidebar:duplicate-item', async (args) => {
-    const [itemPath, itemUid] = args as [string, string];
+    const [itemPath] = args as [string];
 
     try {
       const isFile = fs.statSync(itemPath).isFile();

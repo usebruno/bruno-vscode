@@ -20,9 +20,9 @@ import { cloneDeep } from 'lodash';
 import type { OAuth2 } from '@bruno-types/common/auth';
 
 export interface OAuth2VariableContext {
-  envVars?: Record<string, unknown>;
-  runtimeVariables?: Record<string, unknown>;
-  processEnvVars?: Record<string, string>;
+  envVars?: Record<string, unknown> | undefined;
+  runtimeVariables?: Record<string, unknown> | undefined;
+  processEnvVars?: Record<string, string> | undefined;
 }
 
 interface FetchOAuth2Payload {

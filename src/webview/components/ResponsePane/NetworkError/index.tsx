@@ -1,10 +1,3 @@
-import React from 'react';
-
-interface NetworkErrorProps {
-  onClose?: (...args: unknown[]) => void;
-}
-
-
 const NetworkError = ({
   onClose
 }: any) => {

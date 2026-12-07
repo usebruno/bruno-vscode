@@ -3,7 +3,6 @@ import Modal from 'components/Modal';
 import { IconUpload, IconLoader2, IconAlertTriangle } from '@tabler/icons';
 import StyledWrapper from './StyledWrapper';
 import Bruno from 'components/Bruno';
-import OpenCollectionIcon from 'components/Icons/OpenCollectionIcon';
 import { cloneDeep, each, get } from 'lodash';
 import { useSelector } from 'react-redux';
 import { findCollectionByUid, areItemsLoading } from 'utils/collections/index';
@@ -99,7 +98,7 @@ const deleteSecretsInEnvs = (envs: any[]) => {
   });
 };
 
-const prepareCollectionForExport = (collection: any, format: 'bruno' | 'postman' = 'bruno') => {
+const prepareCollectionForExport = (collection: any) => {
   const collectionCopy = cloneDeep(collection);
 
   delete collectionCopy.uid;
@@ -153,7 +152,11 @@ const ShareCollection: React.FC<ShareCollectionProps> = ({ onClose, collectionUi
     if (isCollectionLoading) return;
 
     try {
-      const exportData = prepareCollectionForExport(collection, 'bruno');
+      if (!collection) {
+        throw new Error('Collection not found');
+      }
+
+      const exportData = prepareCollectionForExport(collection);
       const content = JSON.stringify(exportData, null, 2);
 
       const result = await ipcRenderer.invoke('sidebar:save-file', {
@@ -176,7 +179,11 @@ const ShareCollection: React.FC<ShareCollectionProps> = ({ onClose, collectionUi
     if (isCollectionLoading) return;
 
     try {
-      const exportData = prepareCollectionForExport(collection, 'postman');
+      if (!collection) {
+        throw new Error('Collection not found');
+      }
+
+      const exportData = prepareCollectionForExport(collection);
       const content = JSON.stringify(exportData, null, 2);
 
       const result = await ipcRenderer.invoke('sidebar:save-file', {

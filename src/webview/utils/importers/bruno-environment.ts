@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrunoError } from 'utils/common/error';
 import { buildEnvVariable } from 'utils/environments';
 
@@ -33,7 +32,7 @@ const processEnvironmentData = (data: any, fileName: any) => {
         try {
           return validateBrunoEnvironment(env);
         } catch (err) {
-          throw new BrunoError(`Error in environment ${index + 1} from ${fileName}: ${err.message}`);
+          throw new BrunoError(`Error in environment ${index + 1} from ${fileName}: ${err instanceof Error ? err.message : String(err)}`);
         }
       });
     }
@@ -43,14 +42,14 @@ const processEnvironmentData = (data: any, fileName: any) => {
         try {
           return validateBrunoEnvironment(env);
         } catch (err) {
-          throw new BrunoError(`Error in environment ${index + 1} from ${fileName}: ${err.message}`);
+          throw new BrunoError(`Error in environment ${index + 1} from ${fileName}: ${err instanceof Error ? err.message : String(err)}`);
         }
       });
     }
 
     return [validateBrunoEnvironment(data)];
   } catch (err) {
-    throw new BrunoError(`Error processing ${fileName}: ${err.message}`);
+    throw new BrunoError(`Error processing ${fileName}: ${err instanceof Error ? err.message : String(err)}`);
   }
 };
 
@@ -62,7 +61,7 @@ const processFiles = (parsedFiles: any) => {
       const environments = processEnvironmentData(parsedFile.content, parsedFile.fileName);
       allEnvironments.push(...environments);
     } catch (err) {
-      throw new BrunoError(`Failed to process ${parsedFile.fileName}: ${err.message}`);
+      throw new BrunoError(`Failed to process ${parsedFile.fileName}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

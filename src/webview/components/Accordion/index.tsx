@@ -67,7 +67,7 @@ const Item = ({
   return (
     <AccordionItem {...props}>
       {React.Children.map(children, (child) => {
-        if (React.isValidElement<{ index?: number }>(child)) {
+        if (React.isValidElement<{ index?: number | undefined }>(child)) {
           return React.cloneElement(child, { index });
         }
         return child;

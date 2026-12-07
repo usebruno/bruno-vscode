@@ -1,8 +1,7 @@
 import styled from 'styled-components';
-import { rgba } from 'polished';
 
 interface SingleLineEditorProps {
-  $isCompact?: boolean;
+  $isCompact?: boolean | undefined;
 }
 
 const StyledWrapper = styled.div<SingleLineEditorProps>`

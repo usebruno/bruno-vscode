@@ -1,11 +1,5 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
 import isNumber from 'lodash/isNumber';
-
-interface ResponseTimeProps {
-  duration?: React.ReactNode;
-}
-
 
 const ResponseTime = ({
   duration

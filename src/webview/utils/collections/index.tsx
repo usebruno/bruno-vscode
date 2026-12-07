@@ -1,4 +1,4 @@
-import { cloneDeep, isEqual, sortBy, filter, map, isString, findIndex, find, each, get } from 'lodash';
+import { cloneDeep, isEqual, sortBy, filter, map, isString, each, get } from 'lodash';
 import { uuid } from 'utils/common';
 import { buildPersistedEnvVariables } from 'utils/environments';
 import { sortByNameThenSequence } from 'utils/common/index';
@@ -142,7 +142,7 @@ export const recursivelyGetAllItemUids = (items: AppItem[] = []): UID[] => {
   return map(flattenedItems, (i) => i.uid);
 };
 
-export const findEnvironmentInCollection = (collection: AppCollection, envUid: UID): Environment | undefined => {
+export const findEnvironmentInCollection = (collection: AppCollection, envUid: UID | null | undefined): Environment | undefined => {
   return collection.environments?.find((e) => e.uid === envUid);
 };
 
@@ -178,7 +178,7 @@ export const getItemsLoadStats = (folder: AppItem | AppCollection): { loading: n
   };
 };
 
-export const transformCollectionToSaveToExportAsFile = (collection: any, options = {}) => {
+export const transformCollectionToSaveToExportAsFile = (collection: any) => {
   const copyHeaders = (headers: any) => {
     return map(headers, (header) => {
       return {
@@ -998,7 +998,7 @@ export const refreshUidsInItem = (item: AppItem): AppItem => {
 };
 
 export const deleteUidsInItem = (item: AppItem): AppItem => {
-  (item as { uid?: UID }).uid = undefined;
+  (item as { uid?: UID | undefined }).uid = undefined;
   const params = get(item, 'request.params', []);
   const headers = get(item, 'request.headers', []);
   const bodyFormUrlEncoded = get(item, 'request.body.formUrlEncoded', []);
@@ -1153,6 +1153,8 @@ export const getDefaultRequestPaneTab = (item: AppItem): string | undefined => {
   if (['ws-request', 'grpc-request'].includes(item.type)) {
     return 'body';
   }
+
+  return undefined;
 };
 
 interface GlobalEnvironmentsParams {

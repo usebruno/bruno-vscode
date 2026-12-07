@@ -42,7 +42,7 @@ export type ImportFile =
 
 export interface ConvertOptions {
   /** OpenAPI only: put requests in folders by tag or by URL path. */
-  groupBy?: 'tags' | 'path';
+  groupBy?: 'tags' | 'path' | undefined;
   /** The format the collection will be written in; converters name files differently per format. */
   collectionFormat?: CollectionFormat;
 }
@@ -265,7 +265,7 @@ export async function convertToBruno(file: ImportFile, options: ConvertOptions =
     case 'openapi':
       collection = validateImport(openApiToBruno(file.data, {
         groupBy: options.groupBy ?? 'tags',
-        collectionFormat: options.collectionFormat
+        ...(options.collectionFormat && { collectionFormat: options.collectionFormat })
       }));
       break;
 

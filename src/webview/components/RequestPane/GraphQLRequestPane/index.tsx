@@ -24,15 +24,6 @@ import AuthMode from '../Auth/AuthMode/index';
 import StatusDot from 'components/StatusDot';
 import { hasEffectiveAuth } from 'utils/auth';
 
-interface TAB_CONFIGProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  onSchemaLoad?: (...args: unknown[]) => void;
-  toggleDocs?: React.ReactNode;
-  handleGqlClickReference?: React.ReactNode;
-}
-
-
 const TAB_CONFIG = [
   { key: 'query', label: 'Query' },
   { key: 'variables', label: 'Variables' },

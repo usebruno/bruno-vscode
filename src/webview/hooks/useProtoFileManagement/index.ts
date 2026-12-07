@@ -8,7 +8,7 @@ import useLocalStorage from 'hooks/useLocalStorage/index';
 import { useAppDispatch } from 'providers/ReduxStore/hooks';
 import { cloneDeep } from 'lodash';
 import get from 'lodash/get';
-import type { AppCollection, UID } from '@bruno-types';
+import type { AppCollection } from '@bruno-types';
 
 interface ProtoFile {
   path: string;
@@ -53,7 +53,7 @@ interface OperationResult {
   alreadyExists?: boolean;
   filePath?: string;
   directoryPath?: string;
-  enabled?: boolean;
+  enabled?: boolean | undefined;
 }
 
 interface LoadMethodsResult {
@@ -90,9 +90,9 @@ export default function useProtoFileManagement(collection: AppCollection): UsePr
   const [isLoadingMethods, setIsLoadingMethods] = useState(false);
 
   // Get protobuf config from draft if exists, otherwise from brunoConfig
-  const protobufConfig: ProtobufConfig = collection?.draft?.brunoConfig
+  const protobufConfig = (collection?.draft?.brunoConfig
     ? get(collection, 'draft.brunoConfig.protobuf', {})
-    : get(collection, 'brunoConfig.protobuf', {});
+    : get(collection, 'brunoConfig.protobuf', {})) as ProtobufConfig;
 
   const collectionProtoFiles = useMemo((): ProtoFile[] => protobufConfig?.protoFiles || [], [protobufConfig?.protoFiles]);
   const collectionImportPaths = useMemo((): ImportPath[] => protobufConfig?.importPaths || [], [protobufConfig?.importPaths]);
@@ -115,7 +115,7 @@ export default function useProtoFileManagement(collection: AppCollection): UsePr
       return { methods: [], error: new Error('No proto file selected') };
     }
 
-    const absolutePath = getAbsoluteFilePath(collection.pathname, filePath);
+    const absolutePath = getAbsoluteFilePath(collection.pathname ?? '', filePath);
 
     const cachedMethods = protofileCache[absolutePath];
     if (cachedMethods && !isLoadingMethods && !isManualRefresh) {
@@ -148,7 +148,7 @@ export default function useProtoFileManagement(collection: AppCollection): UsePr
   };
 
   const addProtoFileToCollection = async (filePath: string): Promise<OperationResult> => {
-    const relativePath = getRelativePath(collection.pathname, filePath, true);
+    const relativePath = getRelativePath(collection.pathname ?? '', filePath, true);
 
     const exists = collectionProtoFiles.some((pf) => pf.path === relativePath);
 
@@ -181,7 +181,7 @@ export default function useProtoFileManagement(collection: AppCollection): UsePr
   };
 
   const addProtoFileFromRequest = async (filePath: string): Promise<OperationResult> => {
-    const relativePath = getRelativePath(collection.pathname, filePath, true);
+    const relativePath = getRelativePath(collection.pathname ?? '', filePath, true);
 
     const exists = collectionProtoFiles.some((pf) => pf.path === relativePath);
 
@@ -216,7 +216,7 @@ export default function useProtoFileManagement(collection: AppCollection): UsePr
   };
 
   const addImportPathToCollection = async (directoryPath: string): Promise<OperationResult> => {
-    const relativePath = getRelativePath(collection.pathname, directoryPath, true);
+    const relativePath = getRelativePath(collection.pathname ?? '', directoryPath, true);
     const importPathObj: ImportPath = {
       path: relativePath,
       enabled: true,
@@ -248,7 +248,7 @@ export default function useProtoFileManagement(collection: AppCollection): UsePr
   };
 
   const addImportPathFromRequest = async (directoryPath: string): Promise<OperationResult> => {
-    const relativePath = getRelativePath(collection.pathname, directoryPath, true);
+    const relativePath = getRelativePath(collection.pathname ?? '', directoryPath, true);
     const importPathObj: ImportPath = {
       path: relativePath,
       enabled: true
@@ -409,7 +409,7 @@ export default function useProtoFileManagement(collection: AppCollection): UsePr
 
   const replaceImportPathInCollection = async (index: number, newDirectoryPath: string): Promise<OperationResult> => {
     try {
-      const relativePath = getRelativePath(collection.pathname, newDirectoryPath, true);
+      const relativePath = getRelativePath(collection.pathname ?? '', newDirectoryPath, true);
       const updatedImportPaths = [...collectionImportPaths];
       updatedImportPaths[index] = {
         ...updatedImportPaths[index],
@@ -436,7 +436,7 @@ export default function useProtoFileManagement(collection: AppCollection): UsePr
 
   const replaceProtoFileInCollection = async (index: number, newFilePath: string): Promise<OperationResult> => {
     try {
-      const relativePath = getRelativePath(collection.pathname, newFilePath, true);
+      const relativePath = getRelativePath(collection.pathname ?? '', newFilePath, true);
       const updatedProtoFiles = [...collectionProtoFiles];
       updatedProtoFiles[index] = {
         ...updatedProtoFiles[index],

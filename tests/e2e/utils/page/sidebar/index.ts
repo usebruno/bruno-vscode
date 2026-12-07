@@ -25,10 +25,10 @@ export type ItemAction =
 export interface NewRequestOptions {
   name: string;
   url: string;
-  type?: RequestKind;
+  type?: RequestKind | undefined;
   method?: string;
   /** Folder to create the request in; left out, it goes in the collection root. */
-  folder?: string;
+  folder?: string | undefined;
   /** A curl command to fill the request from, through the picker's "From cURL" entry; `type` is then ignored. */
   curl?: string;
 }

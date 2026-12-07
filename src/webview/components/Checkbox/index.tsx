@@ -1,19 +1,6 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
 import IconCheckMark from 'components/Icons/IconCheckMark';
 import { useTheme } from 'providers/Theme';
-
-interface CheckboxProps {
-  checked?: boolean;
-  disabled?: boolean;
-  onChange?: (...args: unknown[]) => void;
-  className?: string;
-  id?: string;
-  name?: React.ReactNode;
-  value?: React.ReactNode;
-  dataTestId?: string;
-}
-
 
 const Checkbox = ({
   checked = false,

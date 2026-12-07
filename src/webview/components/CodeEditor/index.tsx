@@ -6,7 +6,6 @@
  */
 
 import React from 'react';
-import { isEqual, escapeRegExp } from 'lodash';
 import 'utils/codemirror/setup';
 import { defineCodeMirrorBrunoVariablesMode } from 'utils/common/codemirror';
 import { setupAutoComplete } from 'utils/codemirror/autocomplete';
@@ -27,7 +26,7 @@ window.JSHINT = JSHINT;
 const TAB_SIZE = 2;
 
 interface CodeEditorProps {
-  value?: string;
+  value?: string | undefined;
   collection?: Collection;
   item?: Item;
   theme?: 'dark' | 'light';
@@ -36,15 +35,15 @@ interface CodeEditorProps {
   enableBrunoVarInfo?: boolean;
   enableLineWrapping?: boolean;
   enableVariableHighlighting?: boolean;
-  onRun?: () => void;
+  onRun?: (() => void) | undefined;
   onSave?: () => void;
   onEdit?: (value: string) => void;
   onScroll?: (editor: any) => void;
   schema?: unknown;
   initialScroll?: number;
   font?: string;
-  fontSize?: number;
-  showHintsFor?: string[];
+  fontSize?: number | undefined;
+  showHintsFor?: string[] | undefined;
 }
 
 interface CodeEditorState {
@@ -121,12 +120,12 @@ export default class CodeEditor extends React.Component<CodeEditorProps, CodeEdi
         },
         'Cmd-S': () => {},
         'Ctrl-S': () => {},
-        'Cmd-F': (cm: any) => {
+        'Cmd-F': () => {
           if (!this.state.searchBarVisible) {
             this.setState({ searchBarVisible: true });
           }
         },
-        'Ctrl-F': (cm: any) => {
+        'Ctrl-F': () => {
           if (!this.state.searchBarVisible) {
             this.setState({ searchBarVisible: true });
           }
@@ -146,14 +145,14 @@ export default class CodeEditor extends React.Component<CodeEditorProps, CodeEdi
         'Ctrl-I': 'unfoldAll',
         'Cmd-I': 'unfoldAll',
         'Ctrl-/': () => {
-          if (['application/ld+json', 'application/json'].includes(this.props.mode)) {
+          if (['application/ld+json', 'application/json'].includes(this.props.mode ?? '')) {
             this.editor.toggleComment({ lineComment: '//', blockComment: '/*' });
           } else {
             this.editor.toggleComment();
           }
         },
         'Cmd-/': () => {
-          if (['application/ld+json', 'application/json'].includes(this.props.mode)) {
+          if (['application/ld+json', 'application/json'].includes(this.props.mode ?? '')) {
             this.editor.toggleComment({ lineComment: '//', blockComment: '/*' });
           } else {
             this.editor.toggleComment();
@@ -202,7 +201,7 @@ export default class CodeEditor extends React.Component<CodeEditorProps, CodeEdi
       try {
         jsonlint.parse(stripJsonComments(text.replace(/(?<!"[^":{]*){{[^}]*}}(?![^"},]*")/g, '1')));
       } catch (error) {
-        const { message, location } = error;
+        const { message, location } = error as { message: string; location?: { start?: { line?: number; column?: number } } };
         const line = location?.start?.line;
         const column = location?.start?.column;
         if (line && column) {

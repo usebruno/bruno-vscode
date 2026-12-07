@@ -1,24 +1,13 @@
-import React, { useId } from 'react';
+import { useId } from 'react';
 import path from 'utils/common/path';
 import { useDispatch } from 'react-redux';
 import { browseFiles } from 'providers/ReduxStore/slices/collections/actions';
-import { IconX, IconUpload, IconFile, IconAlertTriangle } from '@tabler/icons';
+import { IconX, IconUpload, IconFile } from '@tabler/icons';
 import { Tooltip } from 'react-tooltip';
 import useMissingFileCheck from 'hooks/useMissingFileCheck';
 
 import StyledWrapper from './StyledWrapper';
 import IconAlertTriangleFilled from 'components/Icons/IconAlertTriangleFilled';
-
-interface FilePickerEditorProps {
-  value?: unknown;
-  onChange?: (...args: unknown[]) => void;
-  collection: unknown;
-  isSingleFilePicker?: boolean;
-  readOnly?: React.ReactNode;
-  displayMode?: boolean;
-  label?: unknown;
-  icon?: unknown;
-}
 
 /**
  * FilePickerEditor component for selecting files

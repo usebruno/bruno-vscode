@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import Portal from 'components/Portal';
 import Modal from 'components/Modal';
 import toast from 'react-hot-toast';
@@ -30,19 +30,12 @@ const ImportEnvironmentModal = ({
   const modalTestId = isGlobal ? 'import-global-environment-modal' : 'import-environment-modal';
   const importTestId = isGlobal ? 'import-global-environment' : 'import-environment';
 
-  const processEnvironments = async (environments: any, successMessage: any) => {
+  const processEnvironments = async (environments: any) => {
     const validEnvironments = environments.filter((env: any) => {
       if (env.name && env.name !== 'undefined') {
         return true;
       } else {
         toast.error('Failed to import environment: env has no name');
-
-interface ImportEnvironmentModalProps {
-  type?: unknown;
-  collection?: unknown;
-  onClose?: (...args: unknown[]) => void;
-  onEnvironmentCreated?: (...args: unknown[]) => void;
-}
 
         return false;
       }
@@ -101,7 +94,7 @@ interface ImportEnvironmentModalProps {
         environments = await importBrunoEnvironment(parsedFiles);
       }
 
-      await processEnvironments(environments, 'Environment imported successfully');
+      await processEnvironments(environments);
       onClose();
       if (onEnvironmentCreated) {
         onEnvironmentCreated();

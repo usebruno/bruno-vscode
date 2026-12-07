@@ -1,11 +1,3 @@
-import React from 'react';
-
-interface IconEditProps {
-  color?: React.ReactNode;
-  size?: number;
-}
-
-
 const IconEdit = ({  color = '#F39D0E', size = 16, ...props }) => {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>

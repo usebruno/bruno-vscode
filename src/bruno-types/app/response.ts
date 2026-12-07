@@ -29,7 +29,7 @@ export interface NetworkLogEntry {
     | 'responseHeader'
     | 'error'
     | 'tls';
-  message?: string;
+  message?: string | undefined;
 }
 
 export interface GrpcResponse {

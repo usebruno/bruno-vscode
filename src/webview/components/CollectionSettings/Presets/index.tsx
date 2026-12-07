@@ -1,4 +1,3 @@
-import React from 'react';
 import { useDispatch } from 'react-redux';
 import StyledWrapper from './StyledWrapper';
 import { updateCollectionPresets } from 'providers/ReduxStore/slices/collections';
@@ -9,10 +8,6 @@ import Button from 'ui/Button';
 // Frozen so we can safely hand this out as a lodash `get` fallback without
 // callers reaching in and mutating the module default under our feet.
 const INITIAL_PRESETS = Object.freeze({ requestType: 'http', requestUrl: '' });
-
-interface PresetsSettingsProps {
-  collection: React.ReactNode;
-}
 
 const PresetsSettings = ({
   collection

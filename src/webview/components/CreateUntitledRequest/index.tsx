@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback } from 'react';
+import { useMemo, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import MenuDropdown from 'ui/MenuDropdown';
 import { newHttpRequest, newGrpcRequest, newWsRequest } from 'providers/ReduxStore/slices/collections/actions';
@@ -7,14 +7,6 @@ import { sanitizeName } from 'utils/common/regex';
 import toast from 'react-hot-toast';
 import { IconApi, IconBrandGraphql, IconPlugConnected, IconCode, IconPlus } from '@tabler/icons';
 import ActionIcon from 'ui/ActionIcon';
-
-interface CreateUntitledRequestProps {
-  collectionUid?: string;
-  itemUid?: string;
-  onRequestCreated?: (...args: unknown[]) => void;
-  placement?: React.ReactNode;
-}
-
 
 const CreateUntitledRequest = ({
   collectionUid,

@@ -14,7 +14,7 @@ export const sanitizeName = (name: string): string => {
   return sanitized;
 };
 
-export const validateName = (name: string): boolean => {
+export const validateName = (name: string | undefined): boolean => {
   if (!name) return false;
   if (name.length > 255) return false; // max name length
 
@@ -27,7 +27,7 @@ export const validateName = (name: string): boolean => {
   );
 };
 
-export const validateNameError = (name: string): string => {
+export const validateNameError = (name: string | undefined): string => {
   if (!name) return 'Name cannot be empty.';
 
   if (name.length > 255) {

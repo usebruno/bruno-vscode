@@ -1,10 +1,10 @@
 import type { UID, KeyValue } from '../common';
-import type { Collection, Item, Environments, FolderRoot } from '../collection';
+import type { Collection, Item, FolderRoot } from '../collection';
 import type { ItemDraft } from './draft';
 import type { ResponseState, TestResult, AssertionResult } from './response';
 
 export interface RequestSent {
-  url?: string;
+  url?: string | undefined;
   method?: string;
   headers?: KeyValue[] | Record<string, string>;
   body?: unknown;
@@ -85,8 +85,8 @@ export interface OAuthState {
 }
 
 export interface CollectionDraft {
-  root?: FolderRoot | null;
-  brunoConfig?: Record<string, unknown> | null;
+  root?: FolderRoot | null | undefined;
+  brunoConfig?: Record<string, unknown> | null | undefined;
   [key: string]: unknown;
 }
 
@@ -105,19 +105,19 @@ export interface AppItem extends Item {
   response?: ResponseState | Record<string, unknown> | null;
   collapsed?: boolean;
   depth?: number;
-  loading?: boolean;
+  loading?: boolean | undefined;
   items?: AppItem[] | null;
-  requestState?: 'idle' | 'queued' | 'sending' | 'received' | 'error' | 'cancelled' | 'connected';
+  requestState?: 'idle' | 'queued' | 'sending' | 'received' | 'error' | 'cancelled' | 'connected' | null;
   cancelTokenUid?: UID | null;
   requestStartTime?: number | null;
   requestUid?: UID | null;
   requestSent?: RequestSent | null;
   isTransient?: boolean;
   /** Only metadata loaded, no full content yet */
-  partial?: boolean;
+  partial?: boolean | undefined;
   /** File size in MB (for large files) */
-  size?: number;
-  error?: { message: string } | null;
+  size?: number | undefined;
+  error?: { message: string } | null | undefined;
   errorSource?: string | null;
 }
 
@@ -146,9 +146,9 @@ export interface AppCollection extends Omit<Collection, 'items'> {
   draft?: CollectionDraft | null;
   environmentsDraft?: EnvironmentsDraft | null;
   oauth?: OAuthState;
-  runnerConfiguration?: RunnerConfiguration;
-  runnerResult?: RunnerResult;
-  runnerTags?: string[];
+  runnerConfiguration?: RunnerConfiguration | undefined;
+  runnerResult?: RunnerResult | undefined;
+  runnerTags?: string[] | undefined;
   runnerTagsEnabled?: boolean;
   oauth2Credentials?: OAuth2CredentialEntry[];
   runnerConfig?: Record<string, unknown>;

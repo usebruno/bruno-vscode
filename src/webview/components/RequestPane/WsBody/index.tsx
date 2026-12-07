@@ -1,17 +1,11 @@
 import { get } from 'lodash';
 import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
 import { IconPlus } from '@tabler/icons';
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useDispatch } from 'react-redux';
 import Button from 'ui/Button';
 import StyledWrapper from './StyledWrapper';
 import { SingleWSMessage } from './SingleWSMessage/index';
-
-interface WSBodyProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  handleRun?: (...args: unknown[]) => void;
-}
 
 const WSBody = ({
   item,
@@ -19,7 +13,7 @@ const WSBody = ({
   handleRun
 }: any) => {
   const dispatch = useDispatch();
-  const messagesContainerRef = useRef(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const body = item.draft ? get(item, 'draft.request.body') : get(item, 'request.body');
 
   const methodType = item.draft ? get(item, 'draft.request.methodType') : get(item, 'request.methodType');

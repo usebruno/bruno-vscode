@@ -1,4 +1,3 @@
-import React from 'react';
 export const setupPolyfills = () => {
   // polyfill required to make react-pdf
   if (typeof Promise.withResolvers === 'undefined') {

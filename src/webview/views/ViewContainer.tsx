@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy } from 'react';
 import find from 'lodash/find';
 import toast from 'react-hot-toast';
 import { useSelector, useDispatch } from 'react-redux';
 import { produce } from 'immer';
 
-import { ViewData, ViewType, viewRequiresCollection, viewRequiresItem, viewRequiresFolder } from './types';
+import { ViewData, viewRequiresCollection } from './types';
 
 // Heavy panes (CodeMirror/GraphiQL consumers) are lazy-loaded so simple panels
 // like Create/Import/Clone/NewRequest/Export never parse them.
@@ -36,13 +36,12 @@ import NewRequestView from 'components/NewRequestView';
 import ExportCollectionView from 'components/ExportCollectionView';
 import CloneCollectionView from 'components/CloneCollectionView';
 
-import RequestNotFound from 'components/RequestTabPanel/RequestNotFound';
 import RequestNotLoaded from 'components/RequestTabPanel/RequestNotLoaded';
 import RequestIsLoading from 'components/RequestTabPanel/RequestIsLoading';
 import FolderNotFound from 'components/RequestTabPanel/FolderNotFound';
 import AppUnsupported from 'components/RequestTabPanel/AppUnsupported';
 
-import { findItemInCollection, findCollectionByUid } from 'utils/collections';
+import { findItemInCollection } from 'utils/collections';
 import { getGlobalEnvironmentVariables, getGlobalEnvironmentVariablesMasked } from 'utils/collections/index';
 import { cancelRequest, sendRequest } from 'providers/ReduxStore/slices/collections/actions';
 import { ipcRenderer } from 'utils/ipc';
@@ -53,8 +52,6 @@ const DocExplorer = lazy(() => import('@usebruno/graphql-docs'));
 import StyledWrapper from 'components/RequestTabPanel/StyledWrapper';
 
 import CollectionToolBar from 'components/RequestTabs/CollectionToolBar';
-
-const LazyFallback: React.FC = () => <div className="flex-1" />;
 
 import type { RootState } from 'providers/ReduxStore';
 
@@ -318,7 +315,11 @@ const ViewContainer: React.FC<ViewContainerProps> = ({ viewData }) => {
       );
 
     case 'folder-settings': {
-      const folder = findItemInCollection(collection, folderUid);
+      if (!collection) {
+        return null;
+      }
+
+      const folder = folderUid ? findItemInCollection(collection, folderUid) : undefined;
       if (!folder) {
         return <FolderNotFound folderUid={folderUid} />;
       }
@@ -339,6 +340,10 @@ const ViewContainer: React.FC<ViewContainerProps> = ({ viewData }) => {
       );
 
     case 'request': {
+      if (!collection || !itemUid) {
+        return null;
+      }
+
       const item = findItemInCollection(collection, itemUid);
 
       // If item not found yet, return empty - it will appear once loaded

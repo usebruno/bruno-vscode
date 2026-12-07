@@ -3,7 +3,6 @@ import { WebviewHelper } from '../webview/helper';
 import { stateManager } from '../webview/state-manager';
 import { getCollectionName } from '../utils/path';
 import { generateUidBasedOnHash } from '../utils/common';
-import { transformBrunoConfigAfterRead } from '../utils/transformBrunoConfig';
 import {
   setCurrentWebview,
   clearCurrentWebview,
@@ -11,7 +10,6 @@ import {
   hasHandler
 } from '../ipc/handlers';
 import {
-  getCollectionConfigFile,
   openCollection,
   loadCollectionMetadata,
   setMessageSender as setCollectionsMessageSender

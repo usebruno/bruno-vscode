@@ -4,7 +4,7 @@ import RequestHeaders from 'components/RequestPane/RequestHeaders';
 import StatusDot from 'components/StatusDot/index';
 import { find } from 'lodash';
 import { updateRequestPaneTab } from 'providers/ReduxStore/slices/tabs';
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
 import { getPropertyFromDraftOrRequest } from 'utils/collections/index';
@@ -14,13 +14,6 @@ import WSAuth from './WSAuth';
 import WSSettingsPane from '../WSSettingsPane/index';
 import { hasEffectiveAuth } from 'utils/auth';
 import { AUTH_MODES_WS } from 'utils/common/constants';
-
-interface WSRequestPaneProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  handleRun?: (...args: unknown[]) => void;
-}
-
 
 const WSRequestPane = ({
   item,

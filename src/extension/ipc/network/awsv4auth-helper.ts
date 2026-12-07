@@ -6,7 +6,7 @@ export interface AwsV4Config {
   profileName?: string;
   accessKeyId?: string;
   secretAccessKey?: string;
-  sessionToken?: string;
+  sessionToken?: string | undefined;
   region?: string;
   service?: string;
 }
@@ -57,13 +57,13 @@ function addAwsV4Interceptor(axiosInstance: AxiosInstance, request: RequestWithA
 
   const interceptor = aws4Interceptor({
     options: {
-      region: awsv4.region,
-      service: awsv4.service
+      ...(awsv4.region !== undefined && { region: awsv4.region }),
+      ...(awsv4.service !== undefined && { service: awsv4.service })
     },
     credentials: {
       accessKeyId: awsv4.accessKeyId,
       secretAccessKey: awsv4.secretAccessKey,
-      sessionToken: awsv4.sessionToken
+      ...(awsv4.sessionToken !== undefined && { sessionToken: awsv4.sessionToken })
     }
   });
 

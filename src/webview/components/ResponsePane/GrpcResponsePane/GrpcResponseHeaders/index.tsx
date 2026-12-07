@@ -1,9 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface GrpcResponseHeadersProps {
-  metadata: unknown[];
-}
 
 const GrpcResponseHeaders = ({
   metadata

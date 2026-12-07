@@ -1,11 +1,4 @@
-import React from 'react';
 import { Tooltip as ReactInfoTip } from 'react-tooltip';
-
-interface InfoTipProps {
-  html?: unknown;
-  infotipId?: string;
-}
-
 
 const InfoTip = ({
   html: _ignored,

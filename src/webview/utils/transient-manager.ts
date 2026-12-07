@@ -39,8 +39,8 @@ interface CollectionInfo {
   uid: string;
   pathname: string;
   format?: string; // 'bru' or 'yml'
-  brunoConfig?: { presets?: CollectionPresets };
-  draft?: { brunoConfig?: { presets?: CollectionPresets } } | null;
+  brunoConfig?: { presets?: CollectionPresets } | null;
+  draft?: { brunoConfig?: { presets?: CollectionPresets } | null | undefined } | null;
 }
 
 function getFileExtension(format?: string): string {

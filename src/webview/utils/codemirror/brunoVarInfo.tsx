@@ -1,4 +1,3 @@
-import React from 'react';
 /**
  *  Copyright (c) 2017, Facebook, Inc.
  *  All rights reserved.
@@ -20,15 +19,15 @@ import { variableNameRegex } from 'utils/common/regex';
 // Extended element interface for CodeMirror wrapper elements
 interface ExtendedElement extends Element {
   _cmEditor?: unknown;
-  _maskedEditor?: MaskedEditor;
-  _autoCompleteCleanup?: () => void;
+  _maskedEditor?: MaskedEditor | undefined;
+  _autoCompleteCleanup?: (() => void) | undefined;
   currentStyle?: CSSStyleDeclaration;
 }
 
 interface ExtendedHTMLDivElement extends HTMLDivElement {
   _cmEditor?: unknown;
-  _maskedEditor?: MaskedEditor;
-  _autoCompleteCleanup?: () => void;
+  _maskedEditor?: MaskedEditor | undefined;
+  _autoCompleteCleanup?: (() => void) | undefined;
   currentStyle?: CSSStyleDeclaration;
 }
 

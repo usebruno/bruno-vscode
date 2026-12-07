@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import { useCallback } from 'react';
 import { useDispatch } from 'react-redux';
 import { useTheme } from 'providers/Theme';
 import { moveVar, setRequestVars } from 'providers/ReduxStore/slices/collections';
@@ -8,7 +8,6 @@ import InfoTip from 'components/InfoTip';
 import EditableTable from 'components/EditableTable';
 import VarsDataTypeSelector from 'components/DataTypeSelector/VarsDataTypeSelector';
 import StyledWrapper from './StyledWrapper';
-import toast from 'react-hot-toast';
 import { variableNameRegex } from 'utils/common/regex';
 import { valueToString } from '@usebruno/common/utils';
 
@@ -57,7 +56,7 @@ const VarsTable = ({
     }));
   }, [dispatch, varType, collection.uid, item.uid]);
 
-  const getRowError = useCallback((row: any, index: any, key: any) => {
+  const getRowError = useCallback((row: any, _index: any, key: any) => {
     if (key !== 'name') return null;
     if (!row.name || row.name.trim() === '') return null;
     if (!variableNameRegex.test(row.name)) {

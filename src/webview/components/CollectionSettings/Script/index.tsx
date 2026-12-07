@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import get from 'lodash/get';
 import find from 'lodash/find';
 import { useDispatch, useSelector } from 'react-redux';
@@ -12,17 +12,12 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from 'components/Tabs';
 import StyledWrapper from './StyledWrapper';
 import Button from 'ui/Button';
 
-interface ScriptProps {
-  collection?: React.ReactNode;
-}
-
-
 const Script = ({
   collection
 }: any) => {
   const dispatch = useDispatch();
-  const preRequestEditorRef = useRef(null);
-  const postResponseEditorRef = useRef(null);
+  const preRequestEditorRef = useRef<CodeEditor>(null);
+  const postResponseEditorRef = useRef<CodeEditor>(null);
   const requestScript = collection.draft?.root ? get(collection, 'draft.root.request.script.req', '') : get(collection, 'root.request.script.req', '');
   const responseScript = collection.draft?.root ? get(collection, 'draft.root.request.script.res', '') : get(collection, 'root.request.script.res', '');
 

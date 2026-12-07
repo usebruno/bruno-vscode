@@ -1,4 +1,3 @@
-import React from 'react';
 import DotIcon from 'components/Icons/Dot';
 
 interface StatusDotProps {

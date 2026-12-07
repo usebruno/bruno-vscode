@@ -1,11 +1,3 @@
-import React from 'react';
-
-interface SendIconProps {
-  color?: React.ReactNode;
-  width?: number;
-}
-
-
 const SendIcon = ({
   color,
   width

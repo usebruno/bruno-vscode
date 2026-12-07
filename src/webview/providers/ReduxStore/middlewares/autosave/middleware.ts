@@ -1,11 +1,5 @@
-import React from 'react';
 import { saveRequest, saveCollectionSettings, saveFolderRoot } from '../../slices/collections/actions';
 import { flattenItems, isItemARequest, isItemAFolder, findItemInCollection, findCollectionByUid } from 'utils/collections';
-
-interface actionsToInterceptProps {
-  dispatch?: boolean;
-  getState?: (...args: unknown[]) => unknown;
-}
 
 const actionsToIntercept = [
   'collections/requestUrlChanged',

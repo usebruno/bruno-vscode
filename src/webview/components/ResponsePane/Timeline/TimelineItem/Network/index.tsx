@@ -1,11 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface NetworkProps {
-  logs: unknown[];
-  entry?: React.ReactNode;
-}
-
 
 const Network = ({
   logs

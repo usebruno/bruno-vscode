@@ -37,7 +37,7 @@ taskMiddleware.startListening({
       if (collectionUid === task.collectionUid) {
         const collection = findCollectionByUid(state.collections.collections, collectionUid);
         if (collection && collection.mountStatus === 'mounted' && !collection.isLoading) {
-          const item = findItemInCollectionByPathname(collection, task.itemPathname);
+          const item = task.itemPathname ? findItemInCollectionByPathname(collection, task.itemPathname) : null;
           if (item) {
             listenerApi.dispatch(
               addTab({
@@ -77,8 +77,8 @@ taskMiddleware.startListening({
       if (collectionUid === task.collectionUid) {
         const collection = findCollectionByUid(state.collections.collections, collectionUid);
         if (collection && collection.mountStatus === 'mounted' && !collection.isLoading) {
-          const item = findItemInCollectionByItemUid(collection, task.itemUid);
-          if (item && item.examples && item.examples.length > task.exampleIndex) {
+          const item = task.itemUid ? findItemInCollectionByItemUid(collection, task.itemUid) : null;
+          if (item && item.examples && task.exampleIndex !== undefined && item.examples.length > task.exampleIndex) {
             const example = item.examples[task.exampleIndex];
             if (example) {
               listenerApi.dispatch(addTab({

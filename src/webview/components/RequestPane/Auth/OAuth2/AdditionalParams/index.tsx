@@ -1,5 +1,5 @@
 import { useDispatch } from 'react-redux';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import get from 'lodash/get';
 import { useTheme } from 'providers/Theme';
 import { IconPlus, IconTrash, IconAdjustmentsHorizontal } from '@tabler/icons';
@@ -8,14 +8,6 @@ import SingleLineEditor from 'components/SingleLineEditor/index';
 import MultiLineEditor from 'components/MultiLineEditor/index';
 import StyledWrapper from './StyledWrapper';
 import Table from 'components/Table/index';
-
-interface AdditionalParamsProps {
-  updatedAdditionalParameters?: React.ReactNode;
-  paramType?: unknown;
-  key?: string;
-  paramIndex?: number;
-  value?: unknown;
-}
 
 const AdditionalParams = ({
   item = {},
@@ -296,7 +288,7 @@ const AdditionalParams = ({
       </Table>
       <div
         className={`add-additional-param-actions w-fit flex items-center mt-2 ${addButtonDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
-        onClick={addButtonDisabled ? null : handleAddNewAdditionalParam}
+        onClick={addButtonDisabled ? undefined : handleAddNewAdditionalParam}
       >
         <IconPlus size={16} strokeWidth={1.5} style={{ marginLeft: '2px' }} />
         <span className="ml-1 text-gray-500">Add Parameter</span>

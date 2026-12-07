@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from 'react';
+import { createContext, useContext } from 'react';
 import classnames from 'classnames';
 import StyledWrapper from './StyledWrapper';
 
@@ -39,7 +39,7 @@ export const TabsTrigger = ({
 
   return (
     <button
-      onClick={() => onValueChange(triggerValue)}
+      onClick={() => onValueChange?.(triggerValue)}
       className={classnames('tab-trigger', className, { active: isActive })}
       data-testid={`tab-trigger-${triggerValue}`}
     >

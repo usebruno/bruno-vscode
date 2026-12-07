@@ -1,4 +1,3 @@
-import React from 'react';
 export const saveCollectionToIdb = (connection: any, collection: any) => {
   return new Promise((resolve, reject) => {
     connection

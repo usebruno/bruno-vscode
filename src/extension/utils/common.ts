@@ -181,7 +181,7 @@ export const parseDataFromRequest = (request: RequestWithData): ParsedData => {
 
 interface SortableItem {
   name?: string;
-  seq?: number;
+  seq?: number | undefined;
 }
 
 /**

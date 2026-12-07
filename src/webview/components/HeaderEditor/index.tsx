@@ -1,4 +1,3 @@
-import React, { useCallback } from 'react';
 import SingleLineEditor from 'components/SingleLineEditor';
 import { IconAlertCircle } from '@tabler/icons';
 import { Tooltip } from 'react-tooltip';

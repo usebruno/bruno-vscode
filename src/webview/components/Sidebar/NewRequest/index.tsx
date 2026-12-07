@@ -41,7 +41,7 @@ const NewRequest: React.FC<NewRequestProps> = ({ collectionUid, itemUid, onClose
   const dropdownTippyRef = useRef<any>(null);
   const onDropdownCreate = (ref: any) => (dropdownTippyRef.current = ref);
 
-  const Icon = forwardRef<HTMLDivElement>((props, ref) => {
+  const Icon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end auth-type-label select-none">
         {curlRequestTypeDetected === 'http-request' ? 'HTTP' : 'GraphQL'}
@@ -50,7 +50,7 @@ const NewRequest: React.FC<NewRequestProps> = ({ collectionUid, itemUid, onClose
     );
   });
 
-  const identifyCurlRequestType = (url: string, headers: any[], body: any) => {
+  const identifyCurlRequestType = (url: string, headers: any[] | undefined) => {
     if (url.endsWith('/graphql')) {
       setCurlRequestTypeDetected('graphql-request');
       return;
@@ -190,7 +190,7 @@ const NewRequest: React.FC<NewRequestProps> = ({ collectionUid, itemUid, onClose
             requestMethod: request.method,
             collectionUid: collectionUid,
             itemUid: itemUid || null,
-            headers: request.headers,
+            headers: request.headers ?? [],
             body: request.body,
             auth: request.auth,
             settings: settings
@@ -240,7 +240,7 @@ const NewRequest: React.FC<NewRequestProps> = ({ collectionUid, itemUid, onClose
 
         const request = getRequestFromCurlCommand(pastedData);
         if (request) {
-          identifyCurlRequestType(request.url, request.headers, request.body);
+          identifyCurlRequestType(request.url, request.headers);
         }
 
         event.preventDefault();
@@ -256,7 +256,7 @@ const NewRequest: React.FC<NewRequestProps> = ({ collectionUid, itemUid, onClose
       const curlCommand = event.target.value;
       const request = getRequestFromCurlCommand(curlCommand);
       if (request) {
-        identifyCurlRequestType(request.url, request.headers, request.body);
+        identifyCurlRequestType(request.url, request.headers);
       }
     }
   };

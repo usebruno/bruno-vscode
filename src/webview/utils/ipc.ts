@@ -144,8 +144,6 @@ const INTERACTIVE_INVOKE_CHANNELS = new Set<string>([
   'renderer:load-gql-schema-file'
 ]);
 
-const DEFAULT_INVOKE_TIMEOUT_MS = 30000;
-
 export const ipcRenderer = {
   invoke: async <T = unknown>(channel: string, ...args: unknown[]): Promise<T> => {
     return new Promise((resolve, reject) => {
@@ -178,7 +176,7 @@ export const ipcRenderer = {
       //     pendingRequests.delete(requestId);
       //     reject(new Error(`IPC invoke timeout for channel: ${channel}`));
       //   }
-      // }, DEFAULT_INVOKE_TIMEOUT_MS);
+      // }, 30000);
     });
   },
 

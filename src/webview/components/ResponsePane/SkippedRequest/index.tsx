@@ -1,4 +1,3 @@
-import React from 'react';
 import { IconCircleOff } from '@tabler/icons';
 import StyledWrapper from './StyledWrapper';
 

@@ -27,11 +27,6 @@ import WSMessagesList from './WsResponsePane/WSMessagesList';
 import ResponsiveTabs from 'ui/ResponsiveTabs';
 import { hasScriptError, isScriptSourcedError } from '@bruno-types';
 
-interface RIGHT_CONTENT_EXPANDED_WIDTHProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 // Width threshold for expanded right-side action buttons
 const RIGHT_CONTENT_EXPANDED_WIDTH = 135;
 

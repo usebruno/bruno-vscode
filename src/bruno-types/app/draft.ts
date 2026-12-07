@@ -1,6 +1,6 @@
-import type { Request, HttpRequestBody, HttpRequestBodyMode } from '../requests';
+import type { Request, HttpRequestBodyMode } from '../requests';
 import type { ItemSettings, Example, FolderRoot } from '../collection';
-import type { KeyValue, Auth, AuthMode, Script, Variables, GraphqlBody } from '../common';
+import type { KeyValue, Auth, Script, Variables, GraphqlBody } from '../common';
 
 export interface DraftRequestBody {
   mode?: HttpRequestBodyMode | string;
@@ -49,11 +49,11 @@ export interface ItemDraft {
   seq?: number | null;
   filename?: string | null;
   pathname?: string | null;
-  request?: Request | DraftRequest | null;
-  settings?: ItemSettings;
-  examples?: Example[];
-  tags?: string[];
-  root?: FolderRoot | null;
+  request?: Request | DraftRequest | null | undefined;
+  settings?: ItemSettings | undefined;
+  examples?: Example[] | null;
+  tags?: string[] | null;
+  root?: FolderRoot | null | undefined;
 }
 
 export interface PendingChanges {

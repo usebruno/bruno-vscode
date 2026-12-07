@@ -1,18 +1,6 @@
-import React from 'react';
 import { IconFile, IconSettings, IconAlertCircle } from '@tabler/icons';
 import { getBasename } from 'utils/common/path';
 import StyledWrapper from './StyledWrapper';
-
-interface ProtoFilesTabProps {
-  collectionProtoFiles: unknown[];
-  invalidProtoFiles: string;
-  protoFilePath?: unknown;
-  collection: unknown;
-  onSelectCollectionProtoFile?: (...args: unknown[]) => void;
-  onOpenCollectionProtobufSettings?: (...args: unknown[]) => void;
-  onSelectProtoFile?: (...args: unknown[]) => void;
-}
-
 
 const ProtoFilesTab = ({
   collectionProtoFiles,

@@ -1,10 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface ResponseSizeProps {
-  size?: number;
-}
-
 
 const ResponseSize = ({
   size

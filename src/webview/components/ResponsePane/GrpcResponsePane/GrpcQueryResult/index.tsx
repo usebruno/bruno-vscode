@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import CodeEditor from 'components/CodeEditor';
 import { get } from 'lodash';
 import { useSelector } from 'react-redux';
@@ -6,12 +6,6 @@ import { useTheme } from 'providers/Theme/index';
 import StyledWrapper from './StyledWrapper';
 import GrpcError from '../GrpcError';
 import { IconChevronDown, IconChevronUp } from '@tabler/icons';
-
-interface GrpcQueryResultProps {
-  item: unknown;
-  collection?: React.ReactNode;
-}
-
 
 const GrpcQueryResult = ({
   item,

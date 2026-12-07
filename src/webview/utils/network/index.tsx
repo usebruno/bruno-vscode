@@ -1,4 +1,3 @@
-import React from 'react';
 import cloneDeep from 'lodash/cloneDeep';
 import { resolvePath } from 'utils/filesystem';
 import type { RequestSent, ResponseTimeline } from '@bruno-types';
@@ -82,19 +81,18 @@ export const sendGrpcRequest = async (item: any, collection: any, environment: a
 };
 
 const sendHttpRequest = async (item: any, collection: any, environment: any, runtimeVariables: any) => {
-  return new Promise((resolve, reject) => {
+  return new Promise<HttpResponse>((resolve, reject) => {
     const { ipcRenderer } = window;
 
     ipcRenderer
-      .invoke('send-http-request', item, collection, environment, runtimeVariables)
+      .invoke<HttpResponse>('send-http-request', item, collection, environment, runtimeVariables)
       .then(resolve)
       .catch(reject);
   });
 };
 
-export const sendCollectionOauth2Request = async (collection: any, environment: any, runtimeVariables: any) => {
-  return new Promise((resolve, reject) => {
-    const { ipcRenderer } = window;
+export const sendCollectionOauth2Request = async (_collection: any, _environment: any, _runtimeVariables: any) => {
+  return new Promise((resolve) => {
     resolve({});
   });
 };
@@ -220,10 +218,10 @@ export const endGrpcConnection = async (connectionId: any) => {
  * @returns {Promise<boolean>} - Whether the connection is active
  */
 export const isGrpcConnectionActive = async (connectionId: any): Promise<boolean> => {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const { ipcRenderer } = window;
-    ipcRenderer.invoke('grpc:is-connection-active', connectionId)
-      .then((response: GrpcConnectionResult) => {
+    ipcRenderer.invoke<GrpcConnectionResult>('grpc:is-connection-active', connectionId)
+      .then((response) => {
         if (response.success) {
           resolve(response.isActive ?? false);
         } else {

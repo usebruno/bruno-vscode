@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import { useCallback } from 'react';
 import get from 'lodash/get';
 import { useDispatch } from 'react-redux';
 import { useTheme } from 'providers/Theme';
@@ -8,12 +8,6 @@ import SingleLineEditor from 'components/SingleLineEditor';
 import AssertionOperator from './AssertionOperator';
 import EditableTable from 'components/EditableTable';
 import StyledWrapper from './StyledWrapper';
-
-interface unaryOperatorsProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const unaryOperators = [
   'isEmpty',
@@ -100,9 +94,7 @@ const Assertions = ({
       width: '120px',
       getValue: (row: any) => parseAssertionOperator(row.value).operator,
       render: ({
-        row,
-        rowIndex,
-        isLastEmptyRow
+        row
       }: any) => {
         const { operator } = parseAssertionOperator(row.value);
         const assertionValue = parseAssertionOperator(row.value).value;
@@ -141,7 +133,6 @@ const Assertions = ({
       name: 'Value',
       width: '30%',
       render: ({
-        row,
         value,
         onChange,
         isLastEmptyRow

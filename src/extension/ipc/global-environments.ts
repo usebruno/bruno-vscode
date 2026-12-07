@@ -104,7 +104,7 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
       }
 
       const existingGlobalEnvironments = globalEnvironmentsStore.getGlobalEnvironments();
-      const existingNames = existingGlobalEnvironments?.map((env: Environment) => env.name) || [];
+      const existingNames = existingGlobalEnvironments?.map((env) => env.name) || [];
 
       const sanitizedName = sanitizeName(name);
       const uniqueName = generateUniqueName(sanitizedName, (n) => existingNames.includes(n));

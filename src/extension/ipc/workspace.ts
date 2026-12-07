@@ -34,8 +34,8 @@ interface WorkspaceConfig {
     name?: string;
     type?: string;
   };
-  name?: string;
-  type?: string;
+  name?: string | undefined;
+  type?: string | undefined;
   collections?: Array<{ name?: string; path: string }>;
   specs?: Array<{ name: string; path: string }>;
 }
@@ -43,19 +43,6 @@ interface WorkspaceConfig {
 interface CollectionEntry {
   name: string;
   path: string;
-}
-
-interface EnvironmentVariable {
-  uid?: string;
-  name: string;
-  value: string;
-  secret?: boolean;
-}
-
-interface Environment {
-  uid: string;
-  name: string;
-  variables: EnvironmentVariable[];
 }
 
 const DEFAULT_WORKSPACE_NAME = 'My Workspace';
@@ -365,9 +352,7 @@ const registerWorkspaceIpc = (workspaceWatcher?: WorkspaceWatcherInterface): voi
   });
 
   // TODO: Implement using VS Code's file picker and the adm-zip helpers in utils/import-zip.ts
-  registerHandler('renderer:import-workspace', async (args) => {
-    const [zipFilePath, extractLocation] = args as [string, string];
-
+  registerHandler('renderer:import-workspace', async () => {
     try {
       // TODO: Implement archive extraction
       vscode.window.showWarningMessage('Workspace import not yet implemented');
@@ -391,7 +376,7 @@ const registerWorkspaceIpc = (workspaceWatcher?: WorkspaceWatcherInterface): voi
     const [workspacePath] = args as [string];
 
     try {
-      const result = await globalEnvironmentsManager.getActiveGlobalEnvironmentUid(workspacePath);
+      await globalEnvironmentsManager.getActiveGlobalEnvironmentUid(workspacePath);
       // TODO: Return full environment list when fully implemented
       return [];
     } catch (error) {
@@ -399,9 +384,7 @@ const registerWorkspaceIpc = (workspaceWatcher?: WorkspaceWatcherInterface): voi
     }
   });
 
-  registerHandler('renderer:create-workspace-environment', async (args) => {
-    const [workspacePath, environmentName] = args as [string, string];
-
+  registerHandler('renderer:create-workspace-environment', async () => {
     try {
       // TODO: Implement when globalEnvironmentsManager is fully implemented
       return { success: false, error: 'Not implemented' };
@@ -460,7 +443,7 @@ const registerWorkspaceIpc = (workspaceWatcher?: WorkspaceWatcherInterface): voi
   });
 
   registerHandler('renderer:remove-collection-from-workspace', async (args) => {
-    const [workspaceUid, workspacePath, collectionPath, options = {}] = args as [string, string, string, { deleteFiles?: boolean }];
+    const [, workspacePath, collectionPath, options = {}] = args as [string, string, string, { deleteFiles?: boolean }];
 
     try {
       const { deleteFiles = false } = options;

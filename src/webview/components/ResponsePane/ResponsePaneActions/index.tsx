@@ -1,22 +1,11 @@
-import React, { forwardRef, useRef } from 'react';
+import { forwardRef, useRef } from 'react';
 import styled from 'styled-components';
 import { IconDots, IconEraser, IconCopy, IconLayoutColumns, IconLayoutRows } from '@tabler/icons';
 import MenuDropdown from 'ui/MenuDropdown';
-import ResponseClear from '../ResponseClear';
-import ResponseLayoutToggle, { useResponseLayoutToggle } from '../ResponseLayoutToggle';
-import ResponseCopy from '../ResponseCopy/index';
+import ResponseClear, { type ResponseClearRef } from '../ResponseClear';
+import ResponseLayoutToggle, { useResponseLayoutToggle, type ResponseLayoutToggleRef } from '../ResponseLayoutToggle';
+import ResponseCopy, { type ResponseCopyRef } from '../ResponseCopy/index';
 import StyledWrapper from './StyledWrapper';
-
-interface StyledMenuIconProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  responseSize?: number;
-  selectedFormat?: React.ReactNode;
-  selectedTab?: React.ReactNode;
-  data?: unknown[];
-  dataBuffer?: unknown[];
-}
-
 
 const StyledMenuIcon = styled.button`
   display: flex;
@@ -49,7 +38,6 @@ MenuIcon.displayName = 'MenuIcon';
 const ResponsePaneActions = ({
   item,
   collection,
-  responseSize,
   selectedFormat,
   selectedTab,
   data,
@@ -58,9 +46,9 @@ const ResponsePaneActions = ({
   const { orientation } = useResponseLayoutToggle();
 
   // Refs to access child component imperative handles (click, isDisabled)
-  const clearButtonRef = useRef(null);
-  const copyButtonRef = useRef(null);
-  const layoutToggleButtonRef = useRef(null);
+  const clearButtonRef = useRef<ResponseClearRef>(null);
+  const copyButtonRef = useRef<ResponseCopyRef>(null);
+  const layoutToggleButtonRef = useRef<ResponseLayoutToggleRef>(null);
 
   const menuItems = [
     {

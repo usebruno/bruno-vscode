@@ -1,5 +1,5 @@
 import PromptVariablesModal from 'components/RequestPane/PromptVariables/PromptVariablesModal';
-import React, { createContext, useCallback, useState } from 'react';
+import { createContext, useCallback, useState } from 'react';
 
 interface PromptVariablesContextValue {
   prompt: (prompts: string[]) => Promise<Record<string, string>>;
@@ -10,10 +10,15 @@ const PromptVariablesContext = createContext<PromptVariablesContextValue | null>
 export function PromptVariablesProvider({
   children
 }: any) {
-  const [modalState, setModalState] = useState({ open: false, prompts: [], resolve: null, reject: null });
+  const [modalState, setModalState] = useState<{
+    open: boolean;
+    prompts: string[];
+    resolve: ((values: Record<string, string>) => void) | null;
+    reject: ((reason: unknown) => void) | null;
+  }>({ open: false, prompts: [], resolve: null, reject: null });
 
-  const prompt = useCallback((prompts: any) => {
-    return new Promise((resolve, reject) => {
+  const prompt = useCallback((prompts: string[]) => {
+    return new Promise<Record<string, string>>((resolve, reject) => {
       setModalState({ open: true, prompts, resolve, reject });
     });
   }, []);
@@ -31,12 +36,12 @@ export function PromptVariablesProvider({
   }
 
   const handleSubmit = (values: any) => {
-    modalState.resolve(values);
+    modalState.resolve?.(values);
     setModalState({ open: false, prompts: [], resolve: null, reject: null });
   };
 
   const handleCancel = () => {
-    modalState.reject('cancelled');
+    modalState.reject?.('cancelled');
     setModalState({ open: false, prompts: [], resolve: null, reject: null });
   };
 

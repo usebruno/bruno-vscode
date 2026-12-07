@@ -1,5 +1,5 @@
 import type { UID } from '../common';
-import type { Environment, EnvironmentVariable } from '../collection';
+import type { Environment } from '../collection';
 
 export interface GlobalEnvironment extends Environment {
   settings?: GlobalEnvironmentSettings;

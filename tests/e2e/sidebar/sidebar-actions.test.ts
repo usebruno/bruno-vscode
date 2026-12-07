@@ -35,7 +35,6 @@ import {
   renameItem,
   runCommand,
   saveTransientRequest,
-  takeScreenshot,
 } from '../utils/page/actions';
 import { buildCommonLocators } from '../utils/page/locators';
 import type { TransientRequestKind } from '../utils/page/sidebar';
@@ -581,7 +580,7 @@ async function verifyFolderFunctionalities(page: Page, setup: Setup) {
   }
 }
 
-async function verifyRequestFunctionalities(page: Page, setup: Setup) {
+async function verifyRequestFunctionalities(setup: Setup) {
   const { sidebar, ctx } = setup;
 
   for (const name of ctx.collections) {
@@ -915,7 +914,7 @@ test('Sidebar actions: welcome view, collections, folders, requests, transient r
   await test.step('Search', () => verifySearch(setup));
   await test.step('Collection functionalities', () => verifyCollectionFunctionalities(workbench, setup));
   await test.step('Folder functionalities', () => verifyFolderFunctionalities(workbench, setup));
-  await test.step('Request functionalities', () => verifyRequestFunctionalities(workbench, setup));
+  await test.step('Request functionalities', () => verifyRequestFunctionalities(setup));
   await test.step('Transient requests', () => verifyTransientRequests(workbench, setup));
   await test.step('Reorder', () => verifyReorder(setup));
 

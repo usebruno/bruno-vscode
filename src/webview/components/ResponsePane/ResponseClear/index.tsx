@@ -13,7 +13,7 @@ interface ResponseClearProps {
   onClose?: () => void;
 }
 
-interface ResponseClearRef {
+export interface ResponseClearRef {
   click: () => void;
   isDisabled: boolean;
 }
@@ -38,7 +38,7 @@ export const useResponseClear = (item: { uid: string } | undefined, collection: 
 
 const ResponseClear = forwardRef<ResponseClearRef, ResponseClearProps>(({ collection, item, children }, ref) => {
   const { clearResponse } = useResponseClear(item, collection);
-  const elementRef = useRef(null);
+  const elementRef = useRef<HTMLDivElement>(null);
 
   useImperativeHandle(ref, () => ({
     click: () => elementRef.current?.click(),
@@ -46,7 +46,7 @@ const ResponseClear = forwardRef<ResponseClearRef, ResponseClearProps>(({ collec
   }), []);
 
   return (
-    <div ref={elementRef} onClick={clearResponse} title={!children ? 'Clear response' : null} data-testid="response-clear-btn">
+    <div ref={elementRef} onClick={clearResponse} title={!children ? 'Clear response' : undefined} data-testid="response-clear-btn">
       {children ? children : (
         <StyledWrapper className="flex items-center">
           <ActionIcon className="p-1">

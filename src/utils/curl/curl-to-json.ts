@@ -58,7 +58,7 @@ function getDataString(request: any) {
   }
 }
 
-function getMultipleDataString(request: any, parsedQueryString: any) {
+function getMultipleDataString(_request: any, parsedQueryString: any) {
   const data: Record<string, any> = {};
 
   for (const key in parsedQueryString) {

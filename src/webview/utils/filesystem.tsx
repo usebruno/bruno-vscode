@@ -1,4 +1,3 @@
-import React from 'react';
 /**
  * Filesystem utilities for the renderer process
  * These functions communicate with the main process via IPC

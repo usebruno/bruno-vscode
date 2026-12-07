@@ -1,23 +1,7 @@
-import React, { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import StyledWrapper from './StyledWrapper';
 import useFocusTrap from 'hooks/useFocusTrap';
 import Button from 'ui/Button';
-
-interface ESC_KEY_CODEProps {
-  title?: React.ReactNode;
-  handleCancel?: (...args: unknown[]) => unknown;
-  customHeader?: React.ReactNode;
-  hideClose?: string;
-  children?: React.ReactNode;
-  confirmText?: React.ReactNode;
-  cancelText?: React.ReactNode;
-  handleSubmit?: React.ReactNode;
-  confirmDisabled?: boolean;
-  hideCancel?: string;
-  hideFooter?: string;
-  confirmButtonColor?: React.ReactNode;
-}
-
 
 const ESC_KEY_CODE = 27;
 const ENTER_KEY_CODE = 13;
@@ -32,7 +16,7 @@ const ModalHeader = ({
     {customHeader ? customHeader : <>{title ? <div className="bruno-modal-header-title">{title}</div> : null}</>}
     {handleCancel && !hideClose ? (
       // TODO: Remove data-test-id and use data-testid instead across the codebase.
-      <div className="close cursor-pointer" onClick={handleCancel ? () => handleCancel() : null} data-testid="modal-close-button">
+      <div className="close cursor-pointer" onClick={handleCancel ? () => handleCancel() : undefined} data-testid="modal-close-button">
         ×
       </div>
     ) : null}
@@ -103,7 +87,7 @@ const Modal = ({
   dataTestId,
   confirmButtonColor = 'primary'
 }: any) => {
-  const modalRef = useRef(null);
+  const modalRef = useRef<HTMLDivElement>(null);
   const [isClosing, setIsClosing] = useState(false);
 
   const handleKeydown = (event: any) => {
@@ -150,7 +134,7 @@ const Modal = ({
     classes += ' modal-footer-none';
   }
   return (
-    <StyledWrapper className={classes} onClick={onClick ? (e) => onClick(e) : null}>
+    <StyledWrapper className={classes} onClick={onClick ? (e) => onClick(e) : undefined}>
       <div
         className={`bruno-modal-card modal-${size}`}
         ref={modalRef}
@@ -183,7 +167,7 @@ const Modal = ({
         className="bruno-modal-backdrop"
         onClick={
           disableCloseOnOutsideClick
-            ? null
+            ? undefined
             : () => {
                 closeModal({ type: 'backdrop' });
               }

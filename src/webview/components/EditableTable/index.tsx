@@ -4,25 +4,6 @@ import { Tooltip } from 'react-tooltip';
 import { uuid } from 'utils/common';
 import StyledWrapper from './StyledWrapper';
 
-interface EditableTableProps {
-  columns: unknown[];
-  rows: unknown[] | string;
-  onChange?: (...args: unknown[]) => void;
-  defaultRow?: unknown;
-  getRowError?: unknown;
-  showCheckbox?: boolean;
-  showDelete?: boolean;
-  disableCheckbox?: boolean;
-  checkboxLabel?: React.ReactNode;
-  checkboxKey?: string;
-  reorderable?: unknown;
-  onReorder?: (...args: unknown[]) => void;
-  showAddRow?: boolean;
-  testId: string;
-  resizableColumns?: boolean;
-}
-
-
 const EditableTable = ({
   columns,
   rows,
@@ -41,9 +22,9 @@ const EditableTable = ({
   resizableColumns = true
 }: any) => {
   const tableRef = useRef<HTMLDivElement>(null);
-  const emptyRowUidRef = useRef(null);
+  const emptyRowUidRef = useRef<string | null>(null);
   const [hoveredRow, setHoveredRow] = useState(null);
-  const [dragStart, setDragStart] = useState(null);
+  const [, setDragStart] = useState(null);
 
   // Column resize state
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});

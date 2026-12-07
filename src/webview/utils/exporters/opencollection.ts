@@ -1,4 +1,3 @@
-import React from 'react';
 import * as FileSaver from 'file-saver';
 import jsyaml from 'js-yaml';
 import { brunoToOpencollection as brunoToOpenCollection } from '@usebruno/converters';

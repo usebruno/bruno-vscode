@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrunoError } from 'utils/common/error';
 import { postmanToBrunoEnvironment } from '@usebruno/converters';
 
@@ -12,7 +11,7 @@ const importEnvironment = async (parsedFiles: any) => {
         environments.push(environment);
       } catch (err) {
         console.error(`Error processing file: ${parsedFile.fileName}`, err);
-        throw new BrunoError(`Failed to process ${parsedFile.fileName}: ${err.message}`);
+        throw new BrunoError(`Failed to process ${parsedFile.fileName}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 

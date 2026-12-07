@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback, forwardRef } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
 import toast from 'react-hot-toast';
@@ -238,8 +238,8 @@ const StyledWrapper = styled.div`
 
 interface NewRequestViewProps {
   collection: any;
-  itemUid?: string | null;
-  itemPath?: string | null;
+  itemUid?: string | null | undefined;
+  itemPath?: string | null | undefined;
 }
 
 const NewRequestView: React.FC<NewRequestViewProps> = ({ collection, itemUid, itemPath }) => {
@@ -258,7 +258,7 @@ const NewRequestView: React.FC<NewRequestViewProps> = ({ collection, itemUid, it
   const dropdownTippyRef = useRef<any>(null);
   const onDropdownCreate = (ref: any) => (dropdownTippyRef.current = ref);
 
-  const Icon = forwardRef<HTMLDivElement>((props, ref) => {
+  const Icon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end select-none cursor-pointer" style={{ padding: '4px 8px' }}>
         {curlRequestTypeDetected === 'http-request' ? 'HTTP' : 'GraphQL'}
@@ -267,7 +267,7 @@ const NewRequestView: React.FC<NewRequestViewProps> = ({ collection, itemUid, it
     );
   });
 
-  const identifyCurlRequestType = (url: string, headers: any[], body: any) => {
+  const identifyCurlRequestType = (url: string, headers: any[] | undefined) => {
     if (url?.endsWith('/graphql')) {
       setCurlRequestTypeDetected('graphql-request');
       return;
@@ -356,7 +356,7 @@ const NewRequestView: React.FC<NewRequestViewProps> = ({ collection, itemUid, it
               collectionUid: collection.uid,
               itemUid: itemUid || null,
               itemPath: itemPath || null,
-              headers: request.headers,
+              headers: request.headers ?? [],
               body: request.body,
               auth: request.auth,
               settings: { encodeUrl: false }
@@ -413,6 +413,10 @@ const NewRequestView: React.FC<NewRequestViewProps> = ({ collection, itemUid, it
   const handlePaste = useCallback(
     (event: ClipboardEvent) => {
       const clipboardData = event.clipboardData;
+      if (!clipboardData) {
+        return;
+      }
+
       const pastedData = clipboardData.getData('Text');
 
       if (/^\s*curl\s/i.test(pastedData)) {
@@ -421,7 +425,7 @@ const NewRequestView: React.FC<NewRequestViewProps> = ({ collection, itemUid, it
 
         const request = getRequestFromCurlCommand(pastedData);
         if (request) {
-          identifyCurlRequestType(request.url, request.headers, request.body);
+          identifyCurlRequestType(request.url, request.headers);
         }
         event.preventDefault();
       }
@@ -434,7 +438,7 @@ const NewRequestView: React.FC<NewRequestViewProps> = ({ collection, itemUid, it
     const curlCommand = event.target.value;
     const request = getRequestFromCurlCommand(curlCommand);
     if (request) {
-      identifyCurlRequestType(request.url, request.headers, request.body);
+      identifyCurlRequestType(request.url, request.headers);
     }
   };
 

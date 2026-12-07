@@ -1,16 +1,8 @@
 import StyledWrapper from './StyledWrapper';
-import React from 'react';
 import { getKeyBindingsForOS } from 'providers/Hotkeys/keyMappings';
 import { isMacOS } from 'utils/common/platform';
 
-interface KeybindingsProps {
-  close?: React.ReactNode;
-}
-
-
-const Keybindings = ({
-  close
-}: any) => {
+const Keybindings = () => {
   const keyMapping = getKeyBindingsForOS(isMacOS() ? 'mac' : 'windows');
 
   return (
@@ -25,7 +17,7 @@ const Keybindings = ({
           </thead>
           <tbody>
             {keyMapping ? (
-              Object.entries(keyMapping).map(([action, { name, keys }], index) => (
+              Object.entries(keyMapping).map(([, { name, keys }], index) => (
                 <tr key={index}>
                   <td>{name}</td>
                   <td>

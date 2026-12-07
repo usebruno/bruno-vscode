@@ -27,15 +27,6 @@ import useProtoFileManagement from 'hooks/useProtoFileManagement/index';
 import MethodDropdown from './MethodDropdown';
 import ProtoFileDropdown from './ProtoFileDropdown';
 
-interface STREAMING_METHOD_TYPESProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  handleRun?: (...args: unknown[]) => void;
-  path?: unknown;
-  type?: unknown;
-}
-
-
 const STREAMING_METHOD_TYPES = ['client-streaming', 'server-streaming', 'bidi-streaming'];
 const CLIENT_STREAMING_METHOD_TYPES = ['client-streaming', 'bidi-streaming'];
 
@@ -51,11 +42,11 @@ const GrpcQueryUrl = ({
   const url = getPropertyFromDraftOrRequest(item, 'request.url', '');
   const isMac = isMacOS();
   const saveShortcut = isMac ? 'Cmd + S' : 'Ctrl + S';
-  const editorRef = useRef(null);
+  const editorRef = useRef<SingleLineEditor>(null);
   const isConnectionActive = useSelector((state: any) => state.collections.activeConnections.includes(item.uid));
 
-  const [grpcMethods, setGrpcMethods] = useState([]);
-  const [selectedGrpcMethod, setSelectedGrpcMethod] = useState({
+  const [grpcMethods, setGrpcMethods] = useState<any[]>([]);
+  const [selectedGrpcMethod, setSelectedGrpcMethod] = useState<{ path: any; type: any } | null>({
     path: method,
     type: type
   });
@@ -65,8 +56,8 @@ const GrpcQueryUrl = ({
   const [grpcurlCommand, setGrpcurlCommand] = useState('');
   const [showProtoDropdown, setShowProtoDropdown] = useState(false);
 
-  const methodDropdownRef = useRef(null);
-  const protoDropdownRef = useRef(null);
+  const methodDropdownRef = useRef<{ hide: () => void } | null>(null);
+  const protoDropdownRef = useRef<{ hide: () => void } | null>(null);
   const haveFetchedMethodsRef = useRef(false);
 
   const protoFileManagement = useProtoFileManagement(collection);

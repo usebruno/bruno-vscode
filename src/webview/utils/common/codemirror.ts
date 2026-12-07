@@ -1,4 +1,3 @@
-import React from 'react';
 import get from 'lodash/get';
 import { mockDataFunctions } from '@usebruno/common';
 // @ts-expect-error - @usebruno/common/utils types incomplete

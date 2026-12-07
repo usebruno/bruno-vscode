@@ -10,14 +10,6 @@ import _ from 'lodash';
 import { useRef } from 'react';
 import { useEffect } from 'react';
 
-interface getContentMetaProps {
-  type?: React.ReactNode;
-  message?: unknown;
-  inFocus?: React.ReactNode;
-  messages?: unknown[] | string;
-}
-
-
 const getContentMeta = (content: any) => {
   if (typeof content === 'object') {
     return {
@@ -126,7 +118,7 @@ const WSMessageItem = ({
           'cursor-pointer': canOpenMessage,
           'cursor-not-allowed': !canOpenMessage
         })}
-        onClick={(e) => {
+        onClick={() => {
           if (!canOpenMessage) return;
           setIsOpen(!isOpen);
         }}

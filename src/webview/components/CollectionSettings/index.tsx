@@ -1,4 +1,3 @@
-import React from 'react';
 import classnames from 'classnames';
 import get from 'lodash/get';
 import { updateSettingsSelectedTab } from 'providers/ReduxStore/slices/collections';
@@ -32,7 +31,6 @@ const CollectionSettings = ({
   const root = collection?.draft?.root || collection?.root;
   const hasScripts = root?.request?.script?.res || root?.request?.script?.req;
   const hasTests = root?.request?.tests;
-  const hasDocs = root?.docs;
 
   const headers = collection.draft?.root
     ? get(collection, 'draft.root.request.headers', [])
@@ -93,6 +91,8 @@ const CollectionSettings = ({
         return <Protobuf collection={collection} />;
       }
     }
+
+    return null;
   };
 
   const getTabClassname = (tabName: any) => {

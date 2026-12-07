@@ -1,14 +1,8 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { IconRegex, IconArrowUp, IconArrowDown, IconX, IconLetterCase, IconLetterW } from '@tabler/icons';
 import ToolHint from 'components/ToolHint';
 import StyledWrapper from './StyledWrapper';
 import useDebounce from 'hooks/useDebounce';
-
-interface CodeMirrorSearchProps {
-  visible?: boolean;
-  editor: unknown;
-  onClose?: (...args: unknown[]) => void;
-}
 
 function escapeRegExp(string: any) {
   return string.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
@@ -26,9 +20,9 @@ const CodeMirrorSearch = ({
   const [matchIndex, setMatchIndex] = useState(0);
   const [matchCount, setMatchCount] = useState(0);
 
-  const searchMarks = useRef([]);
-  const searchLineHighlight = useRef(null);
-  const searchMatches = useRef([]);
+  const searchMarks = useRef<{ clear: () => void }[]>([]);
+  const searchLineHighlight = useRef<number | null>(null);
+  const searchMatches = useRef<{ from: unknown; to: unknown }[]>([]);
 
   const debouncedSearchText = useDebounce(searchText, 150);
 

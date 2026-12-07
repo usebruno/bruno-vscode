@@ -9,12 +9,6 @@ import Markdown from 'components/MarkDown';
 import CodeEditor from 'components/CodeEditor';
 import StyledWrapper from './StyledWrapper';
 
-interface DocumentationProps {
-  item: unknown;
-  collection?: React.ReactNode;
-}
-
-
 const Documentation = ({
   item,
   collection

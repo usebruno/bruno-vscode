@@ -15,7 +15,7 @@ export interface Collection {
   activeEnvironmentUid?: string | null;
   environments?: Environments | null;
   pathname?: string | null;
-  runnerResult?: RunnerResult | null;
+  runnerResult?: RunnerResult | null | undefined;
   runtimeVariables?: Record<string, unknown> | null;
   brunoConfig?: Record<string, unknown> | null;
   root?: FolderRoot | null;

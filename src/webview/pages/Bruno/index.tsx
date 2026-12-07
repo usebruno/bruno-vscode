@@ -127,11 +127,13 @@ export default function Main(): React.ReactElement {
       }));
       focusTab(`settings-${viewData.collectionUid}`);
     } else if (viewData.viewType === 'folder-settings' && viewData.folderUid) {
-      dispatch(updatedFolderSettingsSelectedTab({
-        collectionUid: viewData.collectionUid,
-        folderUid: viewData.folderUid,
-        tab: scriptPhase === 'test' ? 'test' : 'script'
-      }));
+      if (viewData.collectionUid) {
+        dispatch(updatedFolderSettingsSelectedTab({
+          collectionUid: viewData.collectionUid,
+          folderUid: viewData.folderUid,
+          tab: scriptPhase === 'test' ? 'test' : 'script'
+        }));
+      }
       focusTab(viewData.folderUid);
     }
   }, [viewData, dispatch]);
@@ -147,8 +149,8 @@ export default function Main(): React.ReactElement {
 
     const { ipcRenderer } = window;
 
-    const removeSetViewListener = ipcRenderer.on('main:set-view', (data: ViewData) => {
-      setViewData(data);
+    const removeSetViewListener = ipcRenderer.on('main:set-view', (data) => {
+      setViewData(data as ViewData);
     });
 
     const removeAppLoadedListener = ipcRenderer.on('main:app-loaded', () => {
@@ -158,7 +160,7 @@ export default function Main(): React.ReactElement {
     });
 
     // Request initial view data from extension
-    ipcRenderer.invoke('renderer:get-initial-view').then((data: ViewData | null) => {
+    ipcRenderer.invoke<ViewData | null>('renderer:get-initial-view').then((data) => {
       if (data) {
         setViewData(data);
       }

@@ -78,27 +78,27 @@ interface AxiosInstanceOptions {
   httpsAgentOptions?: https.AgentOptions;
   proxyMode?: 'off' | 'on' | 'system';
   proxyConfig?: {
-    protocol?: string;
-    hostname?: string;
-    port?: number;
+    protocol?: string | undefined;
+    hostname?: string | undefined;
+    port?: number | undefined;
     auth?: {
-      username?: string;
-      password?: string;
-    };
-  };
+      username?: string | undefined;
+      password?: string | undefined;
+    } | undefined;
+  } | undefined;
   requestMaxRedirects?: number;
   digestConfig?: {
     username?: string;
     password?: string;
-  };
+  } | undefined;
   ntlmConfig?: {
     username: string;
     password: string;
     domain?: string;
-  };
-  collectionPath?: string;
-  disableCookies?: boolean;
-  timeline?: NetworkLogEntry[];
+  } | undefined;
+  collectionPath?: string | undefined;
+  disableCookies?: boolean | undefined;
+  timeline?: NetworkLogEntry[] | undefined;
 }
 
 const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance => {
@@ -168,10 +168,12 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
       protocol: proxyConfig.protocol || 'http',
       host: proxyConfig.hostname || 'localhost',
       port: proxyConfig.port || 8080,
-      auth: proxyConfig.auth ? {
-        username: proxyConfig.auth.username || '',
-        password: proxyConfig.auth.password || ''
-      } : undefined
+      ...(proxyConfig.auth && {
+        auth: {
+          username: proxyConfig.auth.username || '',
+          password: proxyConfig.auth.password || ''
+        }
+      })
     };
   } else if (proxyMode === 'system') {
     delete config.proxy;

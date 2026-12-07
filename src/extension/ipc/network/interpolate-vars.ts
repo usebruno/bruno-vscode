@@ -37,14 +37,14 @@ const buildFormUrlEncodedPayload = (fields: FormField[]): string =>
     .buildFormUrlEncodedPayload(fields.filter((f) => f.enabled !== false));
 
 interface InterpolationOptions {
-  globalEnvironmentVariables?: Record<string, unknown>;
-  collectionVariables?: Record<string, unknown>;
-  envVars?: Record<string, unknown>;
-  folderVariables?: Record<string, unknown>;
-  requestVariables?: Record<string, unknown>;
-  runtimeVariables?: Record<string, unknown>;
-  processEnvVars?: Record<string, string>;
-  promptVariables?: Record<string, unknown>;
+  globalEnvironmentVariables?: Record<string, unknown> | undefined;
+  collectionVariables?: Record<string, unknown> | undefined;
+  envVars?: Record<string, unknown> | undefined;
+  folderVariables?: Record<string, unknown> | undefined;
+  requestVariables?: Record<string, unknown> | undefined;
+  runtimeVariables?: Record<string, unknown> | undefined;
+  processEnvVars?: Record<string, string> | undefined;
+  promptVariables?: Record<string, unknown> | undefined;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -96,7 +96,7 @@ const interpolateVars = (request: any, options: InterpolationOptions): any => {
     };
 
     return interpolate(str, combinedVars, {
-      escapeJSONStrings: opts?.escapeJSONStrings
+      ...(opts?.escapeJSONStrings !== undefined && { escapeJSONStrings: opts.escapeJSONStrings })
     });
   };
 

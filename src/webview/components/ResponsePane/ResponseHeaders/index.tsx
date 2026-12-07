@@ -1,10 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface ResponseHeadersProps {
-  headers?: React.ReactNode;
-}
-
 
 const ResponseHeaders = ({
   headers

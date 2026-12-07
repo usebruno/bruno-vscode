@@ -1,15 +1,6 @@
-import React from 'react';
 import { IconAlertTriangle } from '@tabler/icons';
 import Modal from 'components/Modal';
 import Button from 'ui/Button';
-
-interface ConfirmFolderCloseProps {
-  folder: unknown;
-  onCancel?: (...args: unknown[]) => void;
-  onCloseWithoutSave?: (...args: unknown[]) => void;
-  onSaveAndClose?: (...args: unknown[]) => void;
-}
-
 
 const ConfirmFolderClose = ({
   folder,

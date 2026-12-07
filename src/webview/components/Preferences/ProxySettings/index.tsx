@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react';
+import { useEffect, useCallback } from 'react';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
 import debounce from 'lodash/debounce';
@@ -9,10 +9,6 @@ import StyledWrapper from './StyledWrapper';
 import { useDispatch, useSelector } from 'react-redux';
 import { IconEye, IconEyeOff } from '@tabler/icons';
 import { useState } from 'react';
-
-interface ProxySettingsProps {
-  close?: React.ReactNode;
-}
 
 interface ProxyPreferences {
   disabled?: boolean;
@@ -30,10 +26,7 @@ interface ProxyPreferences {
   };
 }
 
-
-const ProxySettings = ({
-  close
-}: any) => {
+const ProxySettings = () => {
   const preferences = useSelector((state) => state.app.preferences);
   const systemProxyEnvVariables = useSelector((state) => state.app.systemProxyEnvVariables);
   const { http_proxy, https_proxy, no_proxy } = systemProxyEnvVariables || {};
@@ -62,18 +55,18 @@ const ProxySettings = ({
 
   const formik = useFormik({
     initialValues: {
-      disabled: preferences.proxy.disabled || false,
-      inherit: preferences.proxy.inherit || false,
+      disabled: preferences.proxy?.disabled || false,
+      inherit: preferences.proxy?.inherit || false,
       config: {
-        protocol: preferences.proxy.config?.protocol || 'http',
-        hostname: preferences.proxy.config?.hostname || '',
-        port: preferences.proxy.config?.port || 0,
+        protocol: preferences.proxy?.config?.protocol || 'http',
+        hostname: preferences.proxy?.config?.hostname || '',
+        port: preferences.proxy?.config?.port || 0,
         auth: {
-          disabled: preferences.proxy.config?.auth?.disabled || false,
-          username: preferences.proxy.config?.auth?.username || '',
-          password: preferences.proxy.config?.auth?.password || ''
+          disabled: preferences.proxy?.config?.auth?.disabled || false,
+          username: preferences.proxy?.config?.auth?.username || '',
+          password: preferences.proxy?.config?.auth?.password || ''
         },
-        bypassProxy: preferences.proxy.config?.bypassProxy || ''
+        bypassProxy: preferences.proxy?.config?.bypassProxy || ''
       }
     },
     validationSchema: proxySchema,
@@ -93,7 +86,7 @@ const ProxySettings = ({
           })
         );
       })
-      .catch((error) => {
+      .catch(() => {
         toast.error('Failed to save preferences');
       });
   }, [dispatch, preferences, proxySchema]);
@@ -109,18 +102,18 @@ const ProxySettings = ({
 
   useEffect(() => {
     formik.setValues({
-      disabled: preferences.proxy.disabled || false,
-      inherit: preferences.proxy.inherit || false,
+      disabled: preferences.proxy?.disabled || false,
+      inherit: preferences.proxy?.inherit || false,
       config: {
-        protocol: preferences.proxy.config?.protocol || 'http',
-        hostname: preferences.proxy.config?.hostname || '',
-        port: preferences.proxy.config?.port || 0,
+        protocol: preferences.proxy?.config?.protocol || 'http',
+        hostname: preferences.proxy?.config?.hostname || '',
+        port: preferences.proxy?.config?.port || 0,
         auth: {
-          disabled: preferences.proxy.config?.auth?.disabled || false,
-          username: preferences.proxy.config?.auth?.username || '',
-          password: preferences.proxy.config?.auth?.password || ''
+          disabled: preferences.proxy?.config?.auth?.disabled || false,
+          username: preferences.proxy?.config?.auth?.username || '',
+          password: preferences.proxy?.config?.auth?.password || ''
         },
-        bypassProxy: preferences.proxy.config?.bypassProxy || ''
+        bypassProxy: preferences.proxy?.config?.bypassProxy || ''
       }
     });
   }, [preferences]);
@@ -148,7 +141,7 @@ const ProxySettings = ({
                 name="mode"
                 value="off"
                 checked={formik.values.disabled === true}
-                onChange={(e) => {
+                onChange={() => {
                   formik.setFieldValue('disabled', true);
                   formik.setFieldValue('inherit', false);
                 }}
@@ -162,7 +155,7 @@ const ProxySettings = ({
                 name="mode"
                 value="on"
                 checked={formik.values.disabled === false && formik.values.inherit === false}
-                onChange={(e) => {
+                onChange={() => {
                   formik.setFieldValue('disabled', false);
                   formik.setFieldValue('inherit', false);
                 }}
@@ -176,7 +169,7 @@ const ProxySettings = ({
                 name="mode"
                 value="system"
                 checked={formik.values.disabled === false && formik.values.inherit === true}
-                onChange={(e) => {
+                onChange={() => {
                   formik.setFieldValue('disabled', false);
                   formik.setFieldValue('inherit', true);
                 }}

@@ -9,7 +9,7 @@
  */
 
 import { ipcRenderer } from 'utils/ipc';
-import { findItemInCollection, findCollectionByUid, isItemARequest, isItemAFolder } from 'utils/collections';
+import { findItemInCollection, findCollectionByUid } from 'utils/collections';
 
 // Actions that create drafts (make items dirty)
 const draftCreatingActions = [

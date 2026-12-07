@@ -1,21 +1,12 @@
-import React from 'react';
 import get from 'lodash/get';
 import { useDispatch, useSelector } from 'react-redux';
 import CodeEditor from 'components/CodeEditor';
 import { updateRequestGraphqlVariables } from 'providers/ReduxStore/slices/collections';
 import { sendRequest, saveRequest } from 'providers/ReduxStore/slices/collections/actions';
 import { useTheme } from 'providers/Theme';
-import StyledWrapper from './StyledWrapper';
 import { IconWand } from '@tabler/icons';
 import toast from 'react-hot-toast';
 import { prettifyJsonString } from 'utils/common/index';
-
-interface GraphQLVariablesProps {
-  variables?: unknown;
-  item: unknown;
-  collection?: React.ReactNode;
-}
-
 
 const GraphQLVariables = ({
   variables,

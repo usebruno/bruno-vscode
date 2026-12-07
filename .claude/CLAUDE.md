@@ -24,7 +24,7 @@ native, or a light webview the host can rebuild on demand. What to do and what t
 ```bash
 npm run build            # extension (esbuild) + webview (rsbuild) into dist/
 npm run dev              # both in watch mode (POSIX shells; on Windows run dev:extension and dev:webview in two terminals); then F5 "Run Bruno Extension"
-npm run typecheck        # tsc for src/, src/extension (strictNullChecks) and tests/e2e (CI runs this)
+npm run typecheck        # tsc for src/, src/extension (Node lib, no DOM) and tests/e2e (CI runs this)
 npm run test             # vitest unit tests, src/**/*.{spec,test}.ts (CI runs this)
 npm run test:e2e -- tests/e2e/sidebar/sidebar-actions.test.ts   # one Playwright spec
 npm run package          # .vsix via vsce (CI runs this)

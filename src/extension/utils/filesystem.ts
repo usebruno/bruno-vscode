@@ -201,7 +201,7 @@ export const browseFiles = async (
 
 export const chooseFileToSave = async (preferredFileName = ''): Promise<string | undefined> => {
   const uri = await vscode.window.showSaveDialog({
-    defaultUri: preferredFileName ? vscode.Uri.file(preferredFileName) : undefined
+    ...(preferredFileName && { defaultUri: vscode.Uri.file(preferredFileName) })
   });
 
   return uri?.fsPath;

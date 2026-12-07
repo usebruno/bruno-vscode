@@ -48,7 +48,7 @@ import {
   preRequestTestResultsReceived,
   postResponseTestResultsReceived
 } from 'providers/ReduxStore/slices/collections/index';
-import { addLog } from 'providers/ReduxStore/slices/logs';
+import { addLog, type LogType } from 'providers/ReduxStore/slices/logs';
 import { addTab } from 'providers/ReduxStore/slices/tabs';
 import { findItemInCollectionByPathname, findCollectionByUid, getDefaultRequestPaneTab } from 'utils/collections';
 import { uuid } from 'utils/common';
@@ -92,7 +92,7 @@ interface DisplayError {
 }
 
 interface ConsoleLogEvent {
-  type?: string;
+  type?: LogType;
   args?: unknown[];
 }
 
@@ -249,14 +249,14 @@ const useIpcEvents = () => {
       dispatch(workspaceOpenedEvent(workspacePath, workspaceUid, workspaceConfig));
     });
 
-    const removeCollectionTreeUpdateListener = ipcRenderer.on('main:collection-tree-updated', _collectionTreeUpdated);
+    const removeCollectionTreeUpdateListener = ipcRenderer.on('main:collection-tree-updated', (type: unknown, val: unknown) => _collectionTreeUpdated(type as string, val));
 
     const removeWorkspaceConfigUpdatedListener = ipcRenderer.on('main:workspace-config-updated', (workspacePath, workspaceUid, workspaceConfig) => {
       dispatch(workspaceConfigUpdatedEvent(workspacePath, workspaceUid, workspaceConfig));
     });
 
     const removeWorkspaceEnvironmentAddedListener = ipcRenderer.on('main:workspace-environment-added', (workspaceUid: unknown) => {
-      const state = window.__store__.getState() as RootState;
+      const state = store.getState() as RootState;
       const activeWorkspaceUid = state.workspaces?.activeWorkspaceUid;
       if (activeWorkspaceUid === workspaceUid) {
         const workspace = state.workspaces?.workspaces?.find((w) => w.uid === workspaceUid);
@@ -274,7 +274,7 @@ const useIpcEvents = () => {
     });
 
     const removeWorkspaceEnvironmentChangedListener = ipcRenderer.on('main:workspace-environment-changed', (workspaceUid: unknown) => {
-      const state = window.__store__.getState() as RootState;
+      const state = store.getState() as RootState;
       const activeWorkspaceUid = state.workspaces?.activeWorkspaceUid;
       if (activeWorkspaceUid === workspaceUid) {
         const workspace = state.workspaces?.workspaces?.find((w) => w.uid === workspaceUid);
@@ -292,7 +292,7 @@ const useIpcEvents = () => {
     });
 
     const removeWorkspaceEnvironmentDeletedListener = ipcRenderer.on('main:workspace-environment-deleted', (workspaceUid: unknown) => {
-      const state = window.__store__.getState() as RootState;
+      const state = store.getState() as RootState;
       const activeWorkspaceUid = state.workspaces?.activeWorkspaceUid;
       if (activeWorkspaceUid === workspaceUid) {
         const workspace = state.workspaces?.workspaces?.find((w) => w.uid === workspaceUid);
@@ -311,11 +311,13 @@ const useIpcEvents = () => {
 
     const removeDisplayErrorListener = ipcRenderer.on('main:display-error', (error: unknown) => {
       if (typeof error === 'string') {
-        return toast.error(error || 'Something went wrong!');
+        toast.error(error || 'Something went wrong!');
+
+        return;
       }
       if (typeof error === 'object' && error !== null) {
         const errorObj = error as DisplayError;
-        return toast.error(errorObj.message || 'Something went wrong!');
+        toast.error(errorObj.message || 'Something went wrong!');
       }
     });
 

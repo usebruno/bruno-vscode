@@ -1,5 +1,4 @@
 import React, { Component } from 'react';
-import isEqual from 'lodash/isEqual';
 import { getAllVariables } from 'utils/collections';
 import { defineCodeMirrorBrunoVariablesMode } from 'utils/common/codemirror';
 import { setupAutoComplete } from 'utils/codemirror/autocomplete';
@@ -7,7 +6,7 @@ import { MaskedEditor } from 'utils/common/masked-editor';
 import StyledWrapper from './StyledWrapper';
 import { setupLinkAware } from 'utils/codemirror/linkAware';
 import { IconEye, IconEyeOff } from '@tabler/icons';
-import type { Collection, Item } from '@bruno-types/collection';
+import type { Item } from '@bruno-types/collection';
 
 import 'utils/codemirror/setup';
 const CodeMirror = require('codemirror');
@@ -114,7 +113,7 @@ class MultiLineEditor extends Component<MultiLineEditorProps, MultiLineEditorSta
     this.editor.on('change', this._onEdit);
     this.addOverlay(variables);
 
-    this.setState({ maskInput: this.props.isSecret });
+    this.setState({ maskInput: this.props.isSecret || false });
     this._enableMaskedEditor(this.props.isSecret);
   }
 
@@ -187,7 +186,7 @@ class MultiLineEditor extends Component<MultiLineEditorProps, MultiLineEditorSta
     if (this.props.isSecret !== prevProps.isSecret) {
       // If the secret flag has changed, update the editor to reflect the change
       this._enableMaskedEditor(this.props.isSecret);
-      this.setState({ maskInput: this.props.isSecret });
+      this.setState({ maskInput: this.props.isSecret || false });
     }
     if (this.props.readOnly !== prevProps.readOnly && this.editor) {
       this.editor.setOption('readOnly', this.props.readOnly || false);

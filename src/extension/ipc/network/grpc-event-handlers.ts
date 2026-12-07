@@ -36,7 +36,7 @@ interface GrpcRequestData {
   collectionVariables?: Record<string, unknown>;
   folderVariables?: Record<string, unknown>;
   requestVariables?: Record<string, unknown>;
-  globalEnvironmentVariables?: Record<string, unknown>;
+  globalEnvironmentVariables?: Record<string, unknown> | undefined;
   oauth2CredentialVariables?: Record<string, string>;
   auth?: unknown;
   script?: unknown;
@@ -75,25 +75,25 @@ interface Environment {
 
 interface PreparedGrpcRequest {
   uid: string;
-  mode?: string;
-  method?: string;
-  methodType?: string;
+  mode?: string | undefined;
+  method?: string | undefined;
+  methodType?: string | undefined;
   url: string;
   headers: Record<string, string>;
   processEnvVars: Record<string, string>;
   envVars: Record<string, unknown>;
   runtimeVariables: Record<string, unknown>;
   promptVariables: Record<string, string>;
-  body?: GrpcBody;
-  protoPath?: string;
-  vars?: unknown;
-  collectionVariables?: Record<string, unknown>;
-  folderVariables?: Record<string, unknown>;
-  requestVariables?: Record<string, unknown>;
-  globalEnvironmentVariables?: Record<string, unknown>;
-  oauth2CredentialVariables?: Record<string, string>;
-  oauth2?: unknown;
-  oauth2Credentials?: unknown;
+  body?: GrpcBody | undefined;
+  protoPath?: string | undefined;
+  vars?: unknown | undefined;
+  collectionVariables?: Record<string, unknown> | undefined;
+  folderVariables?: Record<string, unknown> | undefined;
+  requestVariables?: Record<string, unknown> | undefined;
+  globalEnvironmentVariables?: Record<string, unknown> | undefined;
+  oauth2CredentialVariables?: Record<string, string> | undefined;
+  oauth2?: unknown | undefined;
+  oauth2Credentials?: unknown | undefined;
 }
 
 const processHeaders = (headers: Record<string, string | Buffer>): void => {

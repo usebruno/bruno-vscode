@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useRef, forwardRef, useCallback } from 'react';
+import { useMemo, useState, forwardRef, useCallback } from 'react';
 import find from 'lodash/find';
 import Dropdown from 'components/Dropdown';
 import { IconWorld, IconDatabase, IconCaretDown } from '@tabler/icons';
@@ -13,10 +13,6 @@ import CreateGlobalEnvironment from 'components/Environments/CreateGlobalEnviron
 import ToolHint from 'components/ToolHint';
 import StyledWrapper from './StyledWrapper';
 import { ipcRenderer } from 'utils/ipc';
-
-interface EnvironmentSelectorProps {
-  collection?: React.ReactNode;
-}
 
 const EnvironmentSelector = ({
   collection
@@ -74,7 +70,7 @@ const EnvironmentSelector = ({
         }
         hideDropdown();
       })
-      .catch((err: any) => {
+      .catch(() => {
         toast.error('An error occurred while selecting the environment');
       });
   };
@@ -120,7 +116,7 @@ const EnvironmentSelector = ({
     return maxCharLength * 8;
   }, [environments, globalEnvironments]);
 
-  const Icon = forwardRef<HTMLDivElement>((props, ref) => {
+  const Icon = forwardRef<HTMLDivElement>((_props, ref) => {
     const hasAnyEnv = activeGlobalEnvironment || activeCollectionEnvironment;
 
     const displayContent = hasAnyEnv ? (

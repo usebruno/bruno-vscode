@@ -1,4 +1,3 @@
-import React from 'react';
 import { mockDataFunctions } from '@usebruno/common';
 
 const MOCK_FUNCTION_SUGGESTIONS = Object.keys(mockDataFunctions).map((key) => `$${key}`);

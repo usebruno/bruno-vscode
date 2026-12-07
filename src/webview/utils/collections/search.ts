@@ -1,4 +1,3 @@
-import React from 'react';
 import { flattenItems, isItemARequest } from './index';
 import filter from 'lodash/filter';
 import find from 'lodash/find';

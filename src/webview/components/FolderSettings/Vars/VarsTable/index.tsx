@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import { useCallback } from 'react';
 import { useDispatch } from 'react-redux';
 import { useTheme } from 'providers/Theme';
 import { saveFolderRoot } from 'providers/ReduxStore/slices/collections/actions';
@@ -7,18 +7,9 @@ import InfoTip from 'components/InfoTip';
 import EditableTable from 'components/EditableTable';
 import VarsDataTypeSelector from 'components/DataTypeSelector/VarsDataTypeSelector';
 import StyledWrapper from './StyledWrapper';
-import toast from 'react-hot-toast';
 import { variableNameRegex } from 'utils/common/regex';
 import { setFolderVars } from 'providers/ReduxStore/slices/collections/index';
 import { valueToString } from '@usebruno/common/utils';
-
-interface VarsTableProps {
-  folder: React.ReactNode;
-  collection?: React.ReactNode;
-  vars?: React.ReactNode;
-  varType?: React.ReactNode;
-}
-
 
 const VarsTable = ({
   folder,
@@ -40,7 +31,7 @@ const VarsTable = ({
     }));
   }, [dispatch, collection.uid, folder.uid, varType]);
 
-  const getRowError = useCallback((row: any, index: any, key: any) => {
+  const getRowError = useCallback((row: any, _index: any, key: any) => {
     if (key !== 'name') return null;
     if (!row.name || row.name.trim() === '') return null;
     if (!variableNameRegex.test(row.name)) {
