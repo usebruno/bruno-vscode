@@ -16,84 +16,156 @@ export interface ProxyConfig {
   bypassProxy?: string | string[];
 }
 
-export interface SystemProxyVariables {
-  http_proxy?: string;
-  https_proxy?: string;
-  all_proxy?: string;
-  no_proxy?: string;
+export interface SystemProxyConfig {
+  http_proxy?: string | null;
+  https_proxy?: string | null;
+  no_proxy?: string | null;
+  pac_url?: string | null;
+  source?: string;
 }
 
-export const buildProxyUrl = (config: ProxyConfig): string | undefined => {
+type SharedAgents = { httpAgent?: http.Agent; httpsAgent?: http.Agent };
+
+// Use the public requests package API, with local structural types as in axios-instance.ts.
+// The extension already resolves client certificates and custom CAs before selecting a route.
+const { getSystemProxy, getHttpHttpsAgents, resolveAgentsFromPac } = require('@usebruno/requests') as {
+  getSystemProxy: () => Promise<SystemProxyConfig>;
+  getHttpHttpsAgents: (args: {
+    requestUrl: string;
+    collectionPath: string;
+    collectionLevelProxy: { inherit: boolean; config: ProxyConfig };
+    options: {
+      noproxy: boolean;
+      shouldVerifyTls: boolean;
+      shouldUseCustomCaCertificate: boolean;
+      shouldKeepDefaultCaCertificates: boolean;
+      cacheSslSession: boolean;
+    };
+  }) => Promise<SharedAgents>;
+  resolveAgentsFromPac: (args: {
+    pacSource: string;
+    requestUrl: string;
+    requestProtocol: 'http' | 'https';
+    tlsOptions: https.AgentOptions;
+    disableCache: boolean;
+    hostname: string;
+  }) => Promise<SharedAgents>;
+};
+
+/** Resolve OS settings and environment variables together, including ALL_PROXY fallback. */
+export const getSystemProxyConfig = (): Promise<SystemProxyConfig> => getSystemProxy();
+
+const normalizeBypass = (value?: string | string[]): string =>
+  (Array.isArray(value) ? value.join(',') : value || '').trim().toLowerCase();
+
+const normalizeConfig = (config: ProxyConfig): ProxyConfig | undefined => {
   const hostname = config.hostname?.trim();
-  if (!hostname) {
-    return undefined;
-  }
+  if (!hostname) return undefined;
+
   const protocol = (config.protocol || 'http').toLowerCase();
-  if (!['http', 'https', 'socks4', 'socks5'].includes(protocol)) {
+  if (!['http', 'https', ...SocksProxyAgent.protocols].includes(protocol)) {
     throw new Error('Unsupported proxy protocol');
   }
-  const host = hostname.includes(':') && !hostname.startsWith('[') ? '[' + hostname + ']' : hostname;
-  const port = config.port == null ? '' : ':' + config.port;
   const auth = config.auth;
-  const credentials = auth && !auth.disabled && (auth.username || auth.password)
-    ? encodeURIComponent(auth.username || '') + ':' + encodeURIComponent(auth.password || '') + '@'
-    : '';
-
-  return protocol + '://' + credentials + host + port;
+  return {
+    ...config,
+    protocol,
+    hostname: hostname.includes(':') && !hostname.startsWith('[') ? '[' + hostname + ']' : hostname,
+    auth: { ...auth, disabled: Boolean(auth?.disabled || !(auth?.username || auth?.password)) },
+    bypassProxy: normalizeBypass(config.bypassProxy)
+  };
 };
 
-export const shouldBypassProxy = (target: URL, entries?: string | string[]): boolean => {
-  const patterns = (Array.isArray(entries) ? entries : [entries || '']).flatMap((entry) => entry.split(/[,;\s]+/));
-  const hostname = target.hostname.toLowerCase();
-  const port = target.port || (target.protocol === 'https:' ? '443' : '80');
-
-  return patterns.some((entry) => {
-    const pattern = entry.trim().toLowerCase();
-    if (!pattern) {
-      return false;
-    }
-    if (pattern === '*') {
-      return true;
-    }
-    const match = pattern.match(/^(\[[^\]]+\]|[^:]+):(\d+)$/);
-    if (match && match[2] !== port) {
-      return false;
-    }
-    const hostPattern = match ? match[1] : pattern;
-    if (hostPattern.startsWith('.')) {
-      return hostname === hostPattern.slice(1) || hostname.endsWith(hostPattern);
-    }
-    if (hostPattern.includes('*')) {
-      const expression = hostPattern.split('*').map((part) => part.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&')).join('.*');
-      return new RegExp('^' + expression + '$').test(hostname);
-    }
-
-    return hostname === hostPattern;
-  });
+const fromSystemUrl = (value: string, bypass?: string | null): ProxyConfig => {
+  // getSystemProxy normalizes omitted schemes. Keep this boundary defensive for OS values.
+  const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'http://' + value);
+  return {
+    protocol: url.protocol.slice(0, -1),
+    hostname: url.hostname,
+    port: url.port ? Number(url.port) : null,
+    auth: { username: decodeURIComponent(url.username), password: decodeURIComponent(url.password) },
+    bypassProxy: bypass || ''
+  };
 };
 
-export const resolveProxyUrl = (target: URL, mode: 'off' | 'on' | 'system', config?: ProxyConfig, env?: SystemProxyVariables): URL | undefined => {
-  let value: string | undefined;
-  if (mode === 'on' && config && !shouldBypassProxy(target, config.bypassProxy)) {
-    value = buildProxyUrl(config);
-  } else if (mode === 'system' && env && !shouldBypassProxy(target, env.no_proxy)) {
-    value = (target.protocol === 'https:' ? env.https_proxy : env.http_proxy) || env.all_proxy;
-  }
-  if (!value?.trim()) {
-    return undefined;
-  }
+/** HTTP agents expose a URL; SOCKS agents expose their parsed endpoint and DNS policy. */
+const proxyFromAgent = (agent: http.Agent): URL | undefined => {
+  const selected = agent as http.Agent & {
+    proxy?: URL | { host: string; port: number; type: number; userId?: string; password?: string };
+    shouldLookup?: boolean;
+  };
+  const proxy = selected.proxy;
+  if (!proxy) return undefined;
+  if (proxy instanceof URL) return new URL(proxy.href);
 
-  // Do not include the proxy URL in errors: it can contain credentials.
+  const protocol = proxy.type === 4
+    ? (selected.shouldLookup ? 'socks4' : 'socks4a')
+    : (selected.shouldLookup ? 'socks5' : 'socks5h');
+  const host = proxy.host.includes(':') && !proxy.host.startsWith('[') ? '[' + proxy.host + ']' : proxy.host;
+  const url = new URL(protocol + '://' + host + ':' + proxy.port);
+  if (proxy.userId || proxy.password) {
+    url.username = encodeURIComponent(proxy.userId || '');
+    url.password = encodeURIComponent(proxy.password || '');
+  }
+  return url;
+};
+
+/**
+ * Reuse Bruno's bypass, proxy URI construction and PAC selection. The returned agents are
+ * routing-only: no request is sent through them. The extension transport constructs its own
+ * connection agent so the existing request-level CA policy and destination mTLS credentials
+ * cannot be replaced by the shared factory's TLS defaults or forwarded to an HTTPS proxy.
+ */
+export const resolveProxyUrl = async (
+  target: URL, mode: 'off' | 'on' | 'system', config?: ProxyConfig,
+  system?: SystemProxyConfig, tlsOptions: https.AgentOptions = {}
+): Promise<URL | undefined> => {
+  if (mode === 'off') return undefined;
+
+  let agents: SharedAgents | undefined;
   try {
-    const trimmed = value.trim();
-    const proxy = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : 'http://' + trimmed);
-    if (!['http:', 'https:', 'socks4:', 'socks5:'].includes(proxy.protocol) || !proxy.hostname) {
-      throw new Error('Unsupported proxy');
+    if (mode === 'system' && system?.pac_url) {
+      // Use the shared PAC implementation and the extension's CA/verification policy.
+      // As in Bruno Desktop, the shared resolver selects the first directive.
+      agents = await resolveAgentsFromPac({
+        pacSource: system.pac_url,
+        requestUrl: target.href,
+        requestProtocol: target.protocol === 'https:' ? 'https' : 'http',
+        tlsOptions: { ca: tlsOptions.ca, rejectUnauthorized: tlsOptions.rejectUnauthorized !== false },
+        disableCache: true,
+        hostname: target.hostname
+      });
+    } else {
+      const systemUrl = target.protocol === 'https:' ? system?.https_proxy : system?.http_proxy;
+      const selected = mode === 'on' ? config : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim(), system?.no_proxy) : undefined;
+      const normalized = selected && normalizeConfig(selected);
+      if (!normalized) return undefined;
+
+      // Use the collection-specific branch even for a resolved OS URL: it also supports SOCKS.
+      // TLS is deliberately not initialized for these temporary agents, which never connect.
+      agents = await getHttpHttpsAgents({
+        requestUrl: target.href,
+        collectionPath: '',
+        collectionLevelProxy: { inherit: false, config: normalized },
+        options: {
+          noproxy: false,
+          shouldVerifyTls: false,
+          shouldUseCustomCaCertificate: false,
+          shouldKeepDefaultCaCertificates: true,
+          cacheSslSession: false
+        }
+      });
     }
 
-    return proxy;
+    const agent = target.protocol === 'https:' ? agents.httpsAgent : agents.httpAgent;
+    return agent && proxyFromAgent(agent);
   } catch {
+    // Shared errors may contain proxy credentials; don't include them in request logs.
     throw new Error('Invalid proxy configuration');
+  } finally {
+    // The shared factory is called with caching disabled; these agents are never used for I/O.
+    agents?.httpAgent?.destroy();
+    agents?.httpsAgent?.destroy();
   }
 };
 

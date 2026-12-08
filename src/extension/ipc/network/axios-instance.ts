@@ -16,7 +16,7 @@ import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage } from './connection-log';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
-import { createRequestAgent, resolveProxyUrl, type ProxyConfig } from './proxy-utils';
+import { createRequestAgent, getSystemProxyConfig, resolveProxyUrl, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
 
 // Import digest auth helper using require due to type declaration issues in @usebruno/requests
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -156,6 +156,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
 
   const instance = axios.create(config);
   const agents = new Map<string, ReturnType<typeof createRequestAgent>>();
+  let systemProxyConfig: Promise<SystemProxyConfig> | undefined;
 
   const logResponseHeaders = (headers: Record<string, unknown>, elapsedMs: number): void => {
     Object.entries(headers || {}).forEach(([name, value]) => {
@@ -167,7 +168,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
   const shouldSendCookies = () => !disableCookies && preferencesUtil.shouldSendCookies();
   const shouldStoreCookies = () => !disableCookies && preferencesUtil.shouldStoreCookies();
 
-  instance.interceptors.request.use((requestConfig: InternalAxiosRequestConfig) => {
+  instance.interceptors.request.use(async (requestConfig: InternalAxiosRequestConfig) => {
     const startTime = Date.now();
     (requestConfig as TimedRequestConfig).metadata = { startTime };
     requestConfig.headers['request-start-time'] = startTime;
@@ -176,8 +177,12 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     // also runs on redirects, OAuth token requests and authentication retries.
     if (options.proxyMode !== undefined && requestConfig.url) {
       const target = new URL(instance.getUri(requestConfig));
-      const proxy = resolveProxyUrl(target, proxyMode, proxyConfig,
-        proxyMode === 'system' ? preferencesUtil.getSystemProxyEnvVariables() : undefined);
+      // Discover the system configuration once for this request chain, then resolve each hop.
+      if (proxyMode === 'system') {
+        systemProxyConfig ||= getSystemProxyConfig();
+      }
+      const proxy = await resolveProxyUrl(target, proxyMode, proxyConfig,
+        proxyMode === 'system' ? await systemProxyConfig : undefined, tlsOptions);
       const cacheKey = target.protocol + '|' + (proxy?.href || '');
       let agent = agents.get(cacheKey);
       if (!agent) {

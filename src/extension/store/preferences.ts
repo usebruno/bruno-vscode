@@ -258,15 +258,6 @@ export const preferencesUtil = {
   getResponsePaneOrientation: (): 'horizontal' | 'vertical' => {
     return get(getPreferences(), 'layout.responsePaneOrientation', 'horizontal');
   },
-  getSystemProxyEnvVariables: (): { http_proxy?: string; https_proxy?: string; all_proxy?: string; no_proxy?: string } => {
-    const { http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY } = process.env;
-    return {
-      http_proxy: http_proxy || HTTP_PROXY,
-      https_proxy: https_proxy || HTTPS_PROXY,
-      all_proxy: all_proxy || ALL_PROXY,
-      no_proxy: no_proxy || NO_PROXY
-    };
-  },
   isBetaFeatureEnabled: (featureName: string): boolean => {
     return get(getPreferences(), `beta.${featureName}`, false);
   },

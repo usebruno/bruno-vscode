@@ -1,49 +1,74 @@
 import { describe, expect, it } from 'vitest';
-import { buildProxyUrl, createRequestAgent, resolveProxyUrl, shouldBypassProxy } from './proxy-utils';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
+import { createRequestAgent, resolveProxyUrl } from './proxy-utils';
 
-describe('proxy routing', () => {
-  it('does not invent a proxy endpoint or port', () => {
-    expect(buildProxyUrl({})).toBeUndefined();
-    expect(buildProxyUrl({ hostname: 'proxy.example.com' })).toBe('http://proxy.example.com');
-    expect(resolveProxyUrl(new URL('https://example.com'), 'on', {})).toBeUndefined();
+describe('proxy routing using the shared requests package', () => {
+  it('does not invent a proxy endpoint or port', async () => {
+    expect(await resolveProxyUrl(new URL('https://example.com'), 'on', {})).toBeUndefined();
+    expect((await resolveProxyUrl(new URL('https://example.com'), 'on', { hostname: 'proxy.example.com' }))?.href)
+      .toBe('http://proxy.example.com/');
   });
 
-  it('encodes credentials and respects disabled auth', () => {
-    expect(buildProxyUrl({ hostname: 'proxy.example.com', port: 8080, auth: { username: 'a@b', password: 'x:y' } }))
-      .toBe('http://a%40b:x%3Ay@proxy.example.com:8080');
-    expect(buildProxyUrl({ hostname: '::1', auth: { disabled: true, username: 'user', password: 'secret' } }))
-      .toBe('http://[::1]');
+  it('encodes credentials and respects disabled auth', async () => {
+    const target = new URL('https://example.com');
+    const proxy = await resolveProxyUrl(target, 'on', {
+      hostname: 'proxy.example.com', port: 8080, auth: { username: 'a@b', password: 'x:y' }
+    });
+    expect(proxy?.href).toBe('http://a%40b:x%3Ay@proxy.example.com:8080/');
+    expect((await resolveProxyUrl(target, 'on', {
+      hostname: '::1', auth: { disabled: true, username: 'user', password: 'secret' }
+    }))?.href).toBe('http://[::1]/');
   });
 
-  it('uses the target protocol on each hop and honours bypass rules', () => {
-    const env = { http_proxy: 'http://plain:8080', https_proxy: 'http://secure:8081', no_proxy: 'localhost,.internal.example.com' };
-    expect(resolveProxyUrl(new URL('http://example.com'), 'system', undefined, env)?.hostname).toBe('plain');
-    expect(resolveProxyUrl(new URL('https://example.com'), 'system', undefined, env)?.hostname).toBe('secure');
-    expect(resolveProxyUrl(new URL('https://api.internal.example.com'), 'system', undefined, env)).toBeUndefined();
-    expect(resolveProxyUrl(new URL('https://example.com'), 'off', undefined, env)).toBeUndefined();
+  it('uses the matching system protocol and honours bypass rules', async () => {
+    const system = { http_proxy: 'http://plain:8080', https_proxy: 'http://secure:8081', no_proxy: 'localhost,.internal.example.com' };
+    expect((await resolveProxyUrl(new URL('http://example.com'), 'system', undefined, system))?.hostname).toBe('plain');
+    expect((await resolveProxyUrl(new URL('https://example.com'), 'system', undefined, system))?.hostname).toBe('secure');
+    expect(await resolveProxyUrl(new URL('https://api.internal.example.com'), 'system', undefined, system)).toBeUndefined();
+    expect(await resolveProxyUrl(new URL('https://example.com'), 'off', undefined, system)).toBeUndefined();
+    expect(await resolveProxyUrl(new URL('https://example.com'), 'system', undefined, { http_proxy: system.http_proxy })).toBeUndefined();
+    expect(await resolveProxyUrl(new URL('http://example.com'), 'system', undefined, { https_proxy: system.https_proxy })).toBeUndefined();
   });
 
-  it('falls back to ALL_PROXY only when the matching scheme is unset', () => {
-    const env = { http_proxy: 'http://plain:8080', all_proxy: 'socks5://fallback:1080', no_proxy: 'localhost' };
-    expect(resolveProxyUrl(new URL('http://example.com'), 'system', undefined, env)?.hostname).toBe('plain');
-    expect(resolveProxyUrl(new URL('https://example.com'), 'system', undefined, env)?.hostname).toBe('fallback');
-    expect(resolveProxyUrl(new URL('https://localhost'), 'system', undefined, env)).toBeUndefined();
-    expect(resolveProxyUrl(new URL('https://example.com'), 'system', undefined, { http_proxy: env.http_proxy })).toBeUndefined();
-    expect(resolveProxyUrl(new URL('http://example.com'), 'system', undefined, { https_proxy: env.http_proxy })).toBeUndefined();
+  it('accepts a system SOCKS proxy and preserves its DNS policy and authentication', async () => {
+    const result = await resolveProxyUrl(new URL('https://example.com'), 'system', undefined, {
+      https_proxy: 'socks5h://a%40b:x%3Ay@proxy.example.com:1080'
+    });
+    expect(result?.href).toBe('socks5h://a%40b:x%3Ay@proxy.example.com:1080');
   });
 
-  it('accepts an omitted scheme and default port without constructing :undefined', () => {
-    const result = resolveProxyUrl(new URL('http://example.com'), 'system', undefined, { http_proxy: 'proxy.example.com' });
+  it('accepts an omitted scheme and default port', async () => {
+    const result = await resolveProxyUrl(new URL('http://example.com'), 'system', undefined, { http_proxy: 'proxy.example.com' });
     expect(result?.href).toBe('http://proxy.example.com/');
   });
 
-  it('matches exact hosts, wildcards, port-specific rules and IPv6', () => {
-    expect(shouldBypassProxy(new URL('https://example.com'), ['example.com:443'])).toBe(true);
-    expect(shouldBypassProxy(new URL('http://example.com'), 'example.com:443')).toBe(false);
-    expect(shouldBypassProxy(new URL('https://a.internal.com'), '*.internal.com')).toBe(true);
-    expect(shouldBypassProxy(new URL('https://notinternal.com'), '*.internal.com')).toBe(false);
-    expect(shouldBypassProxy(new URL('http://[::1]:8080'), '[::1]:8080')).toBe(true);
-    expect(shouldBypassProxy(new URL('http://example.com'), '*')).toBe(true);
+  it('uses shared bypass semantics for exact hosts, wildcards, ports and IPv6', async () => {
+    const config = { hostname: 'proxy.example.com' };
+    const resolve = (target: string, bypassProxy: string | string[]) =>
+      resolveProxyUrl(new URL(target), 'on', { ...config, bypassProxy });
+    expect(await resolve('https://example.com', ['example.com:443'])).toBeUndefined();
+    expect(await resolve('http://example.com', 'example.com:443')).toBeDefined();
+    expect(await resolve('https://a.internal.com', '*.internal.com')).toBeUndefined();
+    expect(await resolve('https://notinternal.com', '*.internal.com')).toBeDefined();
+    expect(await resolve('http://[::1]:8080', '[::1]:8080')).toBeUndefined();
+    expect(await resolve('http://example.com', '*')).toBeUndefined();
+  });
+
+  it('uses the shared PAC resolver for each destination', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-proxy-'));
+    try {
+      const pacPath = join(directory, 'proxy.pac');
+      await writeFile(pacPath, 'function FindProxyForURL(url, host) { return host === "direct.example.com" ? "DIRECT" : "PROXY proxy.example.com:8080"; }');
+      const system = { pac_url: pathToFileURL(pacPath).href };
+      expect((await resolveProxyUrl(new URL('https://example.com'), 'system', undefined, system))?.href)
+        .toBe('http://proxy.example.com:8080/');
+      expect(await resolveProxyUrl(new URL('http://direct.example.com'), 'system', undefined, system)).toBeUndefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('applies SSL verification policy to the HTTPS proxy without sharing destination client credentials', () => {
@@ -63,8 +88,9 @@ describe('proxy routing', () => {
     }
   });
 
-  it('rejects malformed proxies without including credentials in the error', () => {
-    expect(() => resolveProxyUrl(new URL('https://example.com'), 'system', undefined, { https_proxy: 'ftp://user:secret@proxy' }))
-      .toThrow('Invalid proxy configuration');
+  it('rejects malformed proxies without including credentials in the error', async () => {
+    await expect(resolveProxyUrl(new URL('https://example.com'), 'system', undefined, {
+      https_proxy: 'ftp://user:secret@proxy'
+    })).rejects.toThrow('Invalid proxy configuration');
   });
 });

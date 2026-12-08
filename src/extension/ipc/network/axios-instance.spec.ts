@@ -5,6 +5,7 @@ import https from 'https';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance } from './axios-instance';
+import * as proxyUtils from './proxy-utils';
 import { setExtensionContext as setPreferencesContext } from '../../store/preferences';
 import { addCookieToJar, cookieJar } from '../../utils/cookies';
 
@@ -496,19 +497,21 @@ describe('axios-instance connection log', () => {
 
   it('uses system proxy variables for HTTP and bypasses when requested', async () => {
     const proxyPort = (server.address() as { port: number }).port;
+    // On Windows only stub one spelling per key, including during restoration.
+    // On POSIX both spellings must be cleared before assigning a value.
+    const names = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'];
+    const clearNames = process.platform === 'win32' ? names : [...names, ...names.map((name) => name.toUpperCase())];
+    for (const name of clearNames) {
+      vi.stubEnv(name, '');
+    }
     vi.stubEnv('http_proxy', `http://127.0.0.1:${proxyPort}`);
-    vi.stubEnv('HTTP_PROXY', '');
-    vi.stubEnv('all_proxy', '');
-    vi.stubEnv('ALL_PROXY', '');
-    vi.stubEnv('no_proxy', '');
-    vi.stubEnv('NO_PROXY', '');
     try {
       const proxied = await createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://api.example.com/ping', method: 'get' });
       (proxied.data as Readable).resume();
       expect(proxied.status).toBe(200);
 
       vi.stubEnv('http_proxy', '');
-      vi.stubEnv('ALL_PROXY', `http://127.0.0.1:${proxyPort}`);
+      vi.stubEnv(process.platform === 'win32' ? 'all_proxy' : 'ALL_PROXY', `http://127.0.0.1:${proxyPort}`);
       const fallback = await createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://api.example.com/ping', method: 'get' });
       (fallback.data as Readable).resume();
       expect(fallback.status).toBe(200);
@@ -524,6 +527,27 @@ describe('axios-instance connection log', () => {
       expect(off.status).toBe(200);
     } finally {
       vi.unstubAllEnvs();
+    }
+  }, 45_000);
+
+  it('uses an OS proxy discovered by the shared resolver without environment variables', async () => {
+    const proxyPort = (server.address() as { port: number }).port;
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({
+      http_proxy: `http://127.0.0.1:${proxyPort}`, source: 'system'
+    });
+    try {
+      const instance = createAxiosInstance({ proxyMode: 'system' });
+      const response = await instance.request({ url: 'http://api.example.com/ping' });
+      (response.data as Readable).resume();
+      expect(response.status).toBe(200);
+      expect(discovery).toHaveBeenCalledTimes(1);
+
+      const direct = await createAxiosInstance({ proxyMode: 'off' }).request({ url: `${baseUrl}/ping` });
+      (direct.data as Readable).resume();
+      expect(direct.status).toBe(200);
+      expect(discovery).toHaveBeenCalledTimes(1);
+    } finally {
+      discovery.mockRestore();
     }
   });
 

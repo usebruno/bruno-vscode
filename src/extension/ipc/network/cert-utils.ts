@@ -9,6 +9,11 @@ import { getBrunoConfig } from '../../store/bruno-config';
 import { interpolateString, InterpolationOptions } from './interpolate-string';
 import type { ProxyConfig } from './proxy-utils';
 
+// The shared converter handles legacy collection proxy/auth settings.
+const { transformProxyConfig } = require('@usebruno/requests') as {
+  transformProxyConfig: (config: object) => object;
+};
+
 interface Collection {
   promptVariables?: Record<string, string>;
 }
@@ -279,7 +284,7 @@ const getCertsAndProxyConfig = async ({
   let proxyMode: 'off' | 'on' | 'system' = 'off';
   let proxyConfig: ProxyConfig = {};
 
-  const collectionProxyConfig = get(brunoConfig, 'proxy', {}) as {
+  const collectionProxyConfig = transformProxyConfig(get(brunoConfig, 'proxy', {})) as {
     disabled?: boolean;
     inherit?: boolean;
     config?: ProxyConfig;

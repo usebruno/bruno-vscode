@@ -14,7 +14,7 @@ export interface ConnectionLogOptions {
   timeout?: number;
   caCertificatesCount?: Partial<CACertificatesCount>;
   proxyModeMessage: string;
-  /** Set on every https request, since VS Code's proxy agent drops the ones set on the agent. */
+  /** Destination TLS options, applied per HTTPS request even when VS Code owns the agent. */
   tlsOptions?: https.AgentOptions;
   useExplicitAgent?: boolean;
   /** Origin from the request URL, not the potentially overridden Host header. */
@@ -92,8 +92,8 @@ export const logRequestHeaders = (request: ClientRequest, log: LogEntry): void =
 };
 
 /**
- * VS Code's proxy agent drops the `agent` an extension passes for any non-localhost request, so these
- * events are read off the request's own socket rather than from a custom agent.
+ * Observe the actual request socket for both VS Code-managed connections and explicit Bruno
+ * proxy agents, including tunnels and pooled sockets.
  */
 export const logConnection = (
   request: ClientRequest,
@@ -171,10 +171,10 @@ const armRequestTimeout = (request: ClientRequest, timeout: number): (() => void
   return clear;
 };
 
-/** Sending still goes through the stock http/https module, so proxy and TLS behaviour are untouched. */
+/** Use the Node transport for logging and preserve explicit Bruno routing when selected. */
 export const createConnectionLoggingTransport = (options: ConnectionLogOptions) => ({
   request: (requestOptions: RequestOptions, callback?: (response: http.IncomingMessage) => void): ClientRequest => {
-    // axios rewrites the protocol to the proxy's, so follow the options, not the request URL.
+    // Select the transport from the adapter's request options. Explicit proxy agents own the route.
     const isHttps = (requestOptions.protocol || '').startsWith('https');
     const transport = isHttps ? https : http;
 
@@ -189,8 +189,8 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       clearRequestTimeout?.();
       callback?.(response);
     };
-    // VS Code patches http(s).request and can replace an explicitly supplied agent.
-    // Construct a Node request directly for Bruno's explicit routing policy only.
+    // VS Code may replace the supplied agent in its patched http(s).request. Bypass that
+    // patch for explicit Bruno routes, including direct connections with proxy disabled.
     const request = options.useExplicitAgent && sendOptions.agent
       ? new http.ClientRequest(sendOptions, onResponse)
       : transport.request(sendOptions, onResponse);
