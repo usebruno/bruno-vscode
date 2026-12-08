@@ -18,6 +18,11 @@ tsconfig.webview.json
 # Tests, their fixtures (including mTLS test certificates), tooling and local editor settings never ship
 tests/**
 .claude/**
+.coderabbit.yaml
+.gitattributes
+CODING_STANDARDS.md
+docs/**
+security.md
 .vscode-test/**
 test-results/**
 playwright-report/**

@@ -340,29 +340,6 @@ declare module 'semver' {
   export function parse(version: string): { major: number; minor: number; patch: number } | null;
 }
 
-declare module 'linkify-it' {
-  interface Match {
-    schema: string;
-    index: number;
-    lastIndex: number;
-    raw: string;
-    text: string;
-    url: string;
-  }
-  interface LinkifyIt {
-    test(text: string): boolean;
-    match(text: string): Match[] | null;
-    tlds(list: string | string[], keepOld?: boolean): LinkifyIt;
-    add(schema: string, definition: string | object | null): LinkifyIt;
-  }
-  interface LinkifyItConstructor {
-    new (schemas?: object, options?: object): LinkifyIt;
-    (schemas?: object, options?: object): LinkifyIt;
-  }
-  const LinkifyIt: LinkifyItConstructor;
-  export default LinkifyIt;
-}
-
 declare module 'jsesc' {
   function jsesc(str: string, options?: object): string;
   export default jsesc;

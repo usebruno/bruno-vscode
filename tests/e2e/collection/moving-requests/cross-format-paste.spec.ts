@@ -62,10 +62,14 @@ test.describe('Cross-format paste', () => {
     const ocConfig = walkFiles(tmpDir).find((f) => path.basename(f) === 'opencollection.yml');
     expect(ocConfig, 'target collection opencollection.yml should exist').toBeTruthy();
     const targetDir = path.dirname(ocConfig as string);
-    const pastedFile = fs
-      .readdirSync(targetDir)
-      .find((name) => name.toLowerCase().endsWith('.yml') && name !== 'opencollection.yml');
-    expect(pastedFile, 'pasted request .yml file should exist in the target collection').toBeTruthy();
+
+    let pastedFile: string | undefined;
+    await expect.poll(() => {
+      pastedFile = fs
+        .readdirSync(targetDir)
+        .find((name) => name.toLowerCase().endsWith('.yml') && name !== 'opencollection.yml');
+      return pastedFile;
+    }, { message: 'pasted request .yml file should exist in the target collection' }).toBeTruthy();
 
     // The pasted file must hold YAML (`info:`), not `.bru` syntax (`meta {`).
     const pastedContent = fs.readFileSync(path.join(targetDir, pastedFile as string), 'utf8');

@@ -119,7 +119,7 @@ import type {
   RunRequestEventPayload,
   StreamDataReceivedPayload,
   CollectionAddOauth2CredentialsByUrlPayload,
-  CollectionClearOauth2CredentialsByUrlPayload,
+  CollectionClearOauth2CredentialsPayload,
   CollectionAddEnvFileEventPayload,
   MoveCollectionPayload,
   ResetRunResultsPayload,
@@ -1632,14 +1632,6 @@ export const collectionsSlice = createSlice({
       }
     },
 
-    removeTransientRequest: (state, action: PayloadAction<{ collectionUid: string; itemUid: string }>) => {
-      const { collectionUid, itemUid } = action.payload;
-      const collection = findCollectionByUid(state.collections, collectionUid);
-      if (collection && collection.items) {
-        collection.items = collection.items.filter((i: any) => i.uid !== itemUid);
-      }
-    },
-
     collectionAddFileEvent: (state, action: PayloadAction<CollectionAddFileEventPayload>) => {
       const { meta, data, partial, loading, size, error } = action.payload;
       const isCollectionRoot = meta.collectionRoot ? true : false;
@@ -2678,14 +2670,18 @@ export const collectionsSlice = createSlice({
       });
     },
 
-    collectionClearOauth2CredentialsByUrl: (state, action: PayloadAction<CollectionClearOauth2CredentialsByUrlPayload>) => {
+    collectionClearOauth2Credentials: (state, action: PayloadAction<CollectionClearOauth2CredentialsPayload>) => {
       const { collectionUid, url, credentialsId } = action.payload;
       const collection = findCollectionByUid(state.collections, collectionUid);
       if (!collection) return;
       if (!collection.oauth2Credentials || !Array.isArray(collection.oauth2Credentials)) return;
 
       collection.oauth2Credentials = collection.oauth2Credentials.filter(
-        (creds: OAuth2CredentialEntry) => !(creds.url === url && creds.collectionUid === collectionUid && creds.credentialsId === credentialsId)
+        (creds: OAuth2CredentialEntry) => !(
+          (url === undefined || creds.url === url)
+          && creds.collectionUid === collectionUid
+          && creds.credentialsId === credentialsId
+        )
       );
     },
 
@@ -3324,7 +3320,6 @@ export const {
   resetCollectionRunner,
   updateRunnerTagsDetails,
   addTransientRequest,
-  removeTransientRequest,
   collectionAddFileEvent,
   collectionAddFilesEvent,
   collectionChangeFileEvent,
@@ -3350,7 +3345,7 @@ export const {
   wsResponseReceived,
   streamDataReceived,
   collectionAddOauth2CredentialsByUrl,
-  collectionClearOauth2CredentialsByUrl,
+  collectionClearOauth2Credentials,
   collectionAddEnvFileEvent,
   moveCollection,
   resetRunResults,

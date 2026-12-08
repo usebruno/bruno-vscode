@@ -6,13 +6,18 @@ import { test } from "./utils/fixtures";
 import { Context } from "./context";
 import {
   activeEditor, createCollectionV2, createFolder, expandCollection, createRequestInFolder, createRequestV2,
-  deleteRequest, exportCollection, fillRequestDetails, closeAllEditors, openBrunoSidebar, removeCollection, saveRequestV2,
+  deleteRequest, exportCollection, fillRequestDetails, closeAllEditors, openBrunoSidebar, removeCollection, saveRequest,
   sendRequest, setAuth, setHeaders, setPresets, setVars, takeScreenshot, toRows, type Sidebar,
 } from "./utils/page/actions";
 
 export type KeyValue<T = string | number | boolean> = {
   [k: string]: T,
 }
+
+export type CollectionLocation = {
+  from: string;
+  to: string;
+} | string;
 
 type RequestMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 type RequestType = 'HTTP' | 'GraphQL' | 'gRPC' | `WebSocket`;
@@ -64,6 +69,7 @@ type EnvConfig<EnvName extends string = string> = {
 type CollectionConfig<EnvName extends string = string> = {
   format: FileFormat,
   name: string,
+  location?: CollectionLocation,
   vars?: KeyValue,
   headers?: KeyValue,
   presets?: { requestUrl?: string },
@@ -120,7 +126,7 @@ async function addRequest(page: Page, sidebar: Sidebar, collection: string, { re
   } else {
     const editor = await createRequestV2(page, sidebar, collection, request.name, request.type, request.method)
     await fillRequestDetails(editor, request.type, request.url, request.payload)
-    await saveRequestV2(page, editor)
+    await saveRequest(page, editor)
   }
 
   if (request.run) {
@@ -134,14 +140,12 @@ async function addRequest(page: Page, sidebar: Sidebar, collection: string, { re
 
 export type Setup = {
   sidebar: Sidebar,
-  // Every collection created, by name
   ctx: Context,
-  // Names of the collections it created
-  collections: string[],
 }
 
 // Builds the workspace. Collections go in `location`, by default a fresh temp folder outside the
 // workspace, so the sidebar lists them as opened collections and they can be removed from it afterwards.
+// A collection with a `location` of its own goes there instead, relative to `location`; its folders are created.
 export async function createSetup<const EnvName extends string = never>(
   config: Config<EnvName>,
   page: Page,
@@ -149,11 +153,15 @@ export async function createSetup<const EnvName extends string = never>(
 ): Promise<Setup> {
   const sidebar = await openBrunoSidebar(page);
   const ctx = new Context();
-  const collections: string[] = [];
 
   for (const collection of config.collections) {
     if (typeof collection === 'string') {
-      // import collection
+      const name = await sidebar.importFile(
+        collection,
+        location,
+        collection.endsWith('.zip') ? undefined : 'yml'
+      );
+      ctx.addCollection(name, location, fs.existsSync(path.join(location, name, 'bruno.json')) ? 'bru' : 'yml');
     } else {
       const folders = flattenFolders(collection.folders)
       const requests: RequestEntry[] = [
@@ -161,8 +169,16 @@ export async function createSetup<const EnvName extends string = never>(
         ...folders.flatMap(({ folder }) => (folder.requests ?? []).map((request) => ({ request, folder: folder.name }))),
       ]
 
-      await createCollectionV2(sidebar, ctx, collection.name, location, collection.format)
-      collections.push(collection.name)
+      const target = typeof collection.location === 'object'
+        ? { from: path.resolve(location, collection.location.from), to: path.resolve(location, collection.location.to) }
+        : path.resolve(location, collection.location ?? '.');
+
+      // The folder dialog accepts only folders that exist, so the ones a location names are made first.
+      for (const folder of typeof target === 'object' ? [target.from, target.to] : [target]) {
+        fs.mkdirSync(folder, { recursive: true });
+      }
+
+      await createCollectionV2(sidebar, ctx, collection.name, target, collection.format)
 
       verifyGitignore(ctx, collection.name)
 
@@ -215,7 +231,7 @@ export async function createSetup<const EnvName extends string = never>(
     }
   }
 
-  return { sidebar, ctx, collections }
+  return { sidebar, ctx }
 }
 
 export type Workspace = Parameters<typeof createSetup>[0];
@@ -237,7 +253,7 @@ export function runSuites<const S extends LifecycleSuite[]>(title: string, suite
         setup?.(test);
 
         test.beforeEach(async ({ workbench }) => {
-          ({ collections } = await createSetup(workspace, workbench));
+          ({ ctx: { collections } } = await createSetup(workspace, workbench));
         });
 
         test.afterEach(async ({ workbench }) => {

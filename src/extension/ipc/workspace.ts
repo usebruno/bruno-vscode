@@ -364,7 +364,7 @@ const registerWorkspaceIpc = (workspaceWatcher?: WorkspaceWatcherInterface): voi
     }
   });
 
-  // TODO: Implement using VS Code's file picker and extract-zip
+  // TODO: Implement using VS Code's file picker and the adm-zip helpers in utils/import-zip.ts
   registerHandler('renderer:import-workspace', async (args) => {
     const [zipFilePath, extractLocation] = args as [string, string];
 

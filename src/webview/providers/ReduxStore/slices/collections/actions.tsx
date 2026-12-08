@@ -1,6 +1,6 @@
 import React from 'react';
 import { collectionSchema, environmentSchema, itemSchema } from '@usebruno/schema';
-import { parseQueryParams, extractPromptVariables, getDataTypeFromValue } from '@usebruno/common/utils';
+import { extractPromptVariables, getDataTypeFromValue } from '@usebruno/common/utils';
 import { REQUEST_TYPES } from 'utils/common/constants';
 import cloneDeep from 'lodash/cloneDeep';
 import filter from 'lodash/filter';
@@ -164,7 +164,7 @@ import {
   updateLastAction,
   setCollectionSecurityConfig,
   collectionAddOauth2CredentialsByUrl,
-  collectionClearOauth2CredentialsByUrl,
+  collectionClearOauth2Credentials,
   initRunRequestEvent,
   updateRunnerConfiguration as _updateRunnerConfiguration,
   updateActiveConnections,
@@ -186,7 +186,7 @@ import { each, omit } from 'lodash';
 import { closeAllCollectionTabs, closeTabs, updateResponsePaneScrollPosition } from 'providers/ReduxStore/slices/tabs';
 import { removeCollectionFromWorkspace, addCollectionToWorkspace } from 'providers/ReduxStore/slices/workspaces';
 import { resolveRequestFilename } from 'utils/common/platform';
-import { interpolateUrl, parsePathParams, splitOnFirst } from 'utils/url/index';
+import { interpolateUrl, parseParamsFromUrl } from 'utils/url/index';
 import { sendCollectionOauth2Request as _sendCollectionOauth2Request } from 'utils/network/index';
 import {
   getGlobalEnvironmentVariables,
@@ -1494,27 +1494,7 @@ export const newHttpRequest = (params: NewHttpRequestParams): ThunkAction<Promis
       return reject(new Error('Collection not found'));
     }
 
-    interface RequestParam {
-      name: string;
-      value: string;
-      enabled?: boolean;
-      type?: 'query' | 'path';
-    }
-
-    const parts = splitOnFirst(requestUrl, '?');
-    const queryParams = (parseQueryParams(parts[1]) ?? []) as RequestParam[];
-    each(queryParams, (urlParam) => {
-      urlParam.enabled = true;
-      urlParam.type = 'query';
-    });
-
-    const pathParams = parsePathParams(requestUrl) as RequestParam[];
-    each(pathParams, (pathParam) => {
-      pathParam.enabled = true;
-      pathParam.type = 'path';
-    });
-
-    const requestParams = [...queryParams, ...pathParams];
+    const requestParams = parseParamsFromUrl(requestUrl);
 
     const item: Record<string, unknown> = {
       uid: uuid(),
@@ -2799,53 +2779,6 @@ export const collectionAddEnvFileEvent = (payload: any) => (dispatch: any, getSt
   });
 };
 
-export const importCollection = (collection: any, collectionLocation: any, options: { format?: string } = {}) => (dispatch: any, getState: any) => {
-  return new Promise(async (resolve, reject) => {
-    const { ipcRenderer } = window;
-
-    try {
-      const state = getState();
-      const activeWorkspace = state.workspaces.workspaces.find((w: any) => w.uid === state.workspaces.activeWorkspaceUid);
-
-      const result = await ipcRenderer.invoke('renderer:import-collection', collection, collectionLocation, options.format || 'yml') as {
-        success: { items: Array<{ name: string; path: string }> };
-      };
-      const importedItems = result.success.items;
-
-      if (activeWorkspace && activeWorkspace.pathname && activeWorkspace.type !== 'default') {
-        for (const importedItem of importedItems) {
-          await ipcRenderer.invoke('renderer:add-collection-to-workspace', activeWorkspace.pathname, {
-            name: importedItem.name,
-            path: importedItem.path
-          });
-        }
-      }
-
-      resolve(Array.isArray(collection) ? importedItems.map((item) => item.path) : importedItems[0]?.path);
-    } catch (error) {
-      reject(error);
-    }
-  });
-};
-
-export const importCollectionFromZip = (zipFilePath: string, collectionLocation: string) => async (dispatch: AppDispatch, getState: () => RootState) => {
-  const { ipcRenderer } = window;
-  const state = getState();
-  const activeWorkspace = state.workspaces.workspaces.find((w) => w.uid === state.workspaces.activeWorkspaceUid);
-
-  const collectionPath = await ipcRenderer.invoke('renderer:import-collection-zip', zipFilePath, collectionLocation) as string;
-
-  if (activeWorkspace && activeWorkspace.pathname && activeWorkspace.uid !== 'default') {
-    const collectionName = collectionPath.split('/').pop() || 'Collection';
-    await ipcRenderer.invoke('renderer:add-collection-to-workspace', activeWorkspace.pathname, {
-      name: collectionName,
-      path: collectionPath
-    });
-  }
-
-  return collectionPath;
-};
-
 export const moveCollectionAndPersist
   = ({
   draggedItem,
@@ -3014,7 +2947,7 @@ export const clearOauth2Cache = (payload: { collectionUid: string; url: string; 
       .invoke('clear-oauth2-cache', collectionUid, url, credentialsId)
       .then(() => {
         dispatch(
-          collectionClearOauth2CredentialsByUrl({
+          collectionClearOauth2Credentials({
             collectionUid,
             url,
             credentialsId
