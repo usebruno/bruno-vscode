@@ -111,14 +111,21 @@ const buildLocators = (frame: FrameLike) => ({
   workbench: {
     sidebarTitle: () => frame.locator('.part.sidebar .composite.title h2'),
     editorTab: (title: string) => frame.locator('.tabs-container .tab').filter({ hasText: title }),
+    activeEditorTabLabel: () => frame.locator('.tabs-container .tab.active .label-name'),
     editorTabClose: (title: string) =>
       frame.locator('.tabs-container .tab').filter({ hasText: title }).locator('.tab-actions .action-label'),
     quickInput: () => frame.locator('.quick-input-widget'),
     getQuickInputByLabel: (label: string) => frame.locator('.quick-input-list .monaco-list-row', { hasText: label }),
     quickInputBox: () => frame.locator('.quick-input-widget .quick-input-box input'),
+    // The quick input is one reused widget; its placeholder tells the prompts apart.
+    quickInputBoxByPlaceholder: (prefix: string) =>
+      frame.locator(`.quick-input-widget .quick-input-box input[placeholder^="${prefix}"]`),
     notificationToasts: () => frame.locator('.notifications-toasts .notification-toast'),
     getNotificationToastByText: (text: string) =>
-      frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text })
+      frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }),
+    // Only rendered in-page with `window.dialogStyle: 'custom'`.
+    dialogButton: (name: string) =>
+      frame.locator('.monaco-dialog-box').getByRole('button', { name, exact: true })
   },
   // New Request panel form.
   newRequest: {
