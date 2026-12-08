@@ -30,8 +30,7 @@ describe('waitForProxyResolution', () => {
       const short = waitForProxyResolution(() => work, undefined, createRequestDeadline(100, Date.now()));
       const long = waitForProxyResolution(() => work, undefined, createRequestDeadline(500, Date.now()));
       const failure = expect(short).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
-      await vi.advanceTimersByTimeAsync(100);
-      await failure;
+      await Promise.all([failure, vi.advanceTimersByTimeAsync(100)]);
       finish(42);
       await expect(long).resolves.toBe(42);
       expect(vi.getTimerCount()).toBe(0);
@@ -48,8 +47,7 @@ describe('waitForProxyResolution', () => {
       });
       const waiting = waitForProxyResolution(() => new Promise<never>(() => undefined), undefined, deadline);
       const failure = expect(waiting).rejects.toMatchObject({ code: AxiosError.ETIMEDOUT, message: 'custom timeout' });
-      await vi.advanceTimersByTimeAsync(50);
-      await failure;
+      await Promise.all([failure, vi.advanceTimersByTimeAsync(50)]);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -62,9 +60,7 @@ describe('waitForProxyResolution', () => {
     const work = new Promise<never>((_, reject) => { rejectWork = reject; });
     const waiting = waitForProxyResolution(() => work, controller.signal);
     const result = expect(waiting).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
-    await Promise.resolve();
-    controller.abort();
-    await result;
+    await Promise.all([result, Promise.resolve().then(() => controller.abort())]);
     rejectWork(new Error('late failure'));
     await new Promise((resolve) => setImmediate(resolve));
   });

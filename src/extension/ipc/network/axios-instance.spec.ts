@@ -561,15 +561,21 @@ describe('axios-instance connection log', () => {
       const canceled = instance.request({ url: 'http://example.com', signal: controller.signal, adapter });
       const cancellation = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
       const other = instance.request({ url: 'http://example.com', adapter });
-      await vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(1));
-      controller.abort();
-      await cancellation;
-      expect(adapter).not.toHaveBeenCalled();
-      finishDiscovery({});
-      expect((await other).status).toBe(200);
+      const [response] = await Promise.all([
+        other,
+        Promise.all([
+          cancellation,
+          vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(1)).then(() => controller.abort())
+        ]).then(() => {
+          expect(adapter).not.toHaveBeenCalled();
+          finishDiscovery({});
+        })
+      ]);
+      expect(response.status).toBe(200);
       expect(adapter).toHaveBeenCalledTimes(1);
       expect(discovery).toHaveBeenCalledTimes(1);
     } finally {
+      controller.abort();
       finishDiscovery?.({});
       discovery.mockRestore();
     }
@@ -585,12 +591,14 @@ describe('axios-instance connection log', () => {
     try {
       const request = createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://example.com', signal: controller.signal, adapter });
       const cancellation = expect(request).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
-      await vi.waitFor(() => expect(resolution).toHaveBeenCalledTimes(1));
-      controller.abort();
-      await cancellation;
+      await Promise.all([
+        cancellation,
+        vi.waitFor(() => expect(resolution).toHaveBeenCalledTimes(1)).then(() => controller.abort())
+      ]);
       finishResolution(undefined);
       expect(adapter).not.toHaveBeenCalled();
     } finally {
+      controller.abort();
       finishResolution?.(undefined);
       resolution.mockRestore();
       discovery.mockRestore();
@@ -640,9 +648,14 @@ describe('axios-instance connection log', () => {
       const failure = expect(request).rejects.toMatchObject({
         code: mode === 'timeout' ? AxiosError.ECONNABORTED : AxiosError.ERR_CANCELED
       });
-      await Promise.race([connectReceived, guard]);
-      if (mode === 'cancel') controller.abort();
-      await Promise.race([Promise.all([failure, peerClosed]), guard]);
+      await Promise.race([
+        Promise.all([
+          failure,
+          peerClosed,
+          connectReceived.then(() => { if (mode === 'cancel') controller.abort(); })
+        ]),
+        guard
+      ]);
     } finally {
       clearTimeout(watchdog);
       controller.abort();
@@ -719,13 +732,19 @@ describe('axios-instance connection log', () => {
       const url = 'http://example.test/';
       const canceled = instance.request({ url, signal: controller.signal, timeout: 3000 });
       const failure = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
-      await vi.waitFor(() => expect(stalled).toBe(true));
-      const other = instance.request({ url, timeout: 3000 });
-      controller.abort();
-      await failure;
+      const [, otherResponse] = await Promise.all([
+        failure,
+        vi.waitFor(() => expect(stalled).toBe(true)).then(() => {
+          // If the assertion has already failed, cleanup aborts this controller.
+          controller.signal.throwIfAborted();
+          const other = instance.request({ url, timeout: 3000 });
+          controller.abort();
+          return other;
+        })
+      ]);
       await vi.waitFor(() => expect(stalledClosed).toBe(true));
-      for (const request of [other, undefined]) {
-        const response = await (request || instance.request({ url, timeout: 3000 }));
+      for (const initial of [otherResponse, undefined]) {
+        const response = initial || await instance.request({ url, timeout: 3000 });
         const chunks: Buffer[] = [];
         for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
         expect(Buffer.concat(chunks).toString()).toBe('ok');

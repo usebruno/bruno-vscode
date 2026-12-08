@@ -39,6 +39,63 @@ describe('proxy routing using the shared requests package', () => {
     expect(await resolveProxyUrl(new URL('http://example.com'), 'system', undefined, { https_proxy: system.https_proxy })).toBeUndefined();
   });
 
+  it('preserves system fully qualified hostnames, IDNs, wildcards and ports without changing the requested URL', async () => {
+    const cases: Array<[string, string, boolean]> = [
+      ['http://internal.example/', 'internal.example', true],
+      ['http://internal.example./', 'internal.example', true],
+      ['http://internal.example/', 'internal.example.', true],
+      ['http://internal.example./', 'INTERNAL.EXAMPLE.', true],
+      ['http://unrelated.example./', 'internal.example', false],
+      ['http://notinternal.example./', '.internal.example.', false],
+      ['http://child.internal.example./', '.internal.example.', true],
+      ['http://child.internal.example./', '*.internal.example.', true],
+      ['http://internal.example./', '*.internal.example.', false],
+      ['http://myinternal.example./', '*internal.example.', true],
+      ['https://internal.example./', 'internal.example.:443', true],
+      ['http://internal.example./', 'internal.example.:443', false],
+      ['http://child.internal.example.:8080/', '*.internal.example.:8080', true],
+      ['http://child.internal.example.:8081/', '*.internal.example.:8080', false],
+      ['https://bücher.example./', 'bücher.example.', true],
+      ['https://xn--bcher-kva.example/', 'bücher.example', true],
+      ['https://bücher.example./', 'xn--bcher-kva.example.', true],
+      ['https://child.bücher.example./', '*.bücher.example.', true],
+      ['http://unrelated.example/', 'internal.example,*', true],
+      ['http://unrelated.example:8080/', '*:443', false],
+      ['http://[2001:db8::1]/', '2001:0db8:0:0:0:0:0:1', true],
+      ['https://[2001:db8::1]/', '[2001:0db8::1]:443', true],
+      ['http://[2001:db8::1]/', '[2001:db8::1]:443', false],
+      ['http://[2001:db8::2]/', '2001:db8::1', false],
+      ['http://0.0.0.127/', '127', false],
+      ['http://127.0.0.1/', '0x7f000001', false],
+      ['http://10.20.1.2/', '10.20.1.2/32', true],
+      ['http://10.20.1.3/', '10.20.1.2/32', false],
+      ['http://10.20.1.2/', '0.0.0.0/0', true],
+      ['http://example.test/', '0.0.0.0/0', false],
+      ['http://[2001:db8::1]/', '2001:db8::1/128', true],
+      ['http://[2001:db8::2]/', '2001:db8::1/128', false],
+      ['http://[2001:db8::1]/', '::/0', true],
+      ['http://10.20.1.2/', '::/0', false],
+      ['http://[::ffff:10.20.1.2]/', '10.20.0.0/16', true],
+      ['http://10.20.1.2/', '[::ffff:10.20.0.0]/95', false],
+      ['http://10.20.1.2/', '10.20.0.0./16', false],
+      ['http://10.20.1.2/', '10.20.0.0/016', false],
+      ['http://[::1]/', '[::1]:bad', false],
+      ['http://127.0.0.1/', '*.0.0.1', true],
+      ['http://127.0.0.2/', '*.0.0.1', false],
+      ['http://[::1]/', '*[::1]', true],
+      ['http://[2001:db8::1]/', '*::1', false]
+    ];
+    for (const [url, no_proxy, expected] of cases) {
+      const target = new URL(url);
+      const before = target.href;
+      const system = { http_proxy: 'http://proxy.example.com:8080', https_proxy: 'http://proxy.example.com:8080', no_proxy };
+      const selected = await resolveProxyUrl(target, 'system', undefined, system);
+      expect(selected === undefined, url + ' / ' + no_proxy).toBe(expected);
+      if (!expected) expect(selected?.hostname).toBe('proxy.example.com');
+      expect(target.href).toBe(before);
+    }
+  });
+
   it('preserves system IPv4 and IPv6 CIDR exclusions without bypassing outside addresses', async () => {
     const system = { http_proxy: 'http://proxy.example.com:8080', https_proxy: 'http://proxy.example.com:8080',
       no_proxy: '10.20.0.0/16,2001:db8:abcd::/48,[::ffff:192.0.2.0]/120' };

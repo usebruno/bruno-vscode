@@ -155,6 +155,28 @@ describe('logConnection', () => {
     expect(socket.listenerCount('error')).toBe(0);
   });
 
+  it('does not log a late TLS handshake after the tunnel request closes', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest({}, { reusedSocket: false });
+    const socket = createConnectingSocket({
+      connecting: false, encrypted: true, authorized: false,
+      remoteAddress: '127.0.0.1', remotePort: 8080,
+      getProtocol: () => 'TLSv1.3',
+      getPeerCertificate: () => ({ subject: { CN: 'api.example.com' } })
+    });
+    logConnection(request, { host: 'proxy.local', port: 8080, isHttps: true }, {
+      log: recorder.log, proxyModeMessage: 'Proxy mode: on', proxyEndpoint: { host: 'proxy.local', port: 8080 }
+    });
+    request.emit('socket', socket);
+    expect(socket.listenerCount('secureConnect')).toBe(1);
+    const beforeClose = recorder.messages();
+    request.emit('close');
+    expect(socket.listenerCount('secureConnect')).toBe(0);
+    expect(socket.listenerCount('error')).toBe(0);
+    socket.emit('secureConnect');
+    expect(recorder.messages()).toEqual(beforeClose);
+  });
+
   it('logs a tunnel that completed its TLS handshake before socket assignment', () => {
     const recorder = createRecorder();
     const request = createClientRequest({}, { reusedSocket: false });
