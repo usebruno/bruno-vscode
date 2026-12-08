@@ -23,12 +23,12 @@ describe('waitForProxyResolution', () => {
   });
 
   it('bounds a shared wait without canceling the underlying promise', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     try {
       let finish!: (value: number) => void;
       const work = new Promise<number>((resolve) => { finish = resolve; });
-      const short = waitForProxyResolution(() => work, undefined, createRequestDeadline(100, Date.now()));
-      const long = waitForProxyResolution(() => work, undefined, createRequestDeadline(500, Date.now()));
+      const short = waitForProxyResolution(() => work, undefined, createRequestDeadline(100));
+      const long = waitForProxyResolution(() => work, undefined, createRequestDeadline(500));
       const failure = expect(short).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
       await Promise.all([failure, vi.advanceTimersByTimeAsync(100)]);
       finish(42);
@@ -39,10 +39,28 @@ describe('waitForProxyResolution', () => {
     }
   });
 
-  it('preserves the Axios timeout error policy when proxy resolution expires', async () => {
-    vi.useFakeTimers();
+  it.each([-60_000, 60_000])('does not expire discovery when the wall clock jumps by %dms', async jump => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     try {
-      const deadline = createRequestDeadline(50, Date.now(), {
+      const deadline = createRequestDeadline(100);
+      let finish!: (value: number) => void;
+      const work = new Promise<number>(resolve => { finish = resolve; });
+      const waiting = waitForProxyResolution(() => work, undefined, deadline);
+      const result = expect(waiting).resolves.toBe(42);
+      vi.setSystemTime(Date.now() + jump);
+      await vi.advanceTimersByTimeAsync(50);
+      finish(42);
+      await result;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves the Axios timeout error policy when proxy resolution expires', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const deadline = createRequestDeadline(50, {
         timeoutErrorMessage: 'custom timeout', transitional: { clarifyTimeoutError: true }
       });
       const waiting = waitForProxyResolution(() => new Promise<never>(() => undefined), undefined, deadline);

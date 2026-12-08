@@ -7,7 +7,7 @@ import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import { SocksClient } from 'socks';
-import { pendingProxyConnections, waitForProxyResolution } from './request-lifecycle';
+import { pendingProxyConnections, monotonicNow, waitForProxyResolution } from './request-lifecycle';
 
 // Preserve the SOCKS library's default connect/handshake timeout when the
 // request has no shorter deadline. TCP setup is included in this budget.
@@ -51,7 +51,7 @@ const connectSocks = async (
     signal.throwIfAborted();
 
     const handshakeTimeout = agent.timeout || DEFAULT_SOCKS_TIMEOUT;
-    const handshakeStart = Date.now();
+    const handshakeStart = monotonicNow();
     socket = net.connect({ ...agent.socketOptions, host: agent.proxy.host, port: agent.proxy.port });
     signal.addEventListener('abort', abort, { once: true });
     handshakeTimer = setTimeout(() => socket?.destroy(new Error('SOCKS proxy connection timed out')), handshakeTimeout);
@@ -61,7 +61,7 @@ const connectSocks = async (
       proxy: agent.proxy,
       destination: { host: destination, port: Number(port) },
       command: 'connect',
-      timeout: Math.max(1, handshakeTimeout - (Date.now() - handshakeStart)),
+      timeout: Math.max(1, handshakeTimeout - (monotonicNow() - handshakeStart)),
       existing_socket: socket
     });
     signal.throwIfAborted();

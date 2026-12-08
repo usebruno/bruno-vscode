@@ -4,7 +4,7 @@ import { CanceledError, type AxiosRequestConfig } from 'axios';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { pendingProxyConnections, remainingRequestTime, requestTimeoutError, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
+import { pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
 import type { Socket } from 'net';
@@ -260,7 +260,7 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       request.once('close', onClose);
     }
     if (options.timeout && options.timeout > 0) {
-      const delay = options.deadline ? options.deadline.expiresAt - Date.now() : options.timeout;
+      const delay = options.deadline ? requestTimeLeft(options.deadline) : options.timeout;
       clearRequestTimeout = armRequestTimeout(request, options.timeout, delay, pendingConnection, options.deadline?.policy || options.timeoutPolicy);
     }
 

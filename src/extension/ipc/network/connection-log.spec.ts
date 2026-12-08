@@ -7,6 +7,7 @@ import type { ClientRequest } from 'http';
 import type { NetworkLogEntry } from '@bruno-types';
 import { AxiosError } from 'axios';
 import { createConnectionLoggingTransport, logConnection, logRequestHeaders } from './connection-log';
+import { createRequestDeadline } from './request-lifecycle';
 
 const PROXY_MODE_MESSAGE = 'Proxy mode: off';
 
@@ -359,16 +360,15 @@ describe('logConnection', () => {
   });
 
   it('does not extend the deadline by time spent constructing the request', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     const recorder = createRecorder();
-    const start = Date.now();
     const transport = createConnectionLoggingTransport({
       log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100,
-      deadline: { expiresAt: start + 100, timeout: 100 }
+      deadline: createRequestDeadline(100)
     });
     const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
     const httpSpy = vi.spyOn(http, 'request').mockImplementation((() => {
-      vi.setSystemTime(start + 75);
+      vi.advanceTimersByTime(75);
       return stalled;
     }) as never);
     try {
@@ -385,16 +385,15 @@ describe('logConnection', () => {
   });
 
   it('delivers an expired construction budget without arming a timer', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     const recorder = createRecorder();
-    const start = Date.now();
     const transport = createConnectionLoggingTransport({
       log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100,
-      deadline: { expiresAt: start + 100, timeout: 100 }
+      deadline: createRequestDeadline(100)
     });
     const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
     const httpSpy = vi.spyOn(http, 'request').mockImplementation((() => {
-      vi.setSystemTime(start + 101);
+      vi.advanceTimersByTime(101);
       return stalled;
     }) as never);
     try {

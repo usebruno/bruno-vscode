@@ -11,10 +11,15 @@ export interface RequestDeadline {
   policy?: TimeoutPolicy;
 }
 
+// Use a monotonic clock for budgets; timeline timestamps remain wall-clock time.
+export const monotonicNow = (): number => performance.now();
+
 export const createRequestDeadline = (
-  timeout: number | undefined, startTime: number, policy?: TimeoutPolicy
+  timeout: number | undefined, policy?: TimeoutPolicy
 ): RequestDeadline | undefined =>
-  timeout && timeout > 0 ? { expiresAt: startTime + timeout, timeout, policy } : undefined;
+  timeout && timeout > 0 ? { expiresAt: monotonicNow() + timeout, timeout, policy } : undefined;
+
+export const requestTimeLeft = (deadline: RequestDeadline): number => deadline.expiresAt - monotonicNow();
 
 export const requestTimeoutError = (timeout: number, policy?: TimeoutPolicy): AxiosError =>
   new AxiosError(
@@ -23,7 +28,7 @@ export const requestTimeoutError = (timeout: number, policy?: TimeoutPolicy): Ax
   );
 
 export const remainingRequestTime = (deadline: RequestDeadline): number => {
-  const remaining = deadline.expiresAt - Date.now();
+  const remaining = requestTimeLeft(deadline);
   if (remaining <= 0) throw requestTimeoutError(deadline.timeout, deadline.policy);
   return remaining;
 };
@@ -70,7 +75,7 @@ export const waitForProxyResolution = <T>(
       if (settled) return;
       cleanup();
       if (signal?.aborted) reject(new CanceledError());
-      else if (deadline && Date.now() >= deadline.expiresAt) reject(requestTimeoutError(deadline.timeout, deadline.policy));
+      else if (deadline && requestTimeLeft(deadline) <= 0) reject(requestTimeoutError(deadline.timeout, deadline.policy));
       else resolve(value as T);
     }, (error) => {
       if (settled) return;

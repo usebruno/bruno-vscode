@@ -180,14 +180,16 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
   instance.interceptors.request.use(async (requestConfig: InternalAxiosRequestConfig) => {
     const startTime = Date.now();
     const timeoutPolicy = { timeoutErrorMessage: requestConfig.timeoutErrorMessage, transitional: requestConfig.transitional };
-    const deadline = createRequestDeadline(requestConfig.timeout, startTime, timeoutPolicy);
+    const deadline = createRequestDeadline(requestConfig.timeout, timeoutPolicy);
     (requestConfig as TimedRequestConfig).metadata = { startTime };
     requestConfig.headers['request-start-time'] = startTime;
 
     // Resolve against the final URL, not the original collection item. The same interceptor
     // also runs on redirects, OAuth token requests and digest authentication retries.
-    if (options.proxyMode !== undefined && requestConfig.url) {
-      const target = new URL(instance.getUri(requestConfig));
+    const target = options.proxyMode !== undefined && requestConfig.url
+      ? new URL(instance.getUri(requestConfig)) : undefined;
+    const usesNetworkProxy = target && (target.protocol === 'http:' || target.protocol === 'https:');
+    if (usesNetworkProxy) {
       // Discover the system configuration once for this request chain, then resolve each hop.
       const system = proxyMode === 'system'
         ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(), requestConfig.signal, deadline)
@@ -228,7 +230,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
 
     // Refresh the per-hop timeout for the VS Code-managed route as well. A caller's
     // custom transport still takes precedence when no timeline was requested.
-    if (options.proxyMode === undefined && (!requestConfig.transport || timeline || managedTransports.has(requestConfig.transport.request))) {
+    if (!usesNetworkProxy && (!requestConfig.transport || timeline || managedTransports.has(requestConfig.transport.request))) {
       const transport = makeTransport({
         log,
         timeout: requestConfig.timeout,
@@ -445,7 +447,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
           config.transport = makeTransport({
             ...transportOptions,
             timeout: config.timeout,
-            deadline: createRequestDeadline(config.timeout, Date.now(), timeoutPolicy),
+            deadline: createRequestDeadline(config.timeout, timeoutPolicy),
             timeoutPolicy,
             signal: config.signal
           });

@@ -845,6 +845,23 @@ describe('axios-instance connection log', () => {
     }
   }, 10000);
 
+  it.each(['on', 'system'] as const)('leaves data URLs on the normal Axios path in %s mode', async proxyMode => {
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig');
+    const resolution = vi.spyOn(proxyUtils, 'resolveProxyUrl');
+    try {
+      const response = await createAxiosInstance({ proxyMode, proxyConfig: {} }).request({
+        url: 'data:text/plain,hello', method: 'get', responseType: 'text'
+      });
+      expect(response.status).toBe(200);
+      expect(response.data).toBe('hello');
+      expect(discovery).not.toHaveBeenCalled();
+      expect(resolution).not.toHaveBeenCalled();
+    } finally {
+      resolution.mockRestore();
+      discovery.mockRestore();
+    }
+  });
+
   it('does not send a request through a direct route when manual proxy configuration is incomplete', async () => {
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
     await expect(createAxiosInstance({ proxyMode: 'on', proxyConfig: {} }).request({

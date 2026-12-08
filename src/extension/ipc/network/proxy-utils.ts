@@ -4,6 +4,8 @@ import net from 'net';
 import { join } from 'path';
 import { Worker } from 'worker_threads';
 import type { AxiosRequestConfig } from 'axios';
+import type { ProxyConfigInput as ProxyConfig } from '@bruno-types/app/preferences';
+import { getPacScript } from './pac-script-cache';
 import { waitForProxyResolution, type RequestDeadline } from './request-lifecycle';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -11,17 +13,7 @@ import { SocksProxyAgent } from 'socks-proxy-agent';
 import { enablePendingProxyCancellation } from './proxy-connection';
 import { matchesSystemBypass } from './system-proxy-bypass';
 
-export interface ProxyConfig {
-  protocol?: string;
-  hostname?: string;
-  port?: number | string | null;
-  auth?: {
-    username?: string;
-    password?: string;
-    disabled?: boolean;
-  };
-  bypassProxy?: string | string[];
-}
+export type { ProxyConfigInput as ProxyConfig } from '@bruno-types/app/preferences';
 
 export interface SystemProxyConfig {
   http_proxy?: string | null;
@@ -134,19 +126,15 @@ const resolvePacProxy = async (
 ): Promise<URL | undefined> => {
   let worker: Worker | undefined;
   try {
+    // Only the download is shared. A caller's timeout/cancellation must not
+    // cancel a fetch still needed by other requests, or become a DIRECT route.
+    const script = await waitForProxyResolution(() => getPacScript(pacSource, tlsOptions), signal, deadline);
+    if (script === undefined) return undefined;
     const directive = await waitForProxyResolution(() => new Promise<string | null>((resolve, reject) => {
       // The build places the bundled worker beside extension.js. In source
       // tests the same filename resolves beside this module.
-      const ca = tlsOptions.ca;
       worker = new Worker(join(__dirname, 'pac-worker.js'), {
-        workerData: {
-          pacSource,
-          requestUrl: target.href,
-          tlsOptions: {
-            ca: Array.isArray(ca) ? ca.map(value => value.toString()) : ca?.toString(),
-            rejectUnauthorized: tlsOptions.rejectUnauthorized !== false
-          }
-        }
+        workerData: { script, requestUrl: target.href }
       });
       worker.once('message', resolve);
       worker.once('error', () => reject(new Error('PAC worker failed')));

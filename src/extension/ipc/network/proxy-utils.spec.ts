@@ -6,6 +6,8 @@ import { pathToFileURL } from 'url';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import { createRequestAgent, resolveProxyUrl } from './proxy-utils';
 import { AxiosError } from 'axios';
+import http from 'http';
+import type { AddressInfo } from 'net';
 import { createRequestDeadline } from './request-lifecycle';
 
 describe('proxy routing using the shared requests package', () => {
@@ -186,7 +188,7 @@ describe('proxy routing using the shared requests package', () => {
     try {
       const pacPath = join(directory, 'infinite.pac');
       await writeFile(pacPath, 'function FindProxyForURL(url, host) { while (true) {} }');
-      const deadline = createRequestDeadline(1500, Date.now());
+      const deadline = createRequestDeadline(1500);
       await expect(resolveProxyUrl(new URL('https://example.test'), 'system', undefined,
         { pac_url: pathToFileURL(pacPath).href }, {}, undefined, deadline))
         .rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
@@ -206,7 +208,7 @@ describe('proxy routing using the shared requests package', () => {
       const stalled = resolveProxyUrl(new URL('http://stalled.test'), 'system', undefined, system, {}, controller.signal);
       const canceled = expect(stalled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
       const successful = resolveProxyUrl(new URL('http://other.test'), 'system', undefined, system, {}, undefined,
-        createRequestDeadline(8000, Date.now()));
+        createRequestDeadline(8000));
       timer = setTimeout(() => controller.abort(), 1000);
       const [, result] = await Promise.all([canceled, successful]);
       expect(result?.href).toBe('http://proxy.example.com:8080/');
@@ -223,7 +225,7 @@ describe('proxy routing using the shared requests package', () => {
       const pacPath = join(directory, 'proxy.pac');
       await writeFile(pacPath, 'function FindProxyForURL() { return "PROXY user:secret@proxy.example.com:8080; DIRECT"; }');
       const proxy = await resolveProxyUrl(new URL('http://example.test'), 'system', undefined,
-        { pac_url: pathToFileURL(pacPath).href }, {}, undefined, createRequestDeadline(8000, Date.now()));
+        { pac_url: pathToFileURL(pacPath).href }, {}, undefined, createRequestDeadline(8000));
       expect(proxy?.href).toBe('http://user:secret@proxy.example.com:8080/');
       const agent = createRequestAgent(new URL('http://example.test'), proxy, {});
       try {
@@ -235,6 +237,26 @@ describe('proxy routing using the shared requests package', () => {
       await rm(directory, { recursive: true, force: true });
     }
   }, 10000);
+
+  it('shares one HTTP PAC download across requests while evaluating each destination', async () => {
+    let downloads = 0;
+    const server = http.createServer((_req, res) => {
+      downloads++;
+      res.end('function FindProxyForURL(url, host) { return host === "direct.test" ? "DIRECT" : "PROXY proxy.example.com:8080"; }');
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const system = { pac_url: 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/proxy.pac' };
+      const resolve = (url: string) => resolveProxyUrl(new URL(url), 'system', undefined, system, {}, undefined, createRequestDeadline(8000));
+      const [direct, proxied] = await Promise.all([resolve('http://direct.test'), resolve('https://proxied.test')]);
+      expect(direct).toBeUndefined();
+      expect(proxied?.href).toBe('http://proxy.example.com:8080/');
+      expect((await resolve('http://another.test'))?.href).toBe('http://proxy.example.com:8080/');
+      expect(downloads).toBe(1);
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  }, 12000);
 
   it('falls back to direct routing when an OS PAC file is unavailable', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-proxy-'));

@@ -51,6 +51,13 @@ export interface ProxyConfig {
   bypassProxy?: string;
 }
 
+/** Input accepted by the runtime, including legacy serialized collection settings. */
+export type ProxyConfigInput = Omit<ProxyConfig, 'protocol' | 'port' | 'bypassProxy'> & {
+  protocol?: string;
+  port?: number | string | null;
+  bypassProxy?: string | string[];
+};
+
 export interface ProxyPreferences {
   disabled?: boolean;
   inherit?: boolean;
