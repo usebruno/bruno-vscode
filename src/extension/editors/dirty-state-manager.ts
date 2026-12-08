@@ -34,6 +34,8 @@ const pendingVSCodeSaves = new Map<string, (content: string) => void>();
 // Can't exceed VS Code's 1.5s will-save limit: past it our edits are dropped
 const DRAFT_SAVE_TIMEOUT_MS = 1000;
 
+const draftsLeftUnsaved = new Set<string>();
+
 // Bruno saves waiting for the webview to clear its draft
 const draftClearWaiters = new Map<string, () => void>();
 
@@ -187,7 +189,13 @@ export async function writeFileViaVSCode(
   // A VS Code save is waiting for this content
   const pendingSave = pendingVSCodeSaves.get(normalizedPath);
   if (pendingSave) {
-    pendingSave(stripDirtyMarker(content));
+    let listener: vscode.Disposable | undefined;
+    const saved = await waitWithTimeout<boolean>(DRAFT_CLEAR_TIMEOUT_MS, (done) => {
+      listener = vscode.workspace.onDidSaveTextDocument((doc) => normalizePath(doc.uri.fsPath) === normalizedPath && done(true));
+      pendingSave(stripDirtyMarker(content));
+    });
+    listener?.dispose();
+    if (!saved) throw new Error('Failed to save request');
     return;
   }
 
@@ -402,6 +410,11 @@ export async function saveDraft(filePath: string): Promise<boolean> {
   return !dirtyDocuments.has(normalizedPath);
 }
 
+function isOpenInActiveTextEditor(normalizedPath: string): boolean {
+  const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  return input instanceof vscode.TabInputText && normalizePath(input.uri.fsPath) === normalizedPath;
+}
+
 // Edits that replace the document with the webview's saved draft, or only strip the marker on timeout
 async function draftSaveEdits(
   document: vscode.TextDocument,
@@ -415,6 +428,7 @@ async function draftSaveEdits(
   pendingVSCodeSaves.delete(normalizedPath);
 
   if (content === undefined) {
+    draftsLeftUnsaved.add(normalizedPath);
     return dirtyMarkerRanges(document).map((range) => vscode.TextEdit.delete(range));
   }
   const fullRange = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
@@ -453,6 +467,21 @@ export function registerSaveHandler(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
+    vscode.workspace.onDidSaveTextDocument(async (document) => {
+      const normalizedPath = normalizePath(document.uri.fsPath);
+      const dirty = dirtyDocuments.get(normalizedPath);
+      if (!draftsLeftUnsaved.delete(normalizedPath) || !dirty) {
+        return;
+      }
+      await markDocumentDirty(document.uri.fsPath, dirty.itemUid, dirty.collectionUid, dirty.itemType);
+
+      if (!registeredWebviews.has(normalizedPath)) {
+        await removeDirtyMarker(document);
+      }
+    })
+  );
+
+  context.subscriptions.push(
     vscode.workspace.onWillSaveTextDocument((event) => {
       if (!hasRequestExtension(event.document.uri.fsPath)) {
         return;
@@ -466,6 +495,7 @@ export function registerSaveHandler(context: vscode.ExtensionContext): void {
         && dirtyDocuments.has(normalizedPath)
         && !filesBeingWritten.has(normalizedPath)
         && event.reason === vscode.TextDocumentSaveReason.Manual
+        && !isOpenInActiveTextEditor(normalizedPath)
       ) {
         event.waitUntil(draftSaveEdits(event.document, normalizedPath, webview));
         return;

@@ -70,6 +70,39 @@ export function registerMainCommands(context: vscode.ExtensionContext): void {
     })
   );
 
+  context.subscriptions.push(
+    vscode.commands.registerCommand('bruno.closeEditor', async () => {
+      const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
+      if (!activeTab || !(activeTab.input instanceof vscode.TabInputCustom)) {
+        return;
+      }
+      const uri = activeTab.input.uri;
+
+      if (isDirty(uri.fsPath)) {
+        const choice = await vscode.window.showWarningMessage(
+          `Do you want to save the changes you made to ${path.basename(uri.fsPath)}?`,
+          { modal: true, detail: "Your changes will be lost if you don't save them." },
+          'Save',
+          "Don't Save"
+        );
+        if (!choice) {
+          return;
+        }
+
+        if (choice === "Don't Save") {
+          await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+          return;
+        }
+
+        if (!(await saveDraft(uri.fsPath))) {
+          return;
+        }
+      }
+
+      await vscode.window.tabGroups.close(activeTab);
+    })
+  );
+
   // Switch from Bruno editor to text editor
   context.subscriptions.push(
     vscode.commands.registerCommand('bruno.switchToTextEditor', async () => {
