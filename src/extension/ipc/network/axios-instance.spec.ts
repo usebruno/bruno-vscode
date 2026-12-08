@@ -505,6 +505,14 @@ describe('axios-instance connection log', () => {
       vi.stubEnv(name, '');
     }
     vi.stubEnv('http_proxy', `http://127.0.0.1:${proxyPort}`);
+    // Override the OS bypass list as well. Keep the real shared environment parser,
+    // but exclude OS PAC from the result consumed by this environment-only test.
+    vi.stubEnv('no_proxy', 'unrelated.invalid');
+    const discover = proxyUtils.getSystemProxyConfig;
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockImplementation(async () => {
+      const { http_proxy, https_proxy, no_proxy } = await discover();
+      return { http_proxy, https_proxy, no_proxy, pac_url: null };
+    });
     try {
       const proxied = await createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://api.example.com/ping', method: 'get' });
       (proxied.data as Readable).resume();
@@ -526,6 +534,7 @@ describe('axios-instance connection log', () => {
       (off.data as Readable).resume();
       expect(off.status).toBe(200);
     } finally {
+      discovery.mockRestore();
       vi.unstubAllEnvs();
     }
   }, 45_000);

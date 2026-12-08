@@ -127,14 +127,20 @@ export const resolveProxyUrl = async (
     if (mode === 'system' && system?.pac_url) {
       // Use the shared PAC implementation and the extension's CA/verification policy.
       // As in Bruno Desktop, the shared resolver selects the first directive.
-      agents = await resolveAgentsFromPac({
-        pacSource: system.pac_url,
-        requestUrl: target.href,
-        requestProtocol: target.protocol === 'https:' ? 'https' : 'http',
-        tlsOptions: { ca: tlsOptions.ca, rejectUnauthorized: tlsOptions.rejectUnauthorized !== false },
-        disableCache: true,
-        hostname: target.hostname
-      });
+      try {
+        agents = await resolveAgentsFromPac({
+          pacSource: system.pac_url,
+          requestUrl: target.href,
+          requestProtocol: target.protocol === 'https:' ? 'https' : 'http',
+          tlsOptions: { ca: tlsOptions.ca, rejectUnauthorized: tlsOptions.rejectUnauthorized !== false },
+          disableCache: true,
+          hostname: target.hostname
+        });
+      } catch {
+        // Match Bruno Desktop: a failed OS PAC lookup falls back to a direct connection.
+        // Do not apply this fallback to explicit or non-PAC system proxy configuration.
+        return undefined;
+      }
     } else {
       const systemUrl = target.protocol === 'https:' ? system?.https_proxy : system?.http_proxy;
       const selected = mode === 'on' ? config : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim(), system?.no_proxy) : undefined;

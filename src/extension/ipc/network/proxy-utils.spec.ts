@@ -71,6 +71,22 @@ describe('proxy routing using the shared requests package', () => {
     }
   });
 
+  it('falls back to direct routing when an OS PAC file is unavailable', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-proxy-'));
+    try {
+      const system = {
+        pac_url: pathToFileURL(join(directory, 'missing.pac')).href,
+        http_proxy: 'http://proxy.example.com:8080',
+        https_proxy: 'http://proxy.example.com:8080'
+      };
+      for (const target of ['http://example.com', 'https://example.com']) {
+        expect(await resolveProxyUrl(new URL(target), 'system', undefined, system)).toBeUndefined();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('applies SSL verification policy to the HTTPS proxy without sharing destination client credentials', () => {
     const proxy = new URL('https://proxy.example.com');
     for (const target of ['http://example.com', 'https://example.com']) {
@@ -91,6 +107,9 @@ describe('proxy routing using the shared requests package', () => {
   it('rejects malformed proxies without including credentials in the error', async () => {
     await expect(resolveProxyUrl(new URL('https://example.com'), 'system', undefined, {
       https_proxy: 'ftp://user:secret@proxy'
+    })).rejects.toThrow('Invalid proxy configuration');
+    await expect(resolveProxyUrl(new URL('https://example.com'), 'on', {
+      protocol: 'socks5', hostname: 'proxy.example.com', port: -1
     })).rejects.toThrow('Invalid proxy configuration');
   });
 });
