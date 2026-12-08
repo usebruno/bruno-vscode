@@ -140,6 +140,11 @@ describe('logConnection', () => {
       log: recorder.log, proxyModeMessage: 'Proxy mode: on', proxyEndpoint: { host: 'proxy.local', port: 8080 }
     });
     request.emit('socket', socket);
+    expect(recorder.messages().slice(0, 3)).toEqual([
+      'SSL validation: enabled',
+      'Trying proxy.local:8080...',
+      'Connected to proxy.local (127.0.0.1) port 8080'
+    ]);
     expect(recorder.messages()).toContain('ALPN: offers h2, http/1.1');
     expect(recorder.messages()).toContain('CA Certificates: 0 root, 0 system, 0 extra, 0 custom');
     expect(socket.listenerCount('secureConnect')).toBe(1);
@@ -192,6 +197,55 @@ describe('logConnection', () => {
     request.emit('socket', Object.assign(new EventEmitter(), { connecting: false }));
 
     expect(recorder.messages()).toEqual([]);
+  });
+
+  it('does not log a fresh connection when the transport reuses an HTTP or HTTPS proxy socket', () => {
+    for (const protocol of ['http:', 'https:']) {
+      const recorder = createRecorder();
+      const request = createClientRequest();
+      const socket = createConnectingSocket({
+        connecting: false, encrypted: protocol === 'https:',
+        remoteAddress: '127.0.0.1', remotePort: 8080
+      });
+      const requestSpy = vi.spyOn(protocol === 'https:' ? https : http, 'request').mockReturnValue(request);
+      try {
+        const transport = createConnectionLoggingTransport({
+          log: recorder.log, proxyModeMessage: 'Proxy mode: on',
+          proxyEndpoint: { host: 'proxy.local', port: 8080 }
+        });
+        transport.request({ protocol, host: 'api.example.com', path: '/x' });
+        // Reuse is decided by the agent, not at transport creation.
+        request.reusedSocket = true;
+        request.emit('socket', socket);
+        expect(recorder.messages().filter((message) => /^(Trying |Connected to |ALPN:|CA Certificates:|SSL connection)/.test(message))).toEqual([]);
+        expect(socket.listenerCount('secureConnect')).toBe(0);
+        expect(socket.listenerCount('error')).toBe(0);
+      } finally {
+        requestSpy.mockRestore();
+      }
+    }
+  });
+
+  it('logs a fresh, already-connected HTTP proxy socket exactly once', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest({}, { reusedSocket: false });
+    const requestSpy = vi.spyOn(http, 'request').mockReturnValue(request);
+    try {
+      const transport = createConnectionLoggingTransport({
+        log: recorder.log, proxyModeMessage: 'Proxy mode: on',
+        proxyEndpoint: { host: 'proxy.local', port: 8080 }
+      });
+      transport.request({ protocol: 'http:', host: 'api.example.com', path: '/x' });
+      request.emit('socket', createConnectingSocket({
+        connecting: false, remoteAddress: '127.0.0.1', remotePort: 8080
+      }));
+      expect(recorder.messages().filter((message) => /^(Trying |Connected to )/.test(message))).toEqual([
+        'Trying proxy.local:8080...',
+        'Connected to proxy.local (127.0.0.1) port 8080'
+      ]);
+    } finally {
+      requestSpy.mockRestore();
+    }
   });
 
   it('sends over the module the request options ask for, not the one the URL implies', () => {

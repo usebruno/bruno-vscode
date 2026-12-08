@@ -105,9 +105,18 @@ export const logConnection = (
   }
 
   request.on('socket', (socket: Socket) => {
-    // A proxy agent can return a fresh TLS socket over an already-connected tunnel.
+    // Node marks a pooled request before assigning its socket.
+    if (request.reusedSocket) {
+      return;
+    }
+
+    // Proxy agents may establish the connection before handing over the socket.
+    // Report the route only after confirming that this is a fresh connection.
+    if (proxyEndpoint) {
+      log('info', `Trying ${host}:${port}...`);
+    }
     const tlsSocket = socket as TLSSocket;
-    const tunneledTls = Boolean(proxyEndpoint && isHttps && tlsSocket.encrypted && !request.reusedSocket);
+    const tunneledTls = Boolean(proxyEndpoint && isHttps && tlsSocket.encrypted);
     if (!socket.connecting && proxyEndpoint && socket.remoteAddress) {
       log('info', `Connected to ${host} (${socket.remoteAddress}) port ${socket.remotePort || port}`);
     }
@@ -206,11 +215,6 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const host = options.proxyEndpoint?.host || requestOptions.hostname || requestOptions.host;
     if (host && !requestOptions.socketPath) {
       const port = options.proxyEndpoint?.port || Number(requestOptions.port) || (isHttps ? 443 : 80);
-      // Proxy agents can deliver a socket that is already connected to the proxy.
-      // Log the route up front in that case rather than reporting the destination as the peer.
-      if (options.proxyEndpoint) {
-        options.log('info', `Trying ${host}:${port}...`);
-      }
       logConnection(request, { host, port, isHttps }, options);
     }
     return request;

@@ -189,6 +189,12 @@ export const createRequestAgent = (target: URL, proxy: URL | undefined, tlsOptio
     ? new SocksProxyAgent(proxy, { keepAlive: true })
     : secure ? new HttpsProxyAgent(proxy, proxyOptions) : new HttpProxyAgent(proxy, proxyOptions);
 
+  // SOCKS uses URL.hostname verbatim for its TCP connection. IPv6 URL brackets
+  // belong to the serialized URI, not the socket hostname.
+  if (agent instanceof SocksProxyAgent && proxy.hostname.startsWith('[') && proxy.hostname.endsWith(']')) {
+    agent.proxy.host = proxy.hostname.slice(1, -1);
+  }
+
   // ClientRequest is constructed directly for explicit routing in the extension host.
   // agent-base otherwise infers the protocol from the https.request call stack.
   Object.assign(agent, { protocol: target.protocol, defaultPort: secure ? 443 : 80 });

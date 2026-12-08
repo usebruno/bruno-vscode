@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
+import { SocksProxyAgent } from 'socks-proxy-agent';
 import { createRequestAgent, resolveProxyUrl } from './proxy-utils';
 
 describe('proxy routing using the shared requests package', () => {
@@ -38,6 +39,24 @@ describe('proxy routing using the shared requests package', () => {
       https_proxy: 'socks5h://a%40b:x%3Ay@proxy.example.com:1080'
     });
     expect(result?.href).toBe('socks5h://a%40b:x%3Ay@proxy.example.com:1080');
+  });
+
+  it('uses unbracketed IPv6 socket hosts without modifying the SOCKS proxy URL', () => {
+    for (const target of ['http://example.com', 'https://example.com']) {
+      for (const proxyUrl of ['socks4://[::1]:1080', 'socks5h://user:secret@[::1]:1080', 'socks5://proxy.example.com:1080', 'socks5://127.0.0.1:1080']) {
+        const proxy = new URL(proxyUrl);
+        const agent = createRequestAgent(new URL(target), proxy, {}) as SocksProxyAgent;
+        try {
+          expect(agent).toBeInstanceOf(SocksProxyAgent);
+          expect(agent.proxy.host).toBe(proxy.hostname === '[::1]' ? '::1' : proxy.hostname);
+          expect(agent.proxy.port).toBe(1080);
+          expect(proxy.href).toBe(proxyUrl);
+          expect(agent.protocol).toBe(new URL(target).protocol);
+        } finally {
+          agent.destroy();
+        }
+      }
+    }
   });
 
   it('accepts an omitted scheme and default port', async () => {
