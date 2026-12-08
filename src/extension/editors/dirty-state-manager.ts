@@ -189,10 +189,12 @@ export async function writeFileViaVSCode(
   // A VS Code save is waiting for this content
   const pendingSave = pendingVSCodeSaves.get(normalizedPath);
   if (pendingSave) {
+    const draft = stripDirtyMarker(content);
+    const sameText = (text: string) => text.replace(/\r\n/g, '\n') === draft.replace(/\r\n/g, '\n');
     let listener: vscode.Disposable | undefined;
     const saved = await waitWithTimeout<boolean>(DRAFT_CLEAR_TIMEOUT_MS, (done) => {
-      listener = vscode.workspace.onDidSaveTextDocument((doc) => normalizePath(doc.uri.fsPath) === normalizedPath && done(true));
-      pendingSave(stripDirtyMarker(content));
+      listener = vscode.workspace.onDidSaveTextDocument((doc) => normalizePath(doc.uri.fsPath) === normalizedPath && done(sameText(doc.getText())));
+      pendingSave(draft);
     });
     listener?.dispose();
     if (!saved) throw new Error('Failed to save request');
