@@ -105,7 +105,7 @@ export const logRequestHeaders = (request: ClientRequest, log: LogEntry): void =
 export const logConnection = (
   request: ClientRequest,
   { host, port, isHttps }: ConnectionTarget,
-  { log, tlsOptions, caCertificatesCount, proxyEndpoint }: ConnectionLogOptions
+  { log, tlsOptions, caCertificatesCount, proxyEndpoint, useExplicitAgent }: ConnectionLogOptions
 ): void => {
   if (isHttps) {
     log('info', sslValidationMessage(tlsOptions?.rejectUnauthorized));
@@ -132,7 +132,11 @@ export const logConnection = (
     }
 
     if (isHttps) {
-      log('tls', `ALPN: offers ${DEFAULT_ALPN_PROTOCOLS.join(', ')}`);
+      // Explicit Node proxy transports do not configure a destination ALPN
+      // offer, and HTTPS forward proxies do not configure one either.
+      // Preserve the legacy VS Code-managed trace; report the negotiated result
+      // from the TLS socket for explicit routes without inventing an offer.
+      if (!proxyEndpoint && !useExplicitAgent) log('tls', `ALPN: offers ${DEFAULT_ALPN_PROTOCOLS.join(', ')}`);
       const { root = 0, system = 0, extra = 0, custom = 0 } = caCertificatesCount || {};
       log('tls', `CA Certificates: ${root} root, ${system} system, ${extra} extra, ${custom} custom`);
     }

@@ -39,6 +39,33 @@ describe('proxy routing using the shared requests package', () => {
     expect(await resolveProxyUrl(new URL('http://example.com'), 'system', undefined, { https_proxy: system.https_proxy })).toBeUndefined();
   });
 
+  it('preserves system IPv4 and IPv6 CIDR exclusions without bypassing outside addresses', async () => {
+    const system = { http_proxy: 'http://proxy.example.com:8080', https_proxy: 'http://proxy.example.com:8080',
+      no_proxy: '10.20.0.0/16,2001:db8:abcd::/48,[::ffff:192.0.2.0]/120' };
+    for (const target of ['http://10.20.1.2/', 'https://10.20.255.255/', 'http://[::ffff:10.20.1.2]/',
+      'https://[2001:db8:abcd::1]/', 'http://192.0.2.5/']) {
+      expect(await resolveProxyUrl(new URL(target), 'system', undefined, system)).toBeUndefined();
+    }
+    for (const target of ['http://10.21.1.2/', 'https://[2001:db8:abce::1]/', 'http://192.0.3.5/', 'http://example.test/']) {
+      expect((await resolveProxyUrl(new URL(target), 'system', undefined, system))?.hostname).toBe('proxy.example.com');
+    }
+    for (const no_proxy of ['10.20.0.0/33', '10.20.0.0/-1', '10.20.0.0/16:80', '[10.20.0.0]/16', 'example.test/0']) {
+      expect((await resolveProxyUrl(new URL('http://10.20.1.2'), 'system', undefined, { ...system, no_proxy }))?.hostname)
+        .toBe('proxy.example.com');
+    }
+  });
+
+  it('preserves system loopback and mapped-IP aliases and their port restrictions', async () => {
+    const system = { http_proxy: 'http://proxy.example.com:8080', https_proxy: 'http://proxy.example.com:8080', no_proxy: 'localhost:8080,192.0.2.1' };
+    for (const target of ['http://127.0.0.2:8080/', 'http://[::1]:8080/', 'http://0.0.0.0:8080/', 'http://[::ffff:192.0.2.1]/']) {
+      expect(await resolveProxyUrl(new URL(target), 'system', undefined, system)).toBeUndefined();
+    }
+    for (const target of ['http://127.0.0.2:8081/', 'http://192.0.2.2/', 'http://localhost.example.test:8080/']) {
+      expect((await resolveProxyUrl(new URL(target), 'system', undefined, system))?.hostname).toBe('proxy.example.com');
+    }
+    expect(await resolveProxyUrl(new URL('http://10.20.1.2'), 'system', undefined, { ...system, no_proxy: '0x0a.024.0.0/16' })).toBeUndefined();
+  });
+
   it('accepts a system SOCKS proxy and preserves its DNS policy and authentication', async () => {
     const result = await resolveProxyUrl(new URL('https://example.com'), 'system', undefined, {
       https_proxy: 'socks5h://a%40b:x%3Ay@proxy.example.com:1080'
@@ -108,6 +135,23 @@ describe('proxy routing using the shared requests package', () => {
       }
     } finally {
       await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps HTTP proxy agent URLs free of credentials while preserving the auth hook', () => {
+    const proxy = new URL('http://a%40b:x%3Ay@proxy.example.com:8080');
+    for (const target of ['http://example.com', 'https://example.com']) {
+      const agent = createRequestAgent(new URL(target), proxy, {});
+      try {
+        const routed = agent as unknown as { proxy: URL; proxyHeaders: () => Record<string, string> };
+        expect(routed.proxy.href).toBe('http://proxy.example.com:8080/');
+        expect(routed.proxyHeaders()).toEqual({
+          'Proxy-Authorization': 'Basic ' + Buffer.from('a@b:x:y').toString('base64')
+        });
+        expect(proxy.username).toBe('a%40b');
+      } finally {
+        agent.destroy();
+      }
     }
   });
 

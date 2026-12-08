@@ -104,6 +104,7 @@ export const enablePendingProxyCancellation = (
       if (!signal) return connect(request, options);
       signal.throwIfAborted();
       const attempt = new HttpsProxyAgent(proxy, { ...proxyOptions, signal });
+      attempt.proxyHeaders = agent.proxyHeaders;
       attempt.on('proxyConnect', (response, req) => agent.emit('proxyConnect', response, req));
       try {
         const socket = await attempt.connect(request, options);
@@ -115,19 +116,24 @@ export const enablePendingProxyCancellation = (
       }
     };
   } else {
-    const connect = agent.connect.bind(agent);
-    agent.connect = async (request, options) => {
+    // HttpProxyAgent.addRequest already sets the absolute request-target and
+    // proxy headers synchronously, before Node buffers any request bytes.
+    // Its connect() rewrites and debug-logs that buffer, including auth and
+    // potentially request body bytes. Only open the socket here instead.
+    agent.connect = async (request) => {
       const signal = pendingConnectionSignals.get(request);
-      if (!signal) return connect(request, options);
-      signal.throwIfAborted();
-      const attempt = new HttpProxyAgent(proxy, { ...proxyOptions, signal });
+      signal?.throwIfAborted();
+      const secureProxy = proxy.protocol === 'https:';
+      const socket = secureProxy
+        ? tls.connect({ ...agent.connectOpts, signal })
+        : net.connect({ ...agent.connectOpts, signal });
       try {
-        const socket = await attempt.connect(request, options);
-        if (signal.aborted) socket.destroy();
-        signal.throwIfAborted();
+        await once(socket, secureProxy ? 'secureConnect' : 'connect', { signal });
+        signal?.throwIfAborted();
         return socket;
       } catch (error) {
-        throw signal.aborted ? signal.reason : error;
+        socket.destroy();
+        throw signal?.aborted ? signal.reason : error;
       }
     };
   }

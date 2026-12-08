@@ -97,6 +97,74 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
   };
 };
 
+// Axios's system proxy path also supports CIDR exclusions. The shared Bruno
+// matcher handles host/suffix/port rules but does not handle CIDR networks.
+// Do not resolve DNS here: only IP literals can match a CIDR exclusion.
+const normalizeCidrAddress = (value: string): { address: string; family: number; mapped: boolean } | undefined => {
+  let raw = value.replace(/^\[|\]$/g, '');
+  // Match the older Axios path's shorthand and octal/hex IPv4 notation.
+  // Reject a single numeric component and a trailing dot in a CIDR base.
+  if (!raw.includes(':') && !net.isIP(raw) && /^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){1,3}$/i.test(raw)) {
+    try { raw = new URL('http://' + raw).hostname; } catch { return undefined; }
+  }
+  const family = net.isIP(raw);
+  if (family === 4) return { address: raw, family, mapped: false };
+  if (family !== 6) return undefined;
+  // Scoped IPv6 addresses are not supported by the WHATWG URL parser.
+  if (raw.includes('%')) return undefined;
+  const address = new URL('http://[' + raw + ']').hostname.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(address);
+  if (mapped) {
+    const high = parseInt(mapped[1], 16);
+    const low = parseInt(mapped[2], 16);
+    return { address: [high >> 8, high & 255, low >> 8, low & 255].join('.'), family: 4, mapped: true };
+  }
+  return { address, family, mapped: false };
+};
+
+const matchesSystemCidr = (target: URL, bypass?: string | null): boolean => {
+  const address = normalizeCidrAddress(target.hostname);
+  if (!address) return false;
+  return (bypass || '').split(/[,;\s]+/).some(entry => {
+    const match = /^([^/]+)\/(0|[1-9]\d{0,2})$/.exec(entry);
+    if (!match) return false;
+    // Brackets, when present, must enclose an IPv6 address.
+    const base = match[1];
+    if ((base.includes('[') || base.includes(']')) && !/^\[[^\[\]]*:[^\[\]]*\]$/.test(base)) return false;
+    const network = normalizeCidrAddress(base);
+    if (!network || network.family !== address.family) return false;
+    const prefix = Number(match[2]) - (network.mapped ? 96 : 0);
+    if (prefix < 0 || prefix > (network.family === 4 ? 32 : 128)) return false;
+    const family = network.family === 4 ? 'ipv4' : 'ipv6';
+    const subnet = new net.BlockList();
+    subnet.addSubnet(network.address, prefix, family);
+    return subnet.check(address.address, family);
+  });
+};
+
+// Axios additionally treats loopback spellings as equivalent and normalizes
+// IPv4-mapped IPv6 in exact host exclusions. Keep these system-only rules;
+// ordinary domain, wildcard and port matching stays with the shared package.
+const matchesSystemLocalHost = (target: URL, bypass?: string | null): boolean => {
+  const host = target.hostname.toLowerCase().replace(/\.+$/, '');
+  const ip = normalizeCidrAddress(host);
+  const isLocal = (hostname: string, address: ReturnType<typeof normalizeCidrAddress>) =>
+    hostname === 'localhost' || Boolean(address && (
+      address.family === 4 ? address.address === '0.0.0.0' || address.address.startsWith('127.')
+        : address.address === '::' || address.address === '::1'
+    ));
+  const port = Number(target.port) || (target.protocol === 'https:' ? 443 : 80);
+  return (bypass || '').toLowerCase().split(/[,;\s]+/).some(entry => {
+    if (!entry || entry.includes('/') || entry.includes('*')) return false;
+    const match = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(entry);
+    if (match?.[2] && Number(match[2]) !== port) return false;
+    const hostname = (match ? match[1] : entry).replace(/\.+$/, '');
+    const address = normalizeCidrAddress(hostname);
+    return Boolean(ip && address && ip.family === address.family && ip.address === address.address)
+      || (isLocal(host, ip) && isLocal(hostname, address));
+  });
+};
+
 const fromSystemUrl = (value: string, bypass?: string | null): ProxyConfig => {
   // getSystemProxy normalizes omitted schemes. Keep this boundary defensive for OS values.
   const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'http://' + value);
@@ -144,6 +212,7 @@ export const resolveProxyUrl = async (
   if (mode === 'off') return undefined;
 
   let agents: SharedAgents | undefined;
+  let auth: ProxyConfig['auth'];
   try {
     if (mode === 'system' && system?.pac_url) {
       // Use the shared PAC implementation and the extension's CA/verification policy.
@@ -163,17 +232,23 @@ export const resolveProxyUrl = async (
         return undefined;
       }
     } else {
+      if (mode === 'system' && (matchesSystemCidr(target, system?.no_proxy) || matchesSystemLocalHost(target, system?.no_proxy))) {
+        return undefined;
+      }
       const systemUrl = target.protocol === 'https:' ? system?.https_proxy : system?.http_proxy;
       const selected = mode === 'on' ? (config || {}) : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim(), system?.no_proxy) : undefined;
       const normalized = selected && normalizeConfig(selected);
       if (!normalized) return undefined;
 
+      auth = normalized.auth;
+      // Routing-only agents must never receive credentials: their constructors
+      // may print the proxy URL when DEBUG is enabled.
       // Use the collection-specific branch even for a resolved OS URL: it also supports SOCKS.
       // TLS is deliberately not initialized for these temporary agents, which never connect.
       agents = await getHttpHttpsAgents({
         requestUrl: target.href,
         collectionPath: '',
-        collectionLevelProxy: { inherit: false, config: normalized },
+        collectionLevelProxy: { inherit: false, config: { ...normalized, auth: { disabled: true } } },
         options: {
           noproxy: false,
           shouldVerifyTls: false,
@@ -185,7 +260,12 @@ export const resolveProxyUrl = async (
     }
 
     const agent = target.protocol === 'https:' ? agents.httpsAgent : agents.httpAgent;
-    return agent && proxyFromAgent(agent);
+    const proxy = agent && proxyFromAgent(agent);
+    if (proxy && auth && !auth.disabled) {
+      proxy.username = encodeURIComponent(auth.username || '');
+      proxy.password = encodeURIComponent(auth.password || '');
+    }
+    return proxy;
   } catch {
     // Shared errors may contain proxy credentials; don't include them in request logs.
     throw new Error('Invalid proxy configuration');
@@ -220,9 +300,18 @@ export const createRequestAgent = (target: URL, proxy: URL | undefined, tlsOptio
   // Trust settings for the proxy itself are separate from destination credentials.
   // Never send the destination's client certificate to an HTTPS proxy.
   const proxyOptions = proxyConnectionOptions(proxy, tlsOptions);
+  // Both HTTP proxy agent constructors log their URL under DEBUG. Pass a
+  // credential-free endpoint and supply proxy auth through their header hook.
+  const endpoint = new URL(proxy.href);
+  endpoint.username = '';
+  endpoint.password = '';
   const agent = proxy.protocol.startsWith('socks')
     ? new SocksProxyAgent(proxy, { keepAlive: true })
-    : secure ? new HttpsProxyAgent(proxy, proxyOptions) : new HttpProxyAgent(proxy, proxyOptions);
+    : secure ? new HttpsProxyAgent(endpoint, proxyOptions) : new HttpProxyAgent(endpoint, proxyOptions);
+  if (!(agent instanceof SocksProxyAgent) && (proxy.username || proxy.password)) {
+    const credential = Buffer.from(decodeURIComponent(proxy.username) + ':' + decodeURIComponent(proxy.password)).toString('base64');
+    agent.proxyHeaders = () => ({ 'Proxy-Authorization': 'Basic ' + credential });
+  }
 
   // SOCKS uses URL.hostname verbatim for its TCP connection. IPv6 URL brackets
   // belong to the serialized URI, not the socket hostname.
@@ -230,7 +319,7 @@ export const createRequestAgent = (target: URL, proxy: URL | undefined, tlsOptio
     agent.proxy.host = proxy.hostname.slice(1, -1);
   }
 
-  enablePendingProxyCancellation(agent, proxy, proxyOptions);
+  enablePendingProxyCancellation(agent, endpoint, proxyOptions);
 
   // ClientRequest is constructed directly for explicit routing in the extension host.
   // agent-base otherwise infers the protocol from the https.request call stack.

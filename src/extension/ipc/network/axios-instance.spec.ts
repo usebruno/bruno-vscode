@@ -3,6 +3,9 @@ import { AxiosAdapter, AxiosError, AxiosResponse, InternalAxiosRequestConfig } f
 import http from 'http';
 import https from 'https';
 import net from 'net';
+import tls from 'tls';
+import { format } from 'util';
+import { proxyTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance } from './axios-instance';
@@ -594,20 +597,29 @@ describe('axios-instance connection log', () => {
     }
   });
 
-  it.each(['http', 'socks4', 'socks4a', 'socks5', 'socks5h', 'socks'].flatMap((protocol) =>
+  it.each(['http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h', 'socks'].flatMap((protocol) =>
     ['http', 'https'].flatMap((scheme) =>
-      ['timeout', 'cancel'].map((mode) => ({ protocol, scheme, mode })))))(
-    'closes a stalled $protocol proxy connection for a $scheme target on $mode', async ({ protocol, scheme, mode }) => {
+      ['timeout', 'cancel'].flatMap((mode) => (protocol === 'https' ? [false, true] : [false])
+        .map(stallTls => ({ protocol, scheme, mode, stallTls }))))))(
+    'closes a stalled $protocol proxy connection for a $scheme target on $mode (TLS stall: $stallTls)', async ({ protocol, scheme, mode, stallTls }) => {
     const sockets = new Set<net.Socket>();
     let receivedConnect!: () => void;
     let closed!: () => void;
     const connectReceived = new Promise<void>((resolve) => { receivedConnect = resolve; });
     const peerClosed = new Promise<void>((resolve) => { closed = resolve; });
-    const proxy = net.createServer((socket) => {
+    const accept = (socket: net.Socket) => {
       sockets.add(socket);
       socket.on('data', () => receivedConnect());
       socket.on('error', () => undefined);
       socket.on('close', () => { sockets.delete(socket); closed(); });
+    };
+    // For a raw TLS stall, read the ClientHello without replying. The other
+    // HTTPS cases complete TLS and then stall the actual HTTP/CONNECT request.
+    const proxy = protocol === 'https' && !stallTls ? tls.createServer(proxyTestTls, accept) : net.createServer(accept);
+    // Also track the underlying TCP socket before a TLS handshake completes.
+    proxy.on('connection', socket => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
     });
     await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
     const controller = new AbortController();
@@ -618,6 +630,7 @@ describe('axios-instance connection log', () => {
     try {
       const instance = createAxiosInstance({
         proxyMode: 'on',
+        httpsAgentOptions: { rejectUnauthorized: false },
         proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port }
       });
       const request = instance.request({
@@ -844,6 +857,68 @@ describe('axios-instance connection log', () => {
       direct.closeAllConnections?.();
     }
   });
+
+  it.each(['http', 'https'])('keeps authenticated %s proxy credentials out of library DEBUG output', async (protocol) => {
+    // debug is a transitive dependency of the pinned agents. Capture its real
+    // output, rather than replacing the agents with mocks.
+    const debug = require('debug') as {
+      disable: () => string;
+      enable: (names: string) => void;
+      log: (...args: unknown[]) => void;
+    };
+    const previous = debug.disable();
+    const previousLog = debug.log;
+    const messages: string[] = [];
+    const observed: Array<string | undefined> = [];
+    const sockets = new Set<net.Socket>();
+    const accept: http.RequestListener = (req, res) => {
+      observed.push(req.headers['proxy-authorization']);
+      req.resume();
+      res.writeHead(200, { 'Content-Length': 2 });
+      res.end('ok');
+    };
+    const proxy = protocol === 'https' ? https.createServer(proxyTestTls, accept) : http.createServer(accept);
+    proxy.on('connect', (req, socket) => {
+      observed.push(req.headers['proxy-authorization']);
+      // Exercise CONNECT authentication without depending on an external TLS destination.
+      socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+    });
+    proxy.on('connection', socket => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+    debug.log = (...args) => { messages.push(format(...args)); };
+    debug.enable('http-proxy-agent,https-proxy-agent,https-proxy-agent:*');
+    const username = 'test-proxy-user@local';
+    const password = 'test-proxy-password:secret';
+    const credential = 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
+    try {
+      const instance = createAxiosInstance({
+        proxyMode: 'on',
+        httpsAgentOptions: { rejectUnauthorized: false },
+        proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port,
+          auth: { username, password } }
+      });
+      for (const url of ['http://example.test/', 'https://example.test/']) {
+        const response = await instance.request({ url, method: 'post', data: 'test-body', timeout: 2000, validateStatus: () => true });
+        (response.data as Readable).resume();
+        expect(response.status).toBe(url.startsWith('https:') ? 407 : 200);
+      }
+      expect(observed).toEqual([credential, credential]);
+      const output = messages.join('\n');
+      expect(output).toContain('Creating new');
+      for (const secret of [username, password, encodeURIComponent(username), encodeURIComponent(password), credential, 'test-body']) {
+        expect(output).not.toContain(secret);
+      }
+    } finally {
+      debug.disable();
+      debug.enable(previous);
+      debug.log = previousLog;
+      sockets.forEach(socket => socket.destroy());
+      await new Promise<void>(resolve => proxy.close(() => resolve()));
+    }
+  }, 6000);
 
   it('keeps the proxy password out of the log', async () => {
     const timeline: NetworkLogEntry[] = [];

@@ -145,7 +145,7 @@ describe('logConnection', () => {
       'Trying proxy.local:8080...',
       'Connected to proxy.local (127.0.0.1) port 8080'
     ]);
-    expect(recorder.messages()).toContain('ALPN: offers h2, http/1.1');
+    expect(recorder.messages().some(message => message.startsWith('ALPN: offers'))).toBe(false);
     expect(recorder.messages()).toContain('CA Certificates: 0 root, 0 system, 0 extra, 0 custom');
     expect(socket.listenerCount('secureConnect')).toBe(1);
     socket.emit('secureConnect');
@@ -242,6 +242,8 @@ describe('logConnection', () => {
         getProtocol: () => 'TLSv1.3', getCipher: () => ({ name: 'cipher', version: 'TLSv1.3' })
       }));
       expect(recorder.messages()).toContain('TLS peer: HTTPS proxy');
+      expect(recorder.messages().some(message => message.startsWith('ALPN: offers'))).toBe(false);
+      expect(recorder.messages()).toContain('ALPN: server accepted None');
       expect(recorder.messages()).toContain('SSL validation: enabled');
       expect(recorder.messages()).toContain('SSL connection using TLSv1.3 / cipher (TLSv1.3)');
     } finally {
