@@ -41,7 +41,11 @@ const connectSocks = async (
   try {
     const destination = agent.shouldLookup
       ? await waitForProxyResolution(() => new Promise<string>((resolve, reject) => {
-        lookup(host, {}, (error, address) => error ? reject(error) : resolve(address));
+        lookup(host, { all: false }, (error, address) => {
+          if (error) reject(error);
+          else if (typeof address === 'string') resolve(address);
+          else reject(new Error('Expected a single DNS address'));
+        });
       }), signal)
       : host;
     signal.throwIfAborted();
@@ -138,8 +142,10 @@ export const enablePendingProxyCancellation = (
       signal?.throwIfAborted();
       pending?.onStart();
       const secureProxy = proxy.protocol === 'https:';
+      // TLS cancellation is handled by the abortable event wait below; it
+      // destroys the socket in the catch path without relying on TLS signal options.
       const socket = secureProxy
-        ? tls.connect({ ...agent.connectOpts, signal })
+        ? tls.connect(agent.connectOpts)
         : net.connect({ ...agent.connectOpts, signal });
       try {
         await once(socket, secureProxy ? 'secureConnect' : 'connect', { signal });

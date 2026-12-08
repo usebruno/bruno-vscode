@@ -284,7 +284,10 @@ const getCertsAndProxyConfig = async ({
   let proxyMode: 'off' | 'on' | 'system' = 'off';
   let proxyConfig: ProxyConfig = {};
 
-  const collectionProxyConfig = transformProxyConfig(get(brunoConfig, 'proxy', {})) as {
+  const collectionProxy = get(brunoConfig, 'proxy', {});
+  const collectionProxyConfig = transformProxyConfig(
+    collectionProxy && typeof collectionProxy === 'object' ? collectionProxy : {}
+  ) as {
     disabled?: boolean;
     inherit?: boolean;
     config?: ProxyConfig;

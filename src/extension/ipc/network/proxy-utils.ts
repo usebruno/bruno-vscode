@@ -164,7 +164,7 @@ const resolvePacProxy = async (
   } finally {
     // Never convert timeout/cancellation into a DIRECT route. Terminate even
     // when synchronous PAC evaluation is stuck.
-    if (worker) await worker.terminate().catch(() => undefined);
+    if (worker) await worker.terminate().catch((): undefined => undefined);
   }
 };
 
