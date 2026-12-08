@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
-import { waitForProxyResolution } from './request-lifecycle';
+import { createRequestDeadline, waitForProxyResolution } from './request-lifecycle';
 
 describe('waitForProxyResolution', () => {
   it('does not start work for an already-canceled request', async () => {
@@ -20,6 +20,24 @@ describe('waitForProxyResolution', () => {
     expect(add).toHaveBeenCalledTimes(2);
     expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0][1]);
     expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[1][1]);
+  });
+
+  it('bounds a shared wait without canceling the underlying promise', async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: (value: number) => void;
+      const work = new Promise<number>((resolve) => { finish = resolve; });
+      const short = waitForProxyResolution(() => work, undefined, createRequestDeadline(100, Date.now()));
+      const long = waitForProxyResolution(() => work, undefined, createRequestDeadline(500, Date.now()));
+      const failure = expect(short).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      await vi.advanceTimersByTimeAsync(100);
+      await failure;
+      finish(42);
+      await expect(long).resolves.toBe(42);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('handles a late rejection after cancellation without an unhandled rejection', async () => {

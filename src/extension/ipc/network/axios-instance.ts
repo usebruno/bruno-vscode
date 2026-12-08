@@ -15,7 +15,7 @@ import { preferencesUtil } from '../../store/preferences';
 import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage } from './connection-log';
-import { waitForProxyResolution } from './request-lifecycle';
+import { createRequestDeadline, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 import { createRequestAgent, getSystemProxyConfig, resolveProxyUrl, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
 
@@ -130,13 +130,16 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
 
   const proxyModeMessage = `Proxy mode: ${proxyMode}`;
 
-  const connectionLoggingTransport = createConnectionLoggingTransport({
+  // Axios clones plain transport objects during config merge. Track the function instead
+  // so redirects and auth retries refresh our per-hop transport without replacing custom ones.
+  const defaultTransport = createConnectionLoggingTransport({
     log,
     timeout,
     caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
     proxyModeMessage,
     tlsOptions
   });
+  const managedTransports = new WeakSet<object>([defaultTransport.request]);
 
   const config: AxiosRequestConfig = {
     timeout,
@@ -146,8 +149,8 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     responseType: 'stream',
     proxy: false,
     httpsAgent: new https.Agent({ keepAlive: true, ...tlsOptions }),
-    // Also used without a timeline, where `log` is a no-op, so TLS options apply to every request.
-    transport: connectionLoggingTransport,
+    // Keep the default transport available and refresh its deadline for each actual request.
+    transport: defaultTransport,
     headers: {
       'User-Agent': 'bruno-runtime/1.0',
       // VS Code's proxy agent drops the agent above, and Node's global agent sends `Connection: close`.
@@ -171,6 +174,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
 
   instance.interceptors.request.use(async (requestConfig: InternalAxiosRequestConfig) => {
     const startTime = Date.now();
+    const deadline = createRequestDeadline(requestConfig.timeout, startTime);
     (requestConfig as TimedRequestConfig).metadata = { startTime };
     requestConfig.headers['request-start-time'] = startTime;
 
@@ -180,11 +184,11 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
       const target = new URL(instance.getUri(requestConfig));
       // Discover the system configuration once for this request chain, then resolve each hop.
       const system = proxyMode === 'system'
-        ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(), requestConfig.signal)
+        ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(), requestConfig.signal, deadline)
         : undefined;
       const proxy = await waitForProxyResolution(
         () => resolveProxyUrl(target, proxyMode, proxyConfig, system, tlsOptions),
-        requestConfig.signal
+        requestConfig.signal, deadline
       );
       const cacheKey = target.protocol + '|' + (proxy?.href || '');
       let agent = agents.get(cacheKey);
@@ -200,6 +204,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
       requestConfig.transport = createConnectionLoggingTransport({
         log,
         timeout: requestConfig.timeout,
+        deadline,
         signal: requestConfig.signal,
         caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
         proxyModeMessage: proxy ? proxyModeMessage + ' | ' + proxy.protocol + '//' + proxy.host : proxyModeMessage,
@@ -208,6 +213,22 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
         forwardProxyOrigin: proxy && target.protocol === 'http:' && !proxy.protocol.startsWith('socks') ? target.origin : undefined,
         proxyEndpoint: proxy ? { host: proxy.hostname, port: Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : proxy.protocol.startsWith('socks') ? 1080 : 80) } : undefined
       });
+    }
+
+    // Refresh the per-hop timeout for the VS Code-managed route as well. A caller's
+    // custom transport still takes precedence when no timeline was requested.
+    if (options.proxyMode === undefined && (!requestConfig.transport || timeline || managedTransports.has(requestConfig.transport.request))) {
+      const transport = createConnectionLoggingTransport({
+        log,
+        timeout: requestConfig.timeout,
+        deadline,
+        signal: requestConfig.signal,
+        caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
+        proxyModeMessage,
+        tlsOptions
+      });
+      managedTransports.add(transport.request);
+      requestConfig.transport = transport;
     }
 
     if (!timeline) {
@@ -225,10 +246,6 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     }
 
     // Headers and the proxy line are logged from the request the transport creates, where the wire set is complete.
-    if (options.proxyMode === undefined) {
-      requestConfig.transport = connectionLoggingTransport;
-    }
-
     return requestConfig;
   });
 

@@ -1,37 +1,71 @@
-import { CanceledError, type AxiosRequestConfig } from 'axios';
+import { AxiosError, CanceledError, type AxiosRequestConfig } from 'axios';
 import type { ClientRequest } from 'http';
 
 type RequestSignal = AxiosRequestConfig['signal'];
+
+export interface RequestDeadline {
+  expiresAt: number;
+  timeout: number;
+}
+
+export const createRequestDeadline = (timeout: number | undefined, startTime: number): RequestDeadline | undefined =>
+  timeout && timeout > 0 ? { expiresAt: startTime + timeout, timeout } : undefined;
+
+export const requestTimeoutError = (timeout: number): AxiosError =>
+  new AxiosError(`timeout of ${timeout}ms exceeded`, AxiosError.ECONNABORTED);
+
+export const remainingRequestTime = (deadline: RequestDeadline): number => {
+  const remaining = deadline.expiresAt - Date.now();
+  if (remaining <= 0) throw requestTimeoutError(deadline.timeout);
+  return remaining;
+};
 
 // Agent-base calls connect asynchronously, before ClientRequest receives its socket.
 // Keep the signal request-scoped even when the agent is shared by several requests.
 export const pendingConnectionSignals = new WeakMap<ClientRequest, AbortSignal>();
 
-/** Cancel only the caller's wait; the shared work may still be needed by another request. */
-export const waitForProxyResolution = <T>(work: () => Promise<T>, signal: RequestSignal): Promise<T> => {
-  if (!signal) return work();
-  if (signal.aborted) return Promise.reject(new CanceledError());
+/** Bound only the caller's wait; shared discovery may still be needed by another request. */
+export const waitForProxyResolution = <T>(
+  work: () => Promise<T>, signal: RequestSignal, deadline?: RequestDeadline
+): Promise<T> => {
+  if (signal?.aborted) return Promise.reject(new CanceledError());
+  if (!signal && !deadline) return work();
 
   return new Promise<T>((resolve, reject) => {
-    const cleanup = () => signal.removeEventListener?.('abort', onAbort);
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+    };
     const onAbort = () => {
       cleanup();
       reject(new CanceledError());
     };
-    signal.addEventListener?.('abort', onAbort, { once: true });
-    if (signal.aborted) {
+    if (deadline) {
+      const remaining = remainingRequestTime(deadline);
+      timer = setTimeout(() => {
+        cleanup();
+        reject(requestTimeoutError(deadline.timeout));
+      }, remaining);
+    }
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    if (signal?.aborted) {
       onAbort();
       return;
     }
     // Always observe the work's settlement, including a late rejection after cancellation.
     Promise.resolve().then(() => {
-      if (signal.aborted) throw new CanceledError();
-      return work();
+      if (!settled) return work();
     }).then((value) => {
+      if (settled) return;
       cleanup();
-      if (signal.aborted) reject(new CanceledError());
-      else resolve(value);
+      if (signal?.aborted) reject(new CanceledError());
+      else if (deadline && Date.now() >= deadline.expiresAt) reject(requestTimeoutError(deadline.timeout));
+      else resolve(value as T);
     }, (error) => {
+      if (settled) return;
       cleanup();
       reject(error);
     });

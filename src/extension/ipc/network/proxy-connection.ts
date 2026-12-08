@@ -1,0 +1,134 @@
+import http from 'http';
+import net from 'net';
+import tls from 'tls';
+import dns from 'dns';
+import { once } from 'events';
+import { HttpProxyAgent } from 'http-proxy-agent';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { SocksProxyAgent } from 'socks-proxy-agent';
+import { SocksClient } from 'socks';
+import { pendingConnectionSignals, waitForProxyResolution } from './request-lifecycle';
+
+// Preserve the SOCKS library's default connect/handshake timeout when the
+// request has no shorter deadline. TCP setup is included in this budget.
+const DEFAULT_SOCKS_TIMEOUT = 30_000;
+
+/** Own the SOCKS socket until handoff so abort can close it before ClientRequest owns it.
+ * The library still implements SOCKS4/4a/5/5h negotiation and authentication. */
+const connectSocks = async (
+  agent: SocksProxyAgent,
+  request: http.ClientRequest,
+  options: Parameters<SocksProxyAgent['connect']>[1],
+  signal: AbortSignal
+): Promise<net.Socket> => {
+  signal.throwIfAborted();
+  const { host, port, lookup = dns.lookup } = options;
+  if (!host) throw new Error('No host defined');
+
+  let socket: net.Socket | undefined;
+  let tunnel: tls.TLSSocket | undefined;
+  let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
+  const release = () => {
+    signal.removeEventListener('abort', abort);
+    request.off('socket', release);
+    request.off('close', release);
+  };
+  const abort = () => {
+    tunnel?.destroy();
+    socket?.destroy();
+  };
+
+  try {
+    const destination = agent.shouldLookup
+      ? await waitForProxyResolution(() => new Promise<string>((resolve, reject) => {
+        lookup(host, {}, (error, address) => error ? reject(error) : resolve(address));
+      }), signal)
+      : host;
+    signal.throwIfAborted();
+
+    const handshakeTimeout = agent.timeout || DEFAULT_SOCKS_TIMEOUT;
+    const handshakeStart = Date.now();
+    socket = net.connect({ ...agent.socketOptions, host: agent.proxy.host, port: agent.proxy.port });
+    signal.addEventListener('abort', abort, { once: true });
+    handshakeTimer = setTimeout(() => socket?.destroy(new Error('SOCKS proxy connection timed out')), handshakeTimeout);
+    await once(socket, 'connect', { signal });
+    signal.throwIfAborted();
+    await SocksClient.createConnection({
+      proxy: agent.proxy,
+      destination: { host: destination, port: Number(port) },
+      command: 'connect',
+      timeout: Math.max(1, handshakeTimeout - (Date.now() - handshakeStart)),
+      existing_socket: socket
+    });
+    signal.throwIfAborted();
+
+    if (options.secureEndpoint) {
+      const { host: tlsHost, port: _port, path: _path, ...tlsOptions } = options;
+      tunnel = tls.connect({
+        ...tlsOptions,
+        ...(tlsOptions.servername === undefined && !net.isIP(tlsHost) && { servername: tlsHost }),
+        socket
+      });
+      // If TLS fails before assignment, close the underlying SOCKS connection too.
+      tunnel.once('error', () => socket?.destroy());
+    }
+    // Transfer ownership only when the request receives the socket, not at handshake completion.
+    request.once('socket', release);
+    request.once('close', release);
+    return tunnel || socket;
+  } catch (error) {
+    abort();
+    release();
+    throw signal.aborted ? signal.reason : error;
+  } finally {
+    clearTimeout(handshakeTimer);
+  }
+};
+
+export const enablePendingProxyCancellation = (
+  agent: HttpProxyAgent<string> | HttpsProxyAgent<string> | SocksProxyAgent,
+  proxy: URL,
+  proxyOptions: { keepAlive: boolean; ca?: tls.ConnectionOptions['ca']; rejectUnauthorized?: boolean }
+): void => {
+  // The shared agent keeps the pool; only its connection attempts get independent signals.
+  if (agent instanceof SocksProxyAgent) {
+    const connect = agent.connect.bind(agent);
+    agent.connect = (request, options) => {
+      const signal = pendingConnectionSignals.get(request);
+      return signal ? connectSocks(agent, request, options, signal) : connect(request, options);
+    };
+  } else if (agent instanceof HttpsProxyAgent) {
+    const connect = agent.connect.bind(agent);
+    agent.connect = async (request, options) => {
+      const signal = pendingConnectionSignals.get(request);
+      if (!signal) return connect(request, options);
+      signal.throwIfAborted();
+      const attempt = new HttpsProxyAgent(proxy, { ...proxyOptions, signal });
+      attempt.on('proxyConnect', (response, req) => agent.emit('proxyConnect', response, req));
+      try {
+        const socket = await attempt.connect(request, options);
+        if (signal.aborted) socket.destroy();
+        signal.throwIfAborted();
+        return socket;
+      } catch (error) {
+        throw signal.aborted ? signal.reason : error;
+      }
+    };
+  } else {
+    const connect = agent.connect.bind(agent);
+    agent.connect = async (request, options) => {
+      const signal = pendingConnectionSignals.get(request);
+      if (!signal) return connect(request, options);
+      signal.throwIfAborted();
+      const attempt = new HttpProxyAgent(proxy, { ...proxyOptions, signal });
+      try {
+        const socket = await attempt.connect(request, options);
+        if (signal.aborted) socket.destroy();
+        signal.throwIfAborted();
+        return socket;
+      } catch (error) {
+        throw signal.aborted ? signal.reason : error;
+      }
+    };
+  }
+};

@@ -587,7 +587,10 @@ describe('axios-instance connection log', () => {
     }
   });
 
-  it.each(['timeout', 'cancel'])('closes a pending CONNECT socket on %s before socket assignment', async (mode) => {
+  it.each(['http', 'socks4', 'socks4a', 'socks5', 'socks5h', 'socks'].flatMap((protocol) =>
+    ['http', 'https'].flatMap((scheme) =>
+      ['timeout', 'cancel'].map((mode) => ({ protocol, scheme, mode })))))(
+    'closes a stalled $protocol proxy connection for a $scheme target on $mode', async ({ protocol, scheme, mode }) => {
     const sockets = new Set<net.Socket>();
     let receivedConnect!: () => void;
     let closed!: () => void;
@@ -596,21 +599,23 @@ describe('axios-instance connection log', () => {
     const proxy = net.createServer((socket) => {
       sockets.add(socket);
       socket.on('data', () => receivedConnect());
+      socket.on('error', () => undefined);
       socket.on('close', () => { sockets.delete(socket); closed(); });
     });
     await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
     const controller = new AbortController();
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     const guard = new Promise<never>((_, reject) => {
-      watchdog = setTimeout(() => reject(new Error('CONNECT did not settle and close')), 4000);
+      watchdog = setTimeout(() => reject(new Error('Proxy handshake did not settle and close')), 4000);
     });
     try {
       const instance = createAxiosInstance({
         proxyMode: 'on',
-        proxyConfig: { hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port }
+        proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port }
       });
       const request = instance.request({
-        url: 'https://example.com', signal: controller.signal, timeout: mode === 'timeout' ? 500 : 0
+        // Literal target avoids external DNS for SOCKS4 and SOCKS5.
+        url: scheme + '://192.0.2.10', signal: controller.signal, timeout: mode === 'timeout' ? 1000 : 0
       });
       const failure = expect(request).rejects.toMatchObject({
         code: mode === 'timeout' ? AxiosError.ECONNABORTED : AxiosError.ERR_CANCELED
@@ -625,6 +630,114 @@ describe('axios-instance connection log', () => {
       await new Promise<void>((resolve) => proxy.close(() => resolve()));
     }
   }, 6000);
+
+  it('preserves authenticated SOCKS5h routing and pooling after a separate handshake is canceled', async () => {
+    const sockets = new Set<net.Socket>();
+    const messages: string[] = [];
+    let connections = 0;
+    let stalled = false;
+    let stalledClosed = false;
+    const proxy = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('error', () => undefined);
+      socket.on('close', () => sockets.delete(socket));
+      if (++connections === 1) {
+        socket.on('data', () => { stalled = true; });
+        socket.on('close', () => { stalledClosed = true; });
+        return;
+      }
+
+      let stage = 0;
+      let buffered = Buffer.alloc(0);
+      socket.on('data', (chunk) => {
+        buffered = Buffer.concat([buffered, chunk]);
+        // Consume complete SOCKS frames, including when TCP fragments them.
+        while (true) {
+          if (stage === 0) {
+            if (buffered.length < 2 || buffered.length < 2 + buffered[1]) return;
+            messages.push('greeting:' + buffered.subarray(2, 2 + buffered[1]).includes(2));
+            buffered = buffered.subarray(2 + buffered[1]);
+            socket.write(Buffer.from([5, 2]));
+          } else if (stage === 1) {
+            if (buffered.length < 2 || buffered.length < 3 + buffered[1]) return;
+            const userLength = buffered[1];
+            const passwordLength = buffered[2 + userLength];
+            const frameLength = 3 + userLength + passwordLength;
+            if (buffered.length < frameLength) return;
+            messages.push('auth:' + buffered.subarray(2, 2 + userLength).toString() + ':' +
+              buffered.subarray(3 + userLength, frameLength).toString());
+            buffered = buffered.subarray(frameLength);
+            socket.write(Buffer.from([1, 0]));
+          } else if (stage === 2) {
+            if (buffered.length < 5) return;
+            const length = buffered[4];
+            if (buffered.length < 7 + length) return;
+            messages.push('destination:' + buffered[3] + ':' + buffered.subarray(5, 5 + length).toString());
+            buffered = buffered.subarray(7 + length);
+            socket.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]));
+          } else {
+            const end = buffered.indexOf('\r\n\r\n');
+            if (end < 0) return;
+            buffered = buffered.subarray(end + 4);
+            socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok');
+            continue;
+          }
+          stage++;
+        }
+      });
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    const controller = new AbortController();
+    try {
+      const instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: {
+          protocol: 'socks5h', hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port,
+          auth: { username: 'user', password: 'pass' }
+        }
+      });
+      const url = 'http://example.test/';
+      const canceled = instance.request({ url, signal: controller.signal, timeout: 3000 });
+      const failure = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      await vi.waitFor(() => expect(stalled).toBe(true));
+      const other = instance.request({ url, timeout: 3000 });
+      controller.abort();
+      await failure;
+      await vi.waitFor(() => expect(stalledClosed).toBe(true));
+      for (const request of [other, undefined]) {
+        const response = await (request || instance.request({ url, timeout: 3000 }));
+        const chunks: Buffer[] = [];
+        for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks).toString()).toBe('ok');
+        // Node returns a consumed socket to the pool on the next turn.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      expect(messages).toEqual(['greeting:true', 'auth:user:pass', 'destination:3:example.test']);
+      expect(connections).toBe(2);
+    } finally {
+      controller.abort();
+      sockets.forEach((socket) => socket.destroy());
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  }, 6000);
+
+  it('counts pending PAC resolution against the request deadline', async () => {
+    let finishResolution!: (proxy: URL | undefined) => void;
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({ pac_url: 'http://pac.example.com/proxy.pac' });
+    const resolution = vi.spyOn(proxyUtils, 'resolveProxyUrl').mockImplementation(() =>
+      new Promise((resolve) => { finishResolution = resolve; }));
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await expect(createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://example.com', timeout: 100, adapter }))
+        .rejects.toMatchObject({ code: AxiosError.ECONNABORTED, message: 'timeout of 100ms exceeded' });
+      expect(resolution).toHaveBeenCalledTimes(1);
+      expect(adapter).not.toHaveBeenCalled();
+    } finally {
+      finishResolution?.(undefined);
+      resolution.mockRestore();
+      discovery.mockRestore();
+    }
+  });
 
   it('uses an OS proxy discovered by the shared resolver without environment variables', async () => {
     const proxyPort = (server.address() as { port: number }).port;

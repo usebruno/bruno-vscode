@@ -3,7 +3,7 @@ import https from 'https';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { pendingConnectionSignals } from './request-lifecycle';
+import { enablePendingProxyCancellation } from './proxy-connection';
 
 export interface ProxyConfig {
   protocol?: string;
@@ -190,37 +190,13 @@ export const createRequestAgent = (target: URL, proxy: URL | undefined, tlsOptio
     ? new SocksProxyAgent(proxy, { keepAlive: true })
     : secure ? new HttpsProxyAgent(proxy, proxyOptions) : new HttpProxyAgent(proxy, proxyOptions);
 
-  if (agent instanceof HttpsProxyAgent) {
-    const connect = agent.connect.bind(agent);
-    agent.connect = async (request, options) => {
-      const signal = pendingConnectionSignals.get(request);
-      if (!signal) return connect(request, options);
-      if (signal.aborted) throw signal.reason;
-
-      // HttpsProxyAgent passes constructor options to net.connect/tls.connect.
-      // A per-attempt delegate avoids mutating a pooled agent's connect options,
-      // and aborting the signal destroys the actual pending CONNECT socket.
-      const connectOptions = { ...proxyOptions, signal };
-      const attempt = new HttpsProxyAgent(proxy, connectOptions);
-      attempt.on('proxyConnect', (response, req) => agent.emit('proxyConnect', response, req));
-      try {
-        const socket = await attempt.connect(request, options);
-        if (signal.aborted) {
-          socket.destroy();
-          throw signal.reason;
-        }
-        return socket;
-      } catch (error) {
-        throw signal.aborted ? signal.reason : error;
-      }
-    };
-  }
-
   // SOCKS uses URL.hostname verbatim for its TCP connection. IPv6 URL brackets
   // belong to the serialized URI, not the socket hostname.
   if (agent instanceof SocksProxyAgent && proxy.hostname.startsWith('[') && proxy.hostname.endsWith(']')) {
     agent.proxy.host = proxy.hostname.slice(1, -1);
   }
+
+  enablePendingProxyCancellation(agent, proxy, proxyOptions);
 
   // ClientRequest is constructed directly for explicit routing in the extension host.
   // agent-base otherwise infers the protocol from the https.request call stack.
