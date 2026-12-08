@@ -277,6 +277,11 @@
         "category": "Bruno"
       },
       {
+        "command": "bruno.closeEditor",
+        "title": "Close Request",
+        "category": "Bruno"
+      },
+      {
         "command": "bruno.clearLogs",
         "title": "Clear Logs",
         "category": "Bruno",
@@ -794,6 +799,12 @@
         "key": "ctrl+s",
         "mac": "cmd+s",
         "when": "activeWebviewPanelId == 'bruno.transientRequest'"
+      },
+      {
+        "command": "bruno.closeEditor",
+        "key": "ctrl+w",
+        "mac": "cmd+w",
+        "when": "activeCustomEditorId == 'bruno.requestEditor'"
       },
       {
         "command": "bruno.sidebar.rename",

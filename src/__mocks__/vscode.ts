@@ -88,6 +88,7 @@ export const workspace = {
   openTextDocument: vi.fn(),
   onDidChangeTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   onDidCloseTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),
+  onDidSaveTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   onWillSaveTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() })
 };
 
