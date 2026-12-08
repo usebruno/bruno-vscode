@@ -8,9 +8,14 @@ import { createRequestAgent, resolveProxyUrl } from './proxy-utils';
 
 describe('proxy routing using the shared requests package', () => {
   it('does not invent a proxy endpoint or port', async () => {
-    expect(await resolveProxyUrl(new URL('https://example.com'), 'on', {})).toBeUndefined();
+    await expect(resolveProxyUrl(new URL('https://example.com'), 'on', {})).rejects.toThrow('Invalid proxy configuration');
+    await expect(resolveProxyUrl(new URL('https://example.com'), 'on')).rejects.toThrow('Invalid proxy configuration');
     expect((await resolveProxyUrl(new URL('https://example.com'), 'on', { hostname: 'proxy.example.com' }))?.href)
       .toBe('http://proxy.example.com/');
+    expect((await resolveProxyUrl(new URL('https://example.com'), 'on', { hostname: 'proxy.example.com', port: '' }))?.href)
+      .toBe('http://proxy.example.com/');
+    expect((await resolveProxyUrl(new URL('https://example.com'), 'on', { hostname: 'proxy.example.com', port: '8080' }))?.href)
+      .toBe('http://proxy.example.com:8080/');
   });
 
   it('encodes credentials and respects disabled auth', async () => {
@@ -119,6 +124,31 @@ describe('proxy routing using the shared requests package', () => {
         expect(connectOpts).not.toHaveProperty('key');
       } finally {
         agent.destroy();
+      }
+    }
+  });
+
+  it('rejects incomplete or malformed manual endpoints rather than routing directly', async () => {
+    for (const config of [
+      { hostname: ' ' }, { hostname: 'proxy.example.com:8080' }, { hostname: 'proxy.example.com/path' },
+      { hostname: 'user@proxy.example.com' }, { hostname: '[::1]:80' }, { hostname: 'proxy.example.com', port: 0 },
+      { hostname: 'proxy.example.com', port: 65536 }, { hostname: 'proxy.example.com', port: 1.5 },
+      { hostname: 'proxy.example.com', port: '80/other' }
+    ]) {
+      await expect(resolveProxyUrl(new URL('http://example.com'), 'on', config)).rejects.toThrow('Invalid proxy configuration');
+    }
+  });
+
+  it('sets SNI for DNS-named HTTPS proxies only, including forward and CONNECT agents', () => {
+    for (const target of ['http://example.com', 'https://example.com']) {
+      for (const hostname of ['proxy.example.com', '127.0.0.1', '[::1]']) {
+        const agent = createRequestAgent(new URL(target), new URL('https://' + hostname), {});
+        try {
+          const { connectOpts } = agent as unknown as { connectOpts: Record<string, unknown> };
+          expect(connectOpts.servername).toBe(hostname === 'proxy.example.com' ? hostname : undefined);
+        } finally {
+          agent.destroy();
+        }
       }
     }
   });

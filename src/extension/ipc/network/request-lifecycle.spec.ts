@@ -40,6 +40,22 @@ describe('waitForProxyResolution', () => {
     }
   });
 
+  it('preserves the Axios timeout error policy when proxy resolution expires', async () => {
+    vi.useFakeTimers();
+    try {
+      const deadline = createRequestDeadline(50, Date.now(), {
+        timeoutErrorMessage: 'custom timeout', transitional: { clarifyTimeoutError: true }
+      });
+      const waiting = waitForProxyResolution(() => new Promise<never>(() => undefined), undefined, deadline);
+      const failure = expect(waiting).rejects.toMatchObject({ code: AxiosError.ETIMEDOUT, message: 'custom timeout' });
+      await vi.advanceTimersByTimeAsync(50);
+      await failure;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('handles a late rejection after cancellation without an unhandled rejection', async () => {
     const controller = new AbortController();
     let rejectWork!: (error: Error) => void;

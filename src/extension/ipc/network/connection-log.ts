@@ -4,7 +4,7 @@ import { CanceledError, type AxiosRequestConfig } from 'axios';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { pendingConnectionSignals, remainingRequestTime, requestTimeoutError, type RequestDeadline } from './request-lifecycle';
+import { pendingConnectionSignals, remainingRequestTime, requestTimeoutError, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
 import type { Socket } from 'net';
@@ -17,6 +17,7 @@ export interface ConnectionLogOptions {
   log: LogEntry;
   timeout?: number;
   deadline?: RequestDeadline;
+  timeoutPolicy?: TimeoutPolicy;
   signal?: AxiosRequestConfig['signal'];
   caCertificatesCount?: Partial<CACertificatesCount>;
   proxyModeMessage: string;
@@ -25,7 +26,7 @@ export interface ConnectionLogOptions {
   useExplicitAgent?: boolean;
   /** Origin from the request URL, not the potentially overridden Host header. */
   forwardProxyOrigin?: string;
-  proxyEndpoint?: { host: string; port: number };
+  proxyEndpoint?: { host: string; port: number; secure?: boolean };
 }
 
 export const sslValidationMessage = (rejectUnauthorized?: boolean): string =>
@@ -177,9 +178,11 @@ export const logConnection = (
  * until the response starts rather than stopping it at connect. Substituting the transport has to bring
  * the same timer along, or `timeout` would stop covering a request that hangs before any data arrives.
  */
-const armRequestTimeout = (request: ClientRequest, timeout: number, delay: number, pendingConnection?: AbortController): (() => void) => {
+const armRequestTimeout = (
+  request: ClientRequest, timeout: number, delay: number, pendingConnection?: AbortController, policy?: TimeoutPolicy
+): (() => void) => {
   const timer = setTimeout(() => {
-    const error = requestTimeoutError(timeout);
+    const error = requestTimeoutError(timeout, policy);
     // Before socket assignment the agent owns the connection. Its rejection is delivered
     // through agent-base's createSocket callback; destroy() alone cannot close that socket.
     if (pendingConnection && pendingConnectionSignals.has(request)) {
@@ -240,7 +243,7 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       request.once('close', onClose);
     }
     if (options.timeout && delay && delay > 0) {
-      clearRequestTimeout = armRequestTimeout(request, options.timeout, delay, pendingConnection);
+      clearRequestTimeout = armRequestTimeout(request, options.timeout, delay, pendingConnection, options.deadline?.policy || options.timeoutPolicy);
     }
 
     logRequestHeaders(request, options.log);
@@ -251,7 +254,12 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const host = options.proxyEndpoint?.host || requestOptions.hostname || requestOptions.host;
     if (host && !requestOptions.socketPath) {
       const port = options.proxyEndpoint?.port || Number(requestOptions.port) || (isHttps ? 443 : 80);
-      logConnection(request, { host, port, isHttps }, options);
+      // A forward HTTPS proxy is the TLS peer even for an HTTP destination.
+      // CONNECT exposes the destination's TLS socket only; do not claim to
+      // have inspected the proxy's separate TLS handshake in that case.
+      const forwardProxyTls = !isHttps && Boolean(options.proxyEndpoint?.secure);
+      if (forwardProxyTls) options.log('info', 'TLS peer: HTTPS proxy');
+      logConnection(request, { host, port, isHttps: isHttps || forwardProxyTls }, options);
     }
     return request;
   }

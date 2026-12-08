@@ -14,7 +14,7 @@ import { getCookieStringForUrl, saveCookies } from '../../utils/cookies';
 import { preferencesUtil } from '../../store/preferences';
 import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData } from '../../utils/form-data';
-import { createConnectionLoggingTransport, sslValidationMessage } from './connection-log';
+import { createConnectionLoggingTransport, sslValidationMessage, type ConnectionLogOptions } from './connection-log';
 import { createRequestDeadline, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 import { createRequestAgent, getSystemProxyConfig, resolveProxyUrl, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
@@ -132,14 +132,19 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
 
   // Axios clones plain transport objects during config merge. Track the function instead
   // so redirects and auth retries refresh our per-hop transport without replacing custom ones.
-  const defaultTransport = createConnectionLoggingTransport({
+  const managedTransports = new WeakMap<object, ConnectionLogOptions>();
+  const makeTransport = (transportOptions: ConnectionLogOptions) => {
+    const transport = createConnectionLoggingTransport(transportOptions);
+    managedTransports.set(transport.request, transportOptions);
+    return transport;
+  };
+  const defaultTransport = makeTransport({
     log,
     timeout,
     caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
     proxyModeMessage,
     tlsOptions
   });
-  const managedTransports = new WeakSet<object>([defaultTransport.request]);
 
   const config: AxiosRequestConfig = {
     timeout,
@@ -174,12 +179,13 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
 
   instance.interceptors.request.use(async (requestConfig: InternalAxiosRequestConfig) => {
     const startTime = Date.now();
-    const deadline = createRequestDeadline(requestConfig.timeout, startTime);
+    const timeoutPolicy = { timeoutErrorMessage: requestConfig.timeoutErrorMessage, transitional: requestConfig.transitional };
+    const deadline = createRequestDeadline(requestConfig.timeout, startTime, timeoutPolicy);
     (requestConfig as TimedRequestConfig).metadata = { startTime };
     requestConfig.headers['request-start-time'] = startTime;
 
     // Resolve against the final URL, not the original collection item. The same interceptor
-    // also runs on redirects, OAuth token requests and authentication retries.
+    // also runs on redirects, OAuth token requests and digest authentication retries.
     if (options.proxyMode !== undefined && requestConfig.url) {
       const target = new URL(instance.getUri(requestConfig));
       // Discover the system configuration once for this request chain, then resolve each hop.
@@ -201,33 +207,38 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
       requestConfig.httpsAgent = target.protocol === 'https:' ? agent : undefined;
       // An explicit Bruno route must not be replaced by the extension host's proxy agent.
       // Keep the existing per-request TLS, timeout and logging behaviour.
-      requestConfig.transport = createConnectionLoggingTransport({
+      requestConfig.transport = makeTransport({
         log,
         timeout: requestConfig.timeout,
         deadline,
+        timeoutPolicy,
         signal: requestConfig.signal,
         caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
         proxyModeMessage: proxy ? proxyModeMessage + ' | ' + proxy.protocol + '//' + proxy.host : proxyModeMessage,
         tlsOptions,
         useExplicitAgent: true,
         forwardProxyOrigin: proxy && target.protocol === 'http:' && !proxy.protocol.startsWith('socks') ? target.origin : undefined,
-        proxyEndpoint: proxy ? { host: proxy.hostname, port: Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : proxy.protocol.startsWith('socks') ? 1080 : 80) } : undefined
+        proxyEndpoint: proxy ? {
+          host: proxy.hostname,
+          port: Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : proxy.protocol.startsWith('socks') ? 1080 : 80),
+          secure: proxy.protocol === 'https:'
+        } : undefined
       });
     }
 
     // Refresh the per-hop timeout for the VS Code-managed route as well. A caller's
     // custom transport still takes precedence when no timeline was requested.
     if (options.proxyMode === undefined && (!requestConfig.transport || timeline || managedTransports.has(requestConfig.transport.request))) {
-      const transport = createConnectionLoggingTransport({
+      const transport = makeTransport({
         log,
         timeout: requestConfig.timeout,
         deadline,
+        timeoutPolicy,
         signal: requestConfig.signal,
         caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
         proxyModeMessage,
         tlsOptions
       });
-      managedTransports.add(transport.request);
       requestConfig.transport = transport;
     }
 
@@ -421,6 +432,28 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
       domain: ntlmConfig.domain || ''
     };
     const ntlmClient = NtlmClient(credentials, {});
+    // axios-ntlm retries via its own instance. Preserve the first hop's remaining
+    // deadline, then refresh it per HTTP authentication attempt without changing
+    // the selected route or its connection-oriented NTLM agent.
+    const dispatchedTransports = new WeakSet<object>();
+    ntlmClient.interceptors.request.use((config) => {
+      const request = config.transport?.request;
+      const transportOptions = request && managedTransports.get(request);
+      if (transportOptions) {
+        if (dispatchedTransports.has(request)) {
+          const timeoutPolicy = { timeoutErrorMessage: config.timeoutErrorMessage, transitional: config.transitional };
+          config.transport = makeTransport({
+            ...transportOptions,
+            timeout: config.timeout,
+            deadline: createRequestDeadline(config.timeout, Date.now(), timeoutPolicy),
+            timeoutPolicy,
+            signal: config.signal
+          });
+        }
+        dispatchedTransports.add(config.transport.request);
+      }
+      return config;
+    });
     instance.defaults.adapter = (requestConfig) => ntlmClient.request({
       ...requestConfig,
       headers: { ...requestConfig.headers },

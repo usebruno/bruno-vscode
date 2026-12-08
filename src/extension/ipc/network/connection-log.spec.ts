@@ -226,6 +226,29 @@ describe('logConnection', () => {
     }
   });
 
+  it('reports the HTTPS forward proxy as the TLS peer for a plain HTTP destination', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest();
+    const requestSpy = vi.spyOn(http, 'request').mockReturnValue(request);
+    try {
+      const transport = createConnectionLoggingTransport({
+        log: recorder.log, proxyModeMessage: 'Proxy mode: on',
+        proxyEndpoint: { host: 'proxy.local', port: 443, secure: true }
+      });
+      transport.request({ protocol: 'http:', host: 'api.example.com', path: '/x' });
+      request.emit('socket', createConnectingSocket({
+        encrypted: true, connecting: false, authorized: true,
+        remoteAddress: '127.0.0.1', remotePort: 443,
+        getProtocol: () => 'TLSv1.3', getCipher: () => ({ name: 'cipher', version: 'TLSv1.3' })
+      }));
+      expect(recorder.messages()).toContain('TLS peer: HTTPS proxy');
+      expect(recorder.messages()).toContain('SSL validation: enabled');
+      expect(recorder.messages()).toContain('SSL connection using TLSv1.3 / cipher (TLSv1.3)');
+    } finally {
+      requestSpy.mockRestore();
+    }
+  });
+
   it('logs a fresh, already-connected HTTP proxy socket exactly once', () => {
     const recorder = createRecorder();
     const request = createClientRequest({}, { reusedSocket: false });
@@ -305,6 +328,27 @@ describe('logConnection', () => {
       const error = stalled.destroy.mock.calls[0][0] as AxiosError;
       expect(error.code).toBe(AxiosError.ECONNABORTED);
       expect(error.message).toBe('timeout of 1000ms exceeded');
+    } finally {
+      httpSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the configured timeout code and message in the transport timer', async () => {
+    vi.useFakeTimers();
+    const recorder = createRecorder();
+    const transport = createConnectionLoggingTransport({
+      log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100,
+      timeoutPolicy: { timeoutErrorMessage: 'custom timeout', transitional: { clarifyTimeoutError: true } }
+    });
+    const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
+    const httpSpy = vi.spyOn(http, 'request').mockReturnValue(stalled);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/' });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({
+        code: AxiosError.ETIMEDOUT, message: 'custom timeout'
+      }));
     } finally {
       httpSpy.mockRestore();
       vi.useRealTimers();

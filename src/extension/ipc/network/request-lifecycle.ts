@@ -3,20 +3,28 @@ import type { ClientRequest } from 'http';
 
 type RequestSignal = AxiosRequestConfig['signal'];
 
+export type TimeoutPolicy = Pick<AxiosRequestConfig, 'timeoutErrorMessage' | 'transitional'>;
+
 export interface RequestDeadline {
   expiresAt: number;
   timeout: number;
+  policy?: TimeoutPolicy;
 }
 
-export const createRequestDeadline = (timeout: number | undefined, startTime: number): RequestDeadline | undefined =>
-  timeout && timeout > 0 ? { expiresAt: startTime + timeout, timeout } : undefined;
+export const createRequestDeadline = (
+  timeout: number | undefined, startTime: number, policy?: TimeoutPolicy
+): RequestDeadline | undefined =>
+  timeout && timeout > 0 ? { expiresAt: startTime + timeout, timeout, policy } : undefined;
 
-export const requestTimeoutError = (timeout: number): AxiosError =>
-  new AxiosError(`timeout of ${timeout}ms exceeded`, AxiosError.ECONNABORTED);
+export const requestTimeoutError = (timeout: number, policy?: TimeoutPolicy): AxiosError =>
+  new AxiosError(
+    policy?.timeoutErrorMessage || `timeout of ${timeout}ms exceeded`,
+    policy?.transitional?.clarifyTimeoutError ? AxiosError.ETIMEDOUT : AxiosError.ECONNABORTED
+  );
 
 export const remainingRequestTime = (deadline: RequestDeadline): number => {
   const remaining = deadline.expiresAt - Date.now();
-  if (remaining <= 0) throw requestTimeoutError(deadline.timeout);
+  if (remaining <= 0) throw requestTimeoutError(deadline.timeout, deadline.policy);
   return remaining;
 };
 
@@ -47,7 +55,7 @@ export const waitForProxyResolution = <T>(
       const remaining = remainingRequestTime(deadline);
       timer = setTimeout(() => {
         cleanup();
-        reject(requestTimeoutError(deadline.timeout));
+        reject(requestTimeoutError(deadline.timeout, deadline.policy));
       }, remaining);
     }
     signal?.addEventListener?.('abort', onAbort, { once: true });
@@ -62,7 +70,7 @@ export const waitForProxyResolution = <T>(
       if (settled) return;
       cleanup();
       if (signal?.aborted) reject(new CanceledError());
-      else if (deadline && Date.now() >= deadline.expiresAt) reject(requestTimeoutError(deadline.timeout));
+      else if (deadline && Date.now() >= deadline.expiresAt) reject(requestTimeoutError(deadline.timeout, deadline.policy));
       else resolve(value as T);
     }, (error) => {
       if (settled) return;

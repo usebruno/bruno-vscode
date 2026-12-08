@@ -409,6 +409,13 @@ describe('axios-instance connection log', () => {
     expect(error?.message).toBe('timeout of 250ms exceeded');
   });
 
+  it('keeps the Axios timeout error contract for a stalled HTTP request', async () => {
+    await expect(createAxiosInstance({ proxyMode: 'off' }).request({
+      url: baseUrl + '/never-responds', timeout: 100,
+      timeoutErrorMessage: 'custom timeout', transitional: { clarifyTimeoutError: true }
+    })).rejects.toMatchObject({ code: AxiosError.ETIMEDOUT, message: 'custom timeout' });
+  });
+
   it('still answers a digest challenge after the log interceptors run', async () => {
     const timeline: NetworkLogEntry[] = [];
     const instance = createAxiosInstance({
@@ -718,6 +725,56 @@ describe('axios-instance connection log', () => {
       controller.abort();
       sockets.forEach((socket) => socket.destroy());
       await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  }, 6000);
+
+  it('does not send a request through a direct route when manual proxy configuration is incomplete', async () => {
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    await expect(createAxiosInstance({ proxyMode: 'on', proxyConfig: {} }).request({
+      url: 'http://example.test', adapter
+    })).rejects.toThrow('Invalid proxy configuration');
+    expect(adapter).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the deadline on an NTLM authentication retry without replacing the route', async () => {
+    const sockets = new Set<net.Socket>();
+    const observed: Array<{ socket: net.Socket; authorization?: string }> = [];
+    const server = http.createServer((req, res) => {
+      observed.push({ socket: req.socket, authorization: req.headers.authorization });
+      // The first response and the authentication retry each fit inside the
+      // per-hop timeout, but together exceed it.
+      setTimeout(() => {
+        if (!req.headers.authorization) {
+          res.writeHead(401, { 'WWW-Authenticate': 'NTLM', 'Content-Length': 0 });
+          res.end();
+        } else {
+          res.writeHead(200, { 'Content-Length': 2 });
+          res.end('ok');
+        }
+      }, 650);
+    });
+    server.on('connection', socket => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const instance = createAxiosInstance({
+        proxyMode: 'off',
+        ntlmConfig: { username: 'user', password: 'pass' }
+      });
+      const response = await instance.request({
+        url: 'http://127.0.0.1:' + (server.address() as { port: number }).port,
+        timeout: 1100
+      });
+      (response.data as Readable).resume();
+      expect(response.status).toBe(200);
+      expect(observed).toHaveLength(2);
+      expect(observed[1].authorization).toMatch(/^NTLM /);
+      expect(observed[1].socket).toBe(observed[0].socket);
+    } finally {
+      sockets.forEach(socket => socket.destroy());
+      await new Promise<void>(resolve => server.close(() => resolve()));
     }
   }, 6000);
 

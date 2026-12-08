@@ -88,7 +88,7 @@ const connectSocks = async (
 export const enablePendingProxyCancellation = (
   agent: HttpProxyAgent<string> | HttpsProxyAgent<string> | SocksProxyAgent,
   proxy: URL,
-  proxyOptions: { keepAlive: boolean; ca?: tls.ConnectionOptions['ca']; rejectUnauthorized?: boolean }
+  proxyOptions: { keepAlive: boolean; ca?: tls.ConnectionOptions['ca']; rejectUnauthorized?: boolean; servername?: string }
 ): void => {
   // The shared agent keeps the pool; only its connection attempts get independent signals.
   if (agent instanceof SocksProxyAgent) {

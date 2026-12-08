@@ -1,5 +1,6 @@
 import http from 'http';
 import https from 'https';
+import net from 'net';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
@@ -8,7 +9,7 @@ import { enablePendingProxyCancellation } from './proxy-connection';
 export interface ProxyConfig {
   protocol?: string;
   hostname?: string;
-  port?: number | null;
+  port?: number | string | null;
   auth?: {
     username?: string;
     password?: string;
@@ -59,9 +60,27 @@ export const getSystemProxyConfig = (): Promise<SystemProxyConfig> => getSystemP
 const normalizeBypass = (value?: string | string[]): string =>
   (Array.isArray(value) ? value.join(',') : value || '').trim().toLowerCase();
 
-const normalizeConfig = (config: ProxyConfig): ProxyConfig | undefined => {
+const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
   const hostname = config.hostname?.trim();
-  if (!hostname) return undefined;
+  // A manual proxy must not silently become a direct connection. Reject URI
+  // delimiters as well, since this field is a hostname, not a complete URL.
+  if (!hostname || /[\s/@?#\\%]/.test(hostname) || (hostname.startsWith('[') && !hostname.endsWith(']'))) {
+    throw new Error('Invalid proxy hostname');
+  }
+  const host = hostname.includes(':') && !hostname.startsWith('[') ? '[' + hostname + ']' : hostname;
+  const parsed = new URL('http://' + host);
+  if (parsed.port || parsed.username || parsed.password || !parsed.hostname || parsed.pathname !== '/') {
+    throw new Error('Invalid proxy hostname');
+  }
+  // The collection editor serializes an empty port as ''. Legacy settings may
+  // also contain a decimal string. Preserve omission rather than inventing a port.
+  const rawPort = config.port;
+  const port = rawPort == null || rawPort === '' ? null
+    : typeof rawPort === 'number' ? rawPort
+    : /^\d+$/.test(rawPort) ? Number(rawPort) : NaN;
+  if (port != null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+    throw new Error('Invalid proxy port');
+  }
 
   const protocol = (config.protocol || 'http').toLowerCase();
   if (!['http', 'https', ...SocksProxyAgent.protocols].includes(protocol)) {
@@ -71,7 +90,8 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig | undefined => {
   return {
     ...config,
     protocol,
-    hostname: hostname.includes(':') && !hostname.startsWith('[') ? '[' + hostname + ']' : hostname,
+    hostname: parsed.hostname,
+    port,
     auth: { ...auth, disabled: Boolean(auth?.disabled || !(auth?.username || auth?.password)) },
     bypassProxy: normalizeBypass(config.bypassProxy)
   };
@@ -144,7 +164,7 @@ export const resolveProxyUrl = async (
       }
     } else {
       const systemUrl = target.protocol === 'https:' ? system?.https_proxy : system?.http_proxy;
-      const selected = mode === 'on' ? config : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim(), system?.no_proxy) : undefined;
+      const selected = mode === 'on' ? (config || {}) : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim(), system?.no_proxy) : undefined;
       const normalized = selected && normalizeConfig(selected);
       if (!normalized) return undefined;
 
@@ -176,6 +196,20 @@ export const resolveProxyUrl = async (
   }
 };
 
+/** TLS settings for the proxy endpoint only, never the destination's client credentials. */
+const proxyConnectionOptions = (proxy: URL, tlsOptions: https.AgentOptions) => {
+  const host = proxy.hostname.replace(/^\[|\]$/g, '');
+  return {
+    keepAlive: true,
+    ...(proxy.protocol === 'https:' && {
+      ca: tlsOptions.ca,
+      rejectUnauthorized: tlsOptions.rejectUnauthorized,
+      // tls.connect does not infer SNI from host for HttpProxyAgent.
+      ...(!net.isIP(host) && { servername: host })
+    })
+  };
+};
+
 /** Build an agent for the current destination (including redirect hops). */
 export const createRequestAgent = (target: URL, proxy: URL | undefined, tlsOptions: https.AgentOptions): http.Agent => {
   const secure = target.protocol === 'https:';
@@ -185,7 +219,7 @@ export const createRequestAgent = (target: URL, proxy: URL | undefined, tlsOptio
 
   // Trust settings for the proxy itself are separate from destination credentials.
   // Never send the destination's client certificate to an HTTPS proxy.
-  const proxyOptions = { keepAlive: true, ...(proxy.protocol === 'https:' && { ca: tlsOptions.ca, rejectUnauthorized: tlsOptions.rejectUnauthorized }) };
+  const proxyOptions = proxyConnectionOptions(proxy, tlsOptions);
   const agent = proxy.protocol.startsWith('socks')
     ? new SocksProxyAgent(proxy, { keepAlive: true })
     : secure ? new HttpsProxyAgent(proxy, proxyOptions) : new HttpProxyAgent(proxy, proxyOptions);
