@@ -15,6 +15,7 @@ import { preferencesUtil } from '../../store/preferences';
 import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage } from './connection-log';
+import { waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 import { createRequestAgent, getSystemProxyConfig, resolveProxyUrl, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
 
@@ -178,11 +179,13 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     if (options.proxyMode !== undefined && requestConfig.url) {
       const target = new URL(instance.getUri(requestConfig));
       // Discover the system configuration once for this request chain, then resolve each hop.
-      if (proxyMode === 'system') {
-        systemProxyConfig ||= getSystemProxyConfig();
-      }
-      const proxy = await resolveProxyUrl(target, proxyMode, proxyConfig,
-        proxyMode === 'system' ? await systemProxyConfig : undefined, tlsOptions);
+      const system = proxyMode === 'system'
+        ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(), requestConfig.signal)
+        : undefined;
+      const proxy = await waitForProxyResolution(
+        () => resolveProxyUrl(target, proxyMode, proxyConfig, system, tlsOptions),
+        requestConfig.signal
+      );
       const cacheKey = target.protocol + '|' + (proxy?.href || '');
       let agent = agents.get(cacheKey);
       if (!agent) {
@@ -196,7 +199,8 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
       // Keep the existing per-request TLS, timeout and logging behaviour.
       requestConfig.transport = createConnectionLoggingTransport({
         log,
-        timeout,
+        timeout: requestConfig.timeout,
+        signal: requestConfig.signal,
         caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
         proxyModeMessage: proxy ? proxyModeMessage + ' | ' + proxy.protocol + '//' + proxy.host : proxyModeMessage,
         tlsOptions,

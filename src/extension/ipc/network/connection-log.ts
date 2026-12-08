@@ -1,6 +1,8 @@
 import http from 'http';
 import https from 'https';
-import { AxiosError } from 'axios';
+import { AxiosError, CanceledError, type AxiosRequestConfig } from 'axios';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { pendingConnectionSignals } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
 import type { Socket } from 'net';
@@ -12,6 +14,7 @@ type LogEntry = (type: NetworkLogEntry['type'], message: string) => void;
 export interface ConnectionLogOptions {
   log: LogEntry;
   timeout?: number;
+  signal?: AxiosRequestConfig['signal'];
   caCertificatesCount?: Partial<CACertificatesCount>;
   proxyModeMessage: string;
   /** Destination TLS options, applied per HTTPS request even when VS Code owns the agent. */
@@ -171,9 +174,12 @@ export const logConnection = (
  * until the response starts rather than stopping it at connect. Substituting the transport has to bring
  * the same timer along, or `timeout` would stop covering a request that hangs before any data arrives.
  */
-const armRequestTimeout = (request: ClientRequest, timeout: number): (() => void) => {
+const armRequestTimeout = (request: ClientRequest, timeout: number, pendingConnection?: AbortController): (() => void) => {
   const timer = setTimeout(() => {
-    request.destroy(new AxiosError(`timeout of ${timeout}ms exceeded`, AxiosError.ECONNABORTED));
+    const error = new AxiosError(`timeout of ${timeout}ms exceeded`, AxiosError.ECONNABORTED);
+    // A CONNECT socket may still be owned by the proxy agent, not by ClientRequest.
+    if (pendingConnectionSignals.has(request)) pendingConnection?.abort(error);
+    request.destroy(error);
   }, timeout);
   const clear = () => clearTimeout(timer);
   request.once('close', clear);
@@ -203,8 +209,26 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const request = options.useExplicitAgent && sendOptions.agent
       ? new http.ClientRequest(sendOptions, onResponse)
       : transport.request(sendOptions, onResponse);
+    // A CONNECT handshake can block before ClientRequest owns any socket. The agent
+    // observes this request-specific signal and closes its pending proxy connection.
+    const pendingConnection = options.useExplicitAgent && sendOptions.agent instanceof HttpsProxyAgent
+      ? new AbortController() : undefined;
+    if (pendingConnection) {
+      pendingConnectionSignals.set(request, pendingConnection.signal);
+      const onAbort = () => pendingConnection.abort(new CanceledError());
+      const clearPending = () => {
+        pendingConnectionSignals.delete(request);
+        options.signal?.removeEventListener?.('abort', onAbort);
+        request.off('socket', clearPending);
+        request.off('close', clearPending);
+      };
+      options.signal?.addEventListener?.('abort', onAbort, { once: true });
+      if (options.signal?.aborted) onAbort();
+      request.once('socket', clearPending);
+      request.once('close', clearPending);
+    }
     if (options.timeout && options.timeout > 0) {
-      clearRequestTimeout = armRequestTimeout(request, options.timeout);
+      clearRequestTimeout = armRequestTimeout(request, options.timeout, pendingConnection);
     }
 
     logRequestHeaders(request, options.log);

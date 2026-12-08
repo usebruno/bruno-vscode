@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { AxiosAdapter, AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import http from 'http';
 import https from 'https';
+import net from 'net';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance } from './axios-instance';
@@ -538,6 +539,92 @@ describe('axios-instance connection log', () => {
       vi.unstubAllEnvs();
     }
   }, 45_000);
+
+  it('cancels a request waiting for shared discovery without canceling another request', async () => {
+    let finishDiscovery!: (config: proxyUtils.SystemProxyConfig) => void;
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockImplementation(() =>
+      new Promise((resolve) => { finishDiscovery = resolve; }));
+    const controller = new AbortController();
+    const instance = createAxiosInstance({ proxyMode: 'system' });
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      const canceled = instance.request({ url: 'http://example.com', signal: controller.signal, adapter });
+      const cancellation = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      const other = instance.request({ url: 'http://example.com', adapter });
+      await vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(1));
+      controller.abort();
+      await cancellation;
+      expect(adapter).not.toHaveBeenCalled();
+      finishDiscovery({});
+      expect((await other).status).toBe(200);
+      expect(adapter).toHaveBeenCalledTimes(1);
+      expect(discovery).toHaveBeenCalledTimes(1);
+    } finally {
+      finishDiscovery?.({});
+      discovery.mockRestore();
+    }
+  });
+
+  it('cancels while PAC resolution is pending and ignores its late result', async () => {
+    let finishResolution!: (proxy: URL | undefined) => void;
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({ pac_url: 'http://pac.example.com/proxy.pac' });
+    const resolution = vi.spyOn(proxyUtils, 'resolveProxyUrl').mockImplementation(() =>
+      new Promise((resolve) => { finishResolution = resolve; }));
+    const controller = new AbortController();
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      const request = createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://example.com', signal: controller.signal, adapter });
+      const cancellation = expect(request).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      await vi.waitFor(() => expect(resolution).toHaveBeenCalledTimes(1));
+      controller.abort();
+      await cancellation;
+      finishResolution(undefined);
+      expect(adapter).not.toHaveBeenCalled();
+    } finally {
+      finishResolution?.(undefined);
+      resolution.mockRestore();
+      discovery.mockRestore();
+    }
+  });
+
+  it.each(['timeout', 'cancel'])('closes a pending CONNECT socket on %s before socket assignment', async (mode) => {
+    const sockets = new Set<net.Socket>();
+    let receivedConnect!: () => void;
+    let closed!: () => void;
+    const connectReceived = new Promise<void>((resolve) => { receivedConnect = resolve; });
+    const peerClosed = new Promise<void>((resolve) => { closed = resolve; });
+    const proxy = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('data', () => receivedConnect());
+      socket.on('close', () => { sockets.delete(socket); closed(); });
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    const controller = new AbortController();
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const guard = new Promise<never>((_, reject) => {
+      watchdog = setTimeout(() => reject(new Error('CONNECT did not settle and close')), 4000);
+    });
+    try {
+      const instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: { hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port }
+      });
+      const request = instance.request({
+        url: 'https://example.com', signal: controller.signal, timeout: mode === 'timeout' ? 500 : 0
+      });
+      const failure = expect(request).rejects.toMatchObject({
+        code: mode === 'timeout' ? AxiosError.ECONNABORTED : AxiosError.ERR_CANCELED
+      });
+      await Promise.race([connectReceived, guard]);
+      if (mode === 'cancel') controller.abort();
+      await Promise.race([Promise.all([failure, peerClosed]), guard]);
+    } finally {
+      clearTimeout(watchdog);
+      controller.abort();
+      sockets.forEach((socket) => socket.destroy());
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  }, 6000);
 
   it('uses an OS proxy discovered by the shared resolver without environment variables', async () => {
     const proxyPort = (server.address() as { port: number }).port;
