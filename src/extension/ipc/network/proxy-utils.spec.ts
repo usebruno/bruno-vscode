@@ -5,6 +5,8 @@ import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import { createRequestAgent, resolveProxyUrl } from './proxy-utils';
+import { AxiosError } from 'axios';
+import { createRequestDeadline } from './request-lifecycle';
 
 describe('proxy routing using the shared requests package', () => {
   it('does not invent a proxy endpoint or port', async () => {
@@ -178,6 +180,61 @@ describe('proxy routing using the shared requests package', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('terminates a non-yielding PAC evaluation at the request deadline', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-timeout-'));
+    try {
+      const pacPath = join(directory, 'infinite.pac');
+      await writeFile(pacPath, 'function FindProxyForURL(url, host) { while (true) {} }');
+      const deadline = createRequestDeadline(1500, Date.now());
+      await expect(resolveProxyUrl(new URL('https://example.test'), 'system', undefined,
+        { pac_url: pathToFileURL(pacPath).href }, {}, undefined, deadline))
+        .rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 10000);
+
+  it('cancels one PAC evaluation without canceling another', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-cancel-'));
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const pacPath = join(directory, 'proxy.pac');
+      await writeFile(pacPath, 'function FindProxyForURL(url, host) { if (host === "stalled.test") { while (true) {} } return "PROXY proxy.example.com:8080"; }');
+      const system = { pac_url: pathToFileURL(pacPath).href };
+      const stalled = resolveProxyUrl(new URL('http://stalled.test'), 'system', undefined, system, {}, controller.signal);
+      const canceled = expect(stalled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      const successful = resolveProxyUrl(new URL('http://other.test'), 'system', undefined, system, {}, undefined,
+        createRequestDeadline(8000, Date.now()));
+      timer = setTimeout(() => controller.abort(), 1000);
+      const [, result] = await Promise.all([canceled, successful]);
+      expect(result?.href).toBe('http://proxy.example.com:8080/');
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 12000);
+
+  it('returns authenticated PAC directives without constructing a routing agent', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-auth-'));
+    try {
+      const pacPath = join(directory, 'proxy.pac');
+      await writeFile(pacPath, 'function FindProxyForURL() { return "PROXY user:secret@proxy.example.com:8080; DIRECT"; }');
+      const proxy = await resolveProxyUrl(new URL('http://example.test'), 'system', undefined,
+        { pac_url: pathToFileURL(pacPath).href }, {}, undefined, createRequestDeadline(8000, Date.now()));
+      expect(proxy?.href).toBe('http://user:secret@proxy.example.com:8080/');
+      const agent = createRequestAgent(new URL('http://example.test'), proxy, {});
+      try {
+        expect((agent as unknown as { proxy: URL }).proxy.href).toBe('http://proxy.example.com:8080/');
+      } finally {
+        agent.destroy();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 10000);
 
   it('falls back to direct routing when an OS PAC file is unavailable', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-proxy-'));

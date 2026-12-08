@@ -5,7 +5,7 @@ import https from 'https';
 import net from 'net';
 import tls from 'tls';
 import { format } from 'util';
-import { proxyTestTls } from './proxy-test-tls.fixture';
+import { proxyTestTls, destinationTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance } from './axios-instance';
@@ -596,6 +596,7 @@ describe('axios-instance connection log', () => {
         vi.waitFor(() => expect(resolution).toHaveBeenCalledTimes(1)).then(() => controller.abort())
       ]);
       finishResolution(undefined);
+      await new Promise(resolve => setImmediate(resolve));
       expect(adapter).not.toHaveBeenCalled();
     } finally {
       controller.abort();
@@ -636,7 +637,9 @@ describe('axios-instance connection log', () => {
       watchdog = setTimeout(() => reject(new Error('Proxy handshake did not settle and close')), 4000);
     });
     try {
+      const timeline: NetworkLogEntry[] = [];
       const instance = createAxiosInstance({
+        timeline,
         proxyMode: 'on',
         httpsAgentOptions: { rejectUnauthorized: false },
         proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port }
@@ -656,6 +659,7 @@ describe('axios-instance connection log', () => {
         ]),
         guard
       ]);
+      expect(timeline.filter(entry => entry.message?.startsWith('Trying '))).toHaveLength(1);
     } finally {
       clearTimeout(watchdog);
       controller.abort();
@@ -694,6 +698,7 @@ describe('axios-instance connection log', () => {
           } else if (stage === 1) {
             if (buffered.length < 2 || buffered.length < 3 + buffered[1]) return;
             const userLength = buffered[1];
+            if (buffered.length < 3 + userLength) return;
             const passwordLength = buffered[2 + userLength];
             const frameLength = 3 + userLength + passwordLength;
             if (buffered.length < frameLength) return;
@@ -759,6 +764,86 @@ describe('axios-instance connection log', () => {
       await new Promise<void>((resolve) => proxy.close(() => resolve()));
     }
   }, 6000);
+
+  it.each(['http', 'socks5h'])('verifies the TLS destination rather than the %s proxy identity', async protocol => {
+    const sockets = new Set<net.Socket>();
+    const sni: Array<string | false> = [];
+    const track = (socket: net.Socket) => {
+      sockets.add(socket);
+      socket.on('error', () => undefined);
+      socket.once('close', () => sockets.delete(socket));
+    };
+    const origin = https.createServer(destinationTestTls, (_req, res) => res.end('ok'));
+    origin.on('connection', track);
+    origin.on('secureConnection', socket => sni.push(socket.servername));
+    await new Promise<void>(resolve => origin.listen(0, '127.0.0.1', resolve));
+    const originPort = (origin.address() as net.AddressInfo).port;
+
+    // Relay only to the local test server; no external DNS or connections.
+    const relay = (client: net.Socket, reply: string | Buffer, head: Buffer) => {
+      const upstream = net.connect(originPort, '127.0.0.1');
+      track(upstream);
+      client.once('close', () => upstream.destroy());
+      upstream.once('close', () => client.destroy());
+      upstream.once('connect', () => {
+        client.write(reply);
+        if (head.length) upstream.write(head);
+        client.pipe(upstream).pipe(client);
+        client.resume();
+      });
+    };
+    const proxy = protocol === 'http' ? http.createServer() : net.createServer(socket => {
+      let stage = 0;
+      let buffered = Buffer.alloc(0);
+      const onData = (chunk: Buffer) => {
+        buffered = Buffer.concat([buffered, chunk]);
+        if (stage === 0) {
+          if (buffered.length < 2 || buffered.length < 2 + buffered[1]) return;
+          buffered = buffered.subarray(2 + buffered[1]);
+          socket.write(Buffer.from([5, 0]));
+          stage = 1;
+        }
+        if (buffered.length < 5) return;
+        const length = buffered[3] === 1 ? 4 : buffered[3] === 4 ? 16 : buffered[3] === 3 ? 1 + buffered[4] : 0;
+        if (!length) { socket.destroy(); return; }
+        if (buffered.length < 6 + length) return;
+        socket.off('data', onData);
+        socket.pause();
+        relay(socket, Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]), buffered.subarray(6 + length));
+      };
+      socket.on('data', onData);
+    });
+    proxy.on('connection', track);
+    if (proxy instanceof http.Server) {
+      proxy.on('connect', (_req, socket, head) =>
+        relay(socket as net.Socket, 'HTTP/1.1 200 Connection Established\r\n\r\n', head));
+    }
+    try {
+      await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+      const instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as net.AddressInfo).port },
+        httpsAgentOptions: { ca: destinationTestTls.cert, rejectUnauthorized: true }
+      });
+      const request = async (host: string) => {
+        const response = await instance.request({ url: 'https://' + host + '/', timeout: 3000 });
+        const chunks: Buffer[] = [];
+        for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
+        return Buffer.concat(chunks).toString();
+      };
+      expect(await request('192.0.2.10')).toBe('ok');
+      expect(sni).toEqual([false]);
+      await expect(request('192.0.2.11')).rejects.toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+      expect(await request('origin.example.test')).toBe('ok');
+      expect(sni.at(-1)).toBe('origin.example.test');
+    } finally {
+      sockets.forEach(socket => socket.destroy());
+      await Promise.all([
+        new Promise<void>(resolve => proxy.close(() => resolve())),
+        new Promise<void>(resolve => origin.close(() => resolve()))
+      ]);
+    }
+  }, 10000);
 
   it('does not send a request through a direct route when manual proxy configuration is incomplete', async () => {
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));

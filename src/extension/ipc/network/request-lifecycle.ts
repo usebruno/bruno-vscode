@@ -30,7 +30,7 @@ export const remainingRequestTime = (deadline: RequestDeadline): number => {
 
 // Agent-base calls connect asynchronously, before ClientRequest receives its socket.
 // Keep the signal request-scoped even when the agent is shared by several requests.
-export const pendingConnectionSignals = new WeakMap<ClientRequest, AbortSignal>();
+export const pendingProxyConnections = new WeakMap<ClientRequest, { signal: AbortSignal; onStart: () => void }>();
 
 /** Bound only the caller's wait; shared discovery may still be needed by another request. */
 export const waitForProxyResolution = <T>(

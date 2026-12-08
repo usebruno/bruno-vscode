@@ -358,6 +358,55 @@ describe('logConnection', () => {
     }
   });
 
+  it('does not extend the deadline by time spent constructing the request', () => {
+    vi.useFakeTimers();
+    const recorder = createRecorder();
+    const start = Date.now();
+    const transport = createConnectionLoggingTransport({
+      log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100,
+      deadline: { expiresAt: start + 100, timeout: 100 }
+    });
+    const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
+    const httpSpy = vi.spyOn(http, 'request').mockImplementation((() => {
+      vi.setSystemTime(start + 75);
+      return stalled;
+    }) as never);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/' });
+      vi.advanceTimersByTime(24);
+      expect(stalled.destroy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(stalled.destroy).toHaveBeenCalledTimes(1);
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+    } finally {
+      httpSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('delivers an expired construction budget without arming a timer', () => {
+    vi.useFakeTimers();
+    const recorder = createRecorder();
+    const start = Date.now();
+    const transport = createConnectionLoggingTransport({
+      log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100,
+      deadline: { expiresAt: start + 100, timeout: 100 }
+    });
+    const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
+    const httpSpy = vi.spyOn(http, 'request').mockImplementation((() => {
+      vi.setSystemTime(start + 101);
+      return stalled;
+    }) as never);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/' });
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      httpSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('uses the configured timeout code and message in the transport timer', async () => {
     vi.useFakeTimers();
     const recorder = createRecorder();

@@ -1,6 +1,10 @@
 import http from 'http';
 import https from 'https';
 import net from 'net';
+import { join } from 'path';
+import { Worker } from 'worker_threads';
+import type { AxiosRequestConfig } from 'axios';
+import { waitForProxyResolution, type RequestDeadline } from './request-lifecycle';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
@@ -31,7 +35,7 @@ type SharedAgents = { httpAgent?: http.Agent; httpsAgent?: http.Agent };
 
 // Use the public requests package API, with local structural types as in axios-instance.ts.
 // The extension already resolves client certificates and custom CAs before selecting a route.
-const { getSystemProxy, getHttpHttpsAgents, resolveAgentsFromPac } = require('@usebruno/requests') as {
+const { getSystemProxy, getHttpHttpsAgents } = require('@usebruno/requests') as {
   getSystemProxy: () => Promise<SystemProxyConfig>;
   getHttpHttpsAgents: (args: {
     requestUrl: string;
@@ -44,14 +48,6 @@ const { getSystemProxy, getHttpHttpsAgents, resolveAgentsFromPac } = require('@u
       shouldKeepDefaultCaCertificates: boolean;
       cacheSslSession: boolean;
     };
-  }) => Promise<SharedAgents>;
-  resolveAgentsFromPac: (args: {
-    pacSource: string;
-    requestUrl: string;
-    requestProtocol: 'http' | 'https';
-    tlsOptions: https.AgentOptions;
-    disableCache: boolean;
-    hostname: string;
   }) => Promise<SharedAgents>;
 };
 
@@ -131,80 +127,95 @@ const proxyFromAgent = (agent: http.Agent): URL | undefined => {
   return url;
 };
 
+/** PAC uses Bruno's public resolver, but runs in a request-owned worker. */
+const resolvePacProxy = async (
+  target: URL, pacSource: string, tlsOptions: https.AgentOptions,
+  signal?: AxiosRequestConfig['signal'], deadline?: RequestDeadline
+): Promise<URL | undefined> => {
+  let worker: Worker | undefined;
+  try {
+    const directive = await waitForProxyResolution(() => new Promise<string | null>((resolve, reject) => {
+      // The build places the bundled worker beside extension.js. In source
+      // tests the same filename resolves beside this module.
+      const ca = tlsOptions.ca;
+      worker = new Worker(join(__dirname, 'pac-worker.js'), {
+        workerData: {
+          pacSource,
+          requestUrl: target.href,
+          tlsOptions: {
+            ca: Array.isArray(ca) ? ca.map(value => value.toString()) : ca?.toString(),
+            rejectUnauthorized: tlsOptions.rejectUnauthorized !== false
+          }
+        }
+      });
+      worker.once('message', resolve);
+      worker.once('error', () => reject(new Error('PAC worker failed')));
+      worker.once('exit', () => reject(new Error('PAC worker exited without a result')));
+    }), signal, deadline);
+    if (!directive) return undefined;
+    // Match the shared factory's first-directive behavior and protocol mapping.
+    const [keyword, endpoint] = directive.trim().split(/\s+/);
+    const kind = keyword.toUpperCase();
+    const protocol = kind === 'HTTPS' ? 'https'
+      : kind === 'PROXY' || kind === 'HTTP' ? 'http'
+      : kind === 'SOCKS4' ? 'socks4' : kind.startsWith('SOCKS') ? 'socks5' : undefined;
+    if (!protocol || !endpoint) return undefined;
+    try { return new URL(protocol + '://' + endpoint); } catch { return undefined; }
+  } finally {
+    // Never convert timeout/cancellation into a DIRECT route. Terminate even
+    // when synchronous PAC evaluation is stuck.
+    if (worker) await worker.terminate().catch(() => undefined);
+  }
+};
+
 /**
- * Reuse Bruno's bypass, proxy URI construction and PAC selection. The returned agents are
- * routing-only: no request is sent through them. The extension transport constructs its own
- * connection agent so the existing request-level CA policy and destination mTLS credentials
- * cannot be replaced by the shared factory's TLS defaults or forwarded to an HTTPS proxy.
+ * Reuse Bruno's manual bypass and proxy URI construction. The shared agent is
+ * routing-only; our real agent keeps proxy TLS and destination TLS separate.
+ * System bypass uses the Axios-compatible matcher; PAC returns a directive.
  */
 export const resolveProxyUrl = async (
   target: URL, mode: 'off' | 'on' | 'system', config?: ProxyConfig,
-  system?: SystemProxyConfig, tlsOptions: https.AgentOptions = {}
+  system?: SystemProxyConfig, tlsOptions: https.AgentOptions = {},
+  signal?: AxiosRequestConfig['signal'], deadline?: RequestDeadline
 ): Promise<URL | undefined> => {
   if (mode === 'off') return undefined;
+  if (mode === 'system' && system?.pac_url) {
+    return resolvePacProxy(target, system.pac_url, tlsOptions, signal, deadline);
+  }
+  if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy)) return undefined;
 
   let agents: SharedAgents | undefined;
-  let auth: ProxyConfig['auth'];
   try {
-    if (mode === 'system' && system?.pac_url) {
-      // Use the shared PAC implementation and the extension's CA/verification policy.
-      // As in Bruno Desktop, the shared resolver selects the first directive.
-      try {
-        agents = await resolveAgentsFromPac({
-          pacSource: system.pac_url,
-          requestUrl: target.href,
-          requestProtocol: target.protocol === 'https:' ? 'https' : 'http',
-          tlsOptions: { ca: tlsOptions.ca, rejectUnauthorized: tlsOptions.rejectUnauthorized !== false },
-          disableCache: true,
-          hostname: target.hostname
-        });
-      } catch {
-        // Match Bruno Desktop: a failed OS PAC lookup falls back to a direct connection.
-        // Do not apply this fallback to explicit or non-PAC system proxy configuration.
-        return undefined;
-      }
-    } else {
-      if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy)) {
-        return undefined;
-      }
-      const systemUrl = target.protocol === 'https:' ? system?.https_proxy : system?.http_proxy;
-      const selected = mode === 'on' ? (config || {}) : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim()) : undefined;
-      const normalized = selected && normalizeConfig(selected);
-      if (!normalized) return undefined;
+    const systemUrl = target.protocol === 'https:' ? system?.https_proxy : system?.http_proxy;
+    const selected = mode === 'on' ? (config || {}) : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim()) : undefined;
+    const normalized = selected && normalizeConfig(selected);
+    if (!normalized) return undefined;
 
-      auth = normalized.auth;
-      // Routing-only agents must never receive credentials: their constructors
-      // may print the proxy URL when DEBUG is enabled.
-      // The system bypass decision is already complete; do not let the shared
-      // manual matcher reinterpret its exclusions. Use the collection-specific
-      // branch for agent construction because it also supports SOCKS.
-      // TLS is deliberately not initialized for these temporary agents, which never connect.
-      agents = await getHttpHttpsAgents({
-        requestUrl: target.href,
-        collectionPath: '',
-        collectionLevelProxy: { inherit: false, config: { ...normalized, auth: { disabled: true } } },
-        options: {
-          noproxy: false,
-          shouldVerifyTls: false,
-          shouldUseCustomCaCertificate: false,
-          shouldKeepDefaultCaCertificates: true,
-          cacheSslSession: false
-        }
-      });
-    }
-
+    // The shared factory handles manual bypass and SOCKS routing. Never pass
+    // credentials into routing-only agent constructors (DEBUG can log URLs).
+    agents = await getHttpHttpsAgents({
+      requestUrl: target.href,
+      collectionPath: '',
+      collectionLevelProxy: { inherit: false, config: { ...normalized, auth: { disabled: true } } },
+      options: {
+        noproxy: false,
+        shouldVerifyTls: false,
+        shouldUseCustomCaCertificate: false,
+        shouldKeepDefaultCaCertificates: true,
+        cacheSslSession: false
+      }
+    });
     const agent = target.protocol === 'https:' ? agents.httpsAgent : agents.httpAgent;
     const proxy = agent && proxyFromAgent(agent);
+    const auth = normalized.auth;
     if (proxy && auth && !auth.disabled) {
       proxy.username = encodeURIComponent(auth.username || '');
       proxy.password = encodeURIComponent(auth.password || '');
     }
     return proxy;
   } catch {
-    // Shared errors may contain proxy credentials; don't include them in request logs.
     throw new Error('Invalid proxy configuration');
   } finally {
-    // The shared factory is called with caching disabled; these agents are never used for I/O.
     agents?.httpAgent?.destroy();
     agents?.httpsAgent?.destroy();
   }

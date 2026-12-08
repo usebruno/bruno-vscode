@@ -4,7 +4,7 @@ import { CanceledError, type AxiosRequestConfig } from 'axios';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { pendingConnectionSignals, remainingRequestTime, requestTimeoutError, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
+import { pendingProxyConnections, remainingRequestTime, requestTimeoutError, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
 import type { Socket } from 'net';
@@ -117,9 +117,9 @@ export const logConnection = (
       return;
     }
 
-    // Proxy agents may establish the connection before handing over the socket.
-    // Report the route only after confirming that this is a fresh connection.
-    if (proxyEndpoint) {
+    // Explicit proxy agents log the attempt when connect() starts, including
+    // attempts that fail before socket assignment.
+    if (proxyEndpoint && !useExplicitAgent) {
       log('info', `Trying ${host}:${port}...`);
     }
     const tlsSocket = socket as TLSSocket;
@@ -185,16 +185,23 @@ export const logConnection = (
 const armRequestTimeout = (
   request: ClientRequest, timeout: number, delay: number, pendingConnection?: AbortController, policy?: TimeoutPolicy
 ): (() => void) => {
-  const timer = setTimeout(() => {
+  const expire = () => {
     const error = requestTimeoutError(timeout, policy);
     // Before socket assignment the agent owns the connection. Its rejection is delivered
     // through agent-base's createSocket callback; destroy() alone cannot close that socket.
-    if (pendingConnection && pendingConnectionSignals.has(request)) {
+    if (pendingConnection && pendingProxyConnections.has(request)) {
       pendingConnection.abort(error);
     } else {
       request.destroy(error);
     }
-  }, delay);
+  };
+  // Construction may have consumed the budget. Deliver the error through
+  // the request/agent rather than throwing with an orphaned request.
+  if (delay <= 0) {
+    expire();
+    return () => undefined;
+  }
+  const timer = setTimeout(expire, delay);
   const clear = () => clearTimeout(timer);
   request.once('close', clear);
   return clear;
@@ -207,7 +214,8 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const isHttps = (requestOptions.protocol || '').startsWith('https');
     const transport = isHttps ? https : http;
 
-    const delay = options.deadline ? remainingRequestTime(options.deadline) : options.timeout;
+    // Reject an already-expired deadline before constructing a request.
+    if (options.deadline) remainingRequestTime(options.deadline);
     let clearRequestTimeout: (() => void) | undefined;
     // HttpProxyAgent resolves relative paths against the Host header. Give it an
     // absolute request-target instead, preserving the user-supplied Host header.
@@ -229,10 +237,15 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       sendOptions.agent instanceof HttpProxyAgent || sendOptions.agent instanceof HttpsProxyAgent || sendOptions.agent instanceof SocksProxyAgent
     ) ? new AbortController() : undefined;
     if (pendingConnection) {
-      pendingConnectionSignals.set(request, pendingConnection.signal);
+      pendingProxyConnections.set(request, {
+        signal: pendingConnection.signal,
+        onStart: () => {
+          if (options.proxyEndpoint) options.log('info', `Trying ${options.proxyEndpoint.host}:${options.proxyEndpoint.port}...`);
+        }
+      });
       const onAbort = () => pendingConnection.abort(new CanceledError());
       const clearPending = () => {
-        pendingConnectionSignals.delete(request);
+        pendingProxyConnections.delete(request);
         options.signal?.removeEventListener?.('abort', onAbort);
         request.off('socket', clearPending);
         request.off('close', onClose);
@@ -246,7 +259,8 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       request.once('socket', clearPending);
       request.once('close', onClose);
     }
-    if (options.timeout && delay && delay > 0) {
+    if (options.timeout && options.timeout > 0) {
+      const delay = options.deadline ? options.deadline.expiresAt - Date.now() : options.timeout;
       clearRequestTimeout = armRequestTimeout(request, options.timeout, delay, pendingConnection, options.deadline?.policy || options.timeoutPolicy);
     }
 

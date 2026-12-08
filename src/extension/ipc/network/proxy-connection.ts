@@ -7,7 +7,7 @@ import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import { SocksClient } from 'socks';
-import { pendingConnectionSignals, waitForProxyResolution } from './request-lifecycle';
+import { pendingProxyConnections, waitForProxyResolution } from './request-lifecycle';
 
 // Preserve the SOCKS library's default connect/handshake timeout when the
 // request has no shorter deadline. TCP setup is included in this budget.
@@ -66,7 +66,9 @@ const connectSocks = async (
       const { host: tlsHost, port: _port, path: _path, ...tlsOptions } = options;
       tunnel = tls.connect({
         ...tlsOptions,
-        ...(tlsOptions.servername === undefined && !net.isIP(tlsHost) && { servername: tlsHost }),
+        // Node uses host for certificate identity even without SNI.
+        host: tlsHost,
+        servername: net.isIP(tlsHost) ? '' : tlsOptions.servername ?? tlsHost,
         socket
       });
       // If TLS fails before assignment, close the underlying SOCKS connection too.
@@ -92,22 +94,32 @@ export const enablePendingProxyCancellation = (
 ): void => {
   // The shared agent keeps the pool; only its connection attempts get independent signals.
   if (agent instanceof SocksProxyAgent) {
-    const connect = agent.connect.bind(agent);
     agent.connect = (request, options) => {
-      const signal = pendingConnectionSignals.get(request);
-      return signal ? connectSocks(agent, request, options, signal) : connect(request, options);
+      const pending = pendingProxyConnections.get(request);
+      pending?.signal.throwIfAborted();
+      pending?.onStart();
+      return connectSocks(agent, request, options, pending?.signal || new AbortController().signal);
     };
   } else if (agent instanceof HttpsProxyAgent) {
     const connect = agent.connect.bind(agent);
     agent.connect = async (request, options) => {
-      const signal = pendingConnectionSignals.get(request);
-      if (!signal) return connect(request, options);
-      signal.throwIfAborted();
+      const pending = pendingProxyConnections.get(request);
+      const signal = pending?.signal;
+      signal?.throwIfAborted();
+      pending?.onStart();
+      // https-proxy-agent strips host during the CONNECT TLS upgrade.
+      // Bind verification to the destination IP without setting IP-based SNI.
+      const destination = options.host;
+      const verify = options.secureEndpoint && destination && net.isIP(destination)
+        ? { ...options, servername: '', checkServerIdentity: (_host: string, cert: tls.PeerCertificate) =>
+            (options.checkServerIdentity || tls.checkServerIdentity)(destination, cert) }
+        : options;
+      if (!signal) return connect(request, verify);
       const attempt = new HttpsProxyAgent(proxy, { ...proxyOptions, signal });
       attempt.proxyHeaders = agent.proxyHeaders;
       attempt.on('proxyConnect', (response, req) => agent.emit('proxyConnect', response, req));
       try {
-        const socket = await attempt.connect(request, options);
+        const socket = await attempt.connect(request, verify);
         if (signal.aborted) socket.destroy();
         signal.throwIfAborted();
         return socket;
@@ -121,8 +133,10 @@ export const enablePendingProxyCancellation = (
     // Its connect() rewrites and debug-logs that buffer, including auth and
     // potentially request body bytes. Only open the socket here instead.
     agent.connect = async (request) => {
-      const signal = pendingConnectionSignals.get(request);
+      const pending = pendingProxyConnections.get(request);
+      const signal = pending?.signal;
       signal?.throwIfAborted();
+      pending?.onStart();
       const secureProxy = proxy.protocol === 'https:';
       const socket = secureProxy
         ? tls.connect({ ...agent.connectOpts, signal })

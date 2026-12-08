@@ -193,7 +193,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
         ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(), requestConfig.signal, deadline)
         : undefined;
       const proxy = await waitForProxyResolution(
-        () => resolveProxyUrl(target, proxyMode, proxyConfig, system, tlsOptions),
+        () => resolveProxyUrl(target, proxyMode, proxyConfig, system, tlsOptions, requestConfig.signal, deadline),
         requestConfig.signal, deadline
       );
       const cacheKey = target.protocol + '|' + (proxy?.href || '');

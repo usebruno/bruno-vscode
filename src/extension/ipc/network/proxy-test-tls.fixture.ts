@@ -19,3 +19,23 @@ BAMCA0gAMEUCIQCQbOonCODxPFpPYYqej6j3HMQ2QBpAZ80UkhFp9ZZbswIgMNgj
 6++zVBr+qxAlNUYolYcAhFSiIEitqi5yylfigdQ=
 -----END CERTIFICATE-----`
 };
+
+// The destination certificate intentionally has no SAN for the loopback proxy.
+// Use only for tests; validity is fixed so test runs are independent of generation time.
+export const destinationTestTls = {
+  key: `-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgq6jXFvbk0fPFwxKO
+kd0zFV1IAj6XPyYSap53IMA24WmhRANCAARCwmX+jTcw/cNSCXDnHCJfru9LT7/k
+tlrbyHreS4W9RMaDZNWqBat0wSUmzuD8GDZSLlQ6gncZKvobywMZ2Iiw
+-----END PRIVATE KEY-----`,
+  cert: `-----BEGIN CERTIFICATE-----
+MIIBeDCCAR2gAwIBAgIUV/FYt7V/2nDSnXHNMjHAZPB/aZMwCgYIKoZIzj0EAwIw
+HjEcMBoGA1UEAwwTb3JpZ2luLmV4YW1wbGUudGVzdDAeFw0yMDAxMDEwMDAwMDBa
+Fw00MDAxMDEwMDAwMDBaMB4xHDAaBgNVBAMME29yaWdpbi5leGFtcGxlLnRlc3Qw
+WTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARCwmX+jTcw/cNSCXDnHCJfru9LT7/k
+tlrbyHreS4W9RMaDZNWqBat0wSUmzuD8GDZSLlQ6gncZKvobywMZ2IiwozkwNzAk
+BgNVHREEHTAbhwTAAAIKghNvcmlnaW4uZXhhbXBsZS50ZXN0MA8GA1UdEwEB/wQF
+MAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIhANb20Svmo+FmNafjP5EDaiT3i2mGXhgN
+eRsHkwp7i0xoAiEA+5RXo6jwFk9w3KZQvluyU6VBh7/nkr+pUCylwXP1PuE=
+-----END CERTIFICATE-----`
+};
