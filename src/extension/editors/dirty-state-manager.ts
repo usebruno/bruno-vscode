@@ -91,6 +91,10 @@ async function markDocumentDirty(
     registeredPaths: Array.from(registeredDocuments.keys())
   });
 
+  if (pendingVSCodeSaves.has(normalizedPath)) {
+    draftsLeftUnsaved.add(normalizedPath);
+  }
+
   const existing = dirtyDocuments.get(normalizedPath);
   if (existing) {
     existing.itemUid = itemUid;
@@ -197,7 +201,10 @@ export async function writeFileViaVSCode(
       pendingSave(draft);
     });
     listener?.dispose();
-    if (!saved) throw new Error('Failed to save request');
+    if (!saved) {
+      throw new Error('Failed to save request');
+    }
+
     return;
   }
 
