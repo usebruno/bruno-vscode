@@ -105,7 +105,7 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
     discovery = entry;
     // A request may take the provisional path; observe discovery rejection
     // even if nobody awaits the refresh.
-    void entry.result.catch(() => undefined);
+    void entry.result.catch((): undefined => undefined);
   }
   const endpoint = target?.protocol === 'https:' ? environment.https_proxy : environment.http_proxy;
   if (target && endpoint && !discovery.snapshot && !lastSystem?.pac_url) {
