@@ -8,8 +8,6 @@ import { NtlmClient, type NtlmCredentials } from 'axios-ntlm';
 import FormData from 'form-data';
 import http from 'http';
 import https from 'https';
-import { Readable } from 'stream';
-import { finished } from 'stream/promises';
 import { URL } from 'url';
 import { isSameOrigin } from '@usebruno/common/utils';
 import type { NetworkLogEntry } from '@bruno-types';
@@ -18,7 +16,7 @@ import { preferencesUtil } from '../../store/preferences';
 import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData, releaseFormData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage, type ConnectionLogOptions } from './connection-log';
-import { createRequestDeadline, MAX_TIMER_DELAY_MS, waitForResponseUpload, waitForProxyResolution } from './request-lifecycle';
+import { createRequestDeadline, MAX_TIMER_DELAY_MS, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
 
@@ -212,7 +210,10 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     const isNetworkTarget = target && (target.protocol === 'http:' || target.protocol === 'https:');
     // Discover the system configuration once for this request chain, then resolve each hop.
     const system = isNetworkTarget && proxyMode === 'system'
-      ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(), requestConfig.signal, deadline)
+      ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig().catch((error) => {
+          systemProxyConfig = undefined;
+          throw error;
+        }), requestConfig.signal, deadline)
       : undefined;
     const route = target && isNetworkTarget
       ? await waitForProxyResolution(
@@ -534,68 +535,9 @@ const axiosOptionsFromCertsAndProxyConfig = ({
   proxyConfig: proxyMode === 'on' ? proxyConfig : undefined
 });
 
-/**
- * Make a request using a fresh axios instance
- */
-const makeRequest = async (
-  config: AxiosRequestConfig,
-  instanceOptions: AxiosInstanceOptions = {}
-): Promise<AxiosResponse> => {
-  const instance = createAxiosInstance(instanceOptions);
-  const dispose = () => {
-    instance.dispose();
-    // Cover an Axios configuration error before the request interceptor runs.
-    releaseFormData(config.data);
-  };
-  const logCompletionFailure = (error: unknown): void => {
-    instanceOptions.timeline?.push({
-      timestamp: new Date(), type: 'error',
-      message: `Request completion: ${describeError(error) || 'Failed before completion'}`
-    });
-  };
-  const finishResponse = async (response: AxiosResponse): Promise<void> => {
-    if (response.data instanceof Readable) {
-      // Both successful and rejected HTTP responses remain readable while
-      // sending continues. The caller consumes the stream before disposal.
-      void finished(response.data, { cleanup: true })
-        .then(() => waitForResponseUpload(response.request, config.signal, instanceOptions.timeline))
-        .then(dispose, (error) => {
-          logCompletionFailure(error);
-          dispose();
-        });
-    } else {
-      try {
-        await waitForResponseUpload(response.request, config.signal, instanceOptions.timeline);
-      } finally {
-        dispose();
-      }
-    }
-  };
-  let response: AxiosResponse;
-  try {
-    response = await instance.request(config);
-  } catch (error) {
-    if (axios.isAxiosError(error) && error.response) {
-      try {
-        await finishResponse(error.response);
-      } catch (uploadError) {
-        // Preserve the original status/body for callers of the Axios API.
-        logCompletionFailure(uploadError);
-      }
-    } else {
-      dispose();
-    }
-    throw error;
-  }
-  await finishResponse(response);
-
-  return response;
-};
-
 export default createAxiosInstance;
 export {
   createAxiosInstance,
   axiosOptionsFromCertsAndProxyConfig,
-  makeRequest,
   AxiosInstanceOptions
 };

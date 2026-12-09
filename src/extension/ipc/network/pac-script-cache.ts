@@ -2,7 +2,8 @@ import axios from 'axios';
 import https from 'https';
 import http from 'http';
 import { createHash } from 'crypto';
-import { createReadStream } from 'fs';
+import { constants } from 'fs';
+import { open } from 'fs/promises';
 import { fileURLToPath } from 'url';
 import { monotonicNow } from './request-lifecycle';
 
@@ -18,24 +19,36 @@ type Entry = { expiresAt: number; script: Promise<string | undefined> };
 const cache = new Map<string, Entry>();
 
 const readLocalPac = async (source: string, signal: AbortSignal): Promise<string | undefined> => {
-  const stream = createReadStream(fileURLToPath(source), { signal });
-  const chunks: Buffer[] = [];
-  let size = 0;
+  // A FIFO can block during open, before a stream observes its abort signal.
+  const flags = constants.O_RDONLY | (process.platform === 'win32' ? 0 : constants.O_NONBLOCK);
+  const handle = await open(fileURLToPath(source), flags);
   try {
-    for await (const chunk of stream) {
-      const bytes = chunk as Buffer;
-      size += bytes.length;
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > MAX_PAC_SCRIPT_BYTES) {
+      return undefined;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    while (true) {
+      signal.throwIfAborted();
+      const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, MAX_PAC_SCRIPT_BYTES - size + 1));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      signal.throwIfAborted();
+      if (!bytesRead) {
+        break;
+      }
+      size += bytesRead;
       if (size > MAX_PAC_SCRIPT_BYTES) {
         return undefined;
       }
-      chunks.push(bytes);
+      chunks.push(buffer.subarray(0, bytesRead));
     }
 
     const script = Buffer.concat(chunks, size).toString('utf8');
 
     return Buffer.byteLength(script, 'utf8') <= MAX_PAC_SCRIPT_BYTES ? script : undefined;
   } finally {
-    stream.destroy();
+    await handle.close();
   }
 };
 

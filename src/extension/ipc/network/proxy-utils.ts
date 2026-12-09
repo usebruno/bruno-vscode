@@ -7,7 +7,7 @@ import { createHash } from 'crypto';
 import type { AxiosRequestConfig } from 'axios';
 import type { ProxyConfigInput as ProxyConfig } from '@bruno-types/app/preferences';
 import { getPacScript } from './pac-script-cache';
-import { monotonicNow, waitForProxyResolution, type RequestDeadline } from './request-lifecycle';
+import { createRequestDeadline, monotonicNow, waitForProxyResolution, type RequestDeadline } from './request-lifecycle';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
@@ -130,8 +130,14 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
   };
 };
 
+// Validate the raw authority before WHATWG URL removes dot segments or normalizes backslashes.
+const isProxyAuthority = (value: string): boolean => /^[^/?#\\\s]+\/?$/.test(value);
+
 const fromSystemUrl = (value: string): ProxyConfig => {
   // getSystemProxy normalizes omitted schemes. Keep this boundary defensive for OS values.
+  if (!isProxyAuthority(value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''))) {
+    throw new Error('Invalid proxy endpoint');
+  }
   const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'http://' + value);
   if ((url.pathname !== '' && url.pathname !== '/') || url.search || url.hash) {
     throw new Error('Invalid proxy endpoint');
@@ -172,6 +178,9 @@ const proxyFromAgent = (agent: http.Agent): URL | undefined => {
   return url;
 };
 
+// Bound evaluation even if the request itself has no timeout.
+const PAC_EVALUATION_TIMEOUT_MS = 5000;
+
 /** PAC uses Bruno's public resolver, but runs in a request-owned worker. */
 const resolvePacProxy = async (
   target: URL, pacSource: string, tlsOptions: https.AgentOptions,
@@ -185,16 +194,24 @@ const resolvePacProxy = async (
     if (script === undefined) {
       return undefined;
     }
-    const directive = await waitForProxyResolution(() => new Promise<string | null>((resolve, reject) => {
-      // The build places the bundled worker beside extension.js. In source
-      // tests the same filename resolves beside this module.
-      worker = new Worker(join(__dirname, 'pac-worker.js'), {
-        workerData: { script, requestUrl: target.href }
-      });
+    const evaluationDeadline = createRequestDeadline(PAC_EVALUATION_TIMEOUT_MS)!;
+    const budget = deadline && deadline.expiresAt <= evaluationDeadline.expiresAt ? deadline : evaluationDeadline;
+    const directive = await waitForProxyResolution(() => new Promise<string | null>((resolve) => {
+      // Startup errors and early exits use the same fallback as evaluation errors.
+      // Cancellation and deadline errors remain outside this fallback.
+      try {
+        worker = new Worker(join(__dirname, 'pac-worker.js'), {
+          workerData: { script, requestUrl: target.href }
+        });
+      } catch {
+        resolve(null);
+
+        return;
+      }
       worker.once('message', resolve);
-      worker.once('error', () => reject(new Error('PAC worker failed')));
-      worker.once('exit', () => reject(new Error('PAC worker exited without a result')));
-    }), signal, deadline);
+      worker.once('error', () => resolve(null));
+      worker.once('exit', () => resolve(null));
+    }), signal, budget);
     if (!directive) {
       return undefined;
     }
@@ -204,7 +221,7 @@ const resolvePacProxy = async (
     const protocol = kind === 'HTTPS' ? 'https'
       : kind === 'PROXY' || kind === 'HTTP' ? 'http'
       : kind === 'SOCKS4' ? 'socks4' : kind.startsWith('SOCKS') ? 'socks5' : undefined;
-    if (!protocol || !endpoint) {
+    if (!protocol || !endpoint || !isProxyAuthority(endpoint)) {
       return undefined;
     }
     try {

@@ -166,6 +166,22 @@ describe('waitForOutgoingRequest', () => {
     }
   });
 
+  it('preserves an upload failure recorded before the deadline', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request } = pendingRequest();
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request);
+      await vi.advanceTimersByTimeAsync(50);
+      const failure = new AxiosError('upload connection lost', AxiosError.ERR_NETWORK);
+      request.emit('error', failure);
+      await vi.advanceTimersByTimeAsync(51);
+      await expect(waitForOutgoingRequest(request, undefined, deadline)).rejects.toBe(failure);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not reject an already completed upload after the deadline', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
     try {

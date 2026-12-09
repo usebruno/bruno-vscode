@@ -12,7 +12,7 @@ import { format } from 'util';
 import { proxyTestTls, destinationTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
-import { createAxiosInstance, makeRequest } from './axios-instance';
+import { createAxiosInstance } from './axios-instance';
 import { MAX_TIMER_DELAY_MS, waitForOutgoingRequest, waitForResponseUpload } from './request-lifecycle';
 import * as proxyUtils from './proxy-utils';
 import { prepareRequest } from './prepare-request';
@@ -448,7 +448,7 @@ describe('axios-instance connection log', () => {
     }
   });
 
-  it.each([200, 400])('releases a one-shot request agent after consuming a %i response', async (status) => {
+  it.each([200, 400])('releases a request-owned agent after consuming a %i response', async (status) => {
     const connections = new Set<net.Socket>();
     const local = http.createServer((_req, res) => {
       res.writeHead(status);
@@ -458,10 +458,11 @@ describe('axios-instance connection log', () => {
       connections.add(socket);
       socket.once('close', () => connections.delete(socket));
     });
-    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+    const instance = createAxiosInstance({ proxyMode: 'off' });
     try {
+      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
       const url = 'http://127.0.0.1:' + (local.address() as { port: number }).port;
-      const pending = makeRequest({ url }, { proxyMode: 'off' });
+      const pending = instance.request({ url });
       if (status === 400) {
         await expect(pending).rejects.toMatchObject({ response: { status: 400 } });
       }
@@ -472,8 +473,11 @@ describe('axios-instance connection log', () => {
       const chunks: Buffer[] = [];
       for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
       expect(Buffer.concat(chunks).toString()).toBe('body');
+      await waitForResponseUpload(response.request, undefined);
+      instance.dispose();
       await vi.waitFor(() => expect(connections.size).toBe(0));
     } finally {
+      instance.dispose();
       local.closeAllConnections();
       await new Promise<void>((resolve) => local.close(() => resolve()));
     }
@@ -520,6 +524,24 @@ describe('axios-instance connection log', () => {
     } finally {
       instance.dispose();
       hostRequest.mockRestore();
+      discovery.mockRestore();
+    }
+  });
+
+  it('retries a rejected system discovery without poisoning the instance', async () => {
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig')
+      .mockRejectedValueOnce(new Error('discovery failed')).mockResolvedValue({ no_proxy: '127.0.0.1' });
+    const instance = createAxiosInstance({ proxyMode: 'system' });
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await expect(instance.get(baseUrl, { adapter })).rejects.toThrow('discovery failed');
+      expect(adapter).not.toHaveBeenCalled();
+      await expect(instance.get(baseUrl, { adapter })).resolves.toMatchObject({ status: 200 });
+      await expect(instance.get(baseUrl, { adapter })).resolves.toMatchObject({ status: 200 });
+      expect(discovery).toHaveBeenCalledTimes(2);
+      expect(adapter).toHaveBeenCalledTimes(2);
+    } finally {
+      instance.dispose();
       discovery.mockRestore();
     }
   });
@@ -1470,7 +1492,7 @@ describe('multipart file stream lifecycle', () => {
     });
   });
 
-  it.each(['complete', 'cancel', 'timeout', 'one-shot', 'http-error', 'one-shot-error', 'http-error-cancel', 'http-error-timeout', 'preserve-200-cancel', 'preserve-400-timeout'] as const)('handles an early response while multipart upload is pending (%s)', async (mode) => {
+  it.each(['complete', 'cancel', 'timeout', 'http-error', 'http-error-cancel', 'http-error-timeout', 'preserve-200-cancel', 'preserve-400-timeout'] as const)('handles an early response while multipart upload is pending (%s)', async (mode) => {
     await withFile(async (directory, file) => {
       // Larger than the TCP buffering limit, so pausing the server guarantees
       // backpressure while the small response travels in the opposite direction.
@@ -1486,7 +1508,7 @@ describe('multipart file stream lifecycle', () => {
           req.pause();
           req.on('data', (chunk) => { received += chunk.length; });
           req.on('end', () => { complete = true; });
-          res.writeHead(mode.startsWith('http-error') || mode === 'one-shot-error' || mode === 'preserve-400-timeout' ? 400 : 200,
+          res.writeHead(mode.startsWith('http-error') || mode === 'preserve-400-timeout' ? 400 : 200,
             { 'Content-Length': 2, Connection: 'keep-alive' });
           res.end('ok');
         });
@@ -1502,11 +1524,9 @@ describe('multipart file stream lifecycle', () => {
           method: 'post', data: form, headers: form.getHeaders(), signal: controller.signal
         };
         const options = { proxyMode: 'off' as const, timeout: mode.endsWith('timeout') ? 2000 : 10000 };
-        if (mode !== 'one-shot' && mode !== 'one-shot-error') {
-          instance = createAxiosInstance(options);
-        }
-        const expectedStatus = mode.startsWith('http-error') || mode === 'one-shot-error' || mode === 'preserve-400-timeout' ? 400 : 200;
-        const pending = instance ? instance.request(config) : makeRequest(config, options);
+        instance = createAxiosInstance(options);
+        const expectedStatus = mode.startsWith('http-error') || mode === 'preserve-400-timeout' ? 400 : 200;
+        const pending = instance.request(config);
         if (expectedStatus === 400) {
           await expect(pending).rejects.toMatchObject({ response: { status: 400 } });
         }
@@ -1537,7 +1557,7 @@ describe('multipart file stream lifecycle', () => {
           return;
         }
         const outgoing = waitForOutgoingRequest(response.request, controller.signal);
-        if (mode === 'complete' || mode === 'one-shot' || mode === 'http-error' || mode === 'one-shot-error') {
+        if (mode === 'complete' || mode === 'http-error') {
           incoming!.resume();
           await outgoing;
           await vi.waitFor(() => expect(complete).toBe(true), { timeout: 5000 });

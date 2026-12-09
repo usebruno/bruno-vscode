@@ -46,7 +46,7 @@ export interface ProxyAuthConfig {
 export interface ProxyConfig {
   protocol?: 'http' | 'https' | 'socks4' | 'socks5';
   hostname?: string;
-  port?: number;
+  port?: number | null;
   auth?: ProxyAuthConfig;
   bypassProxy?: string;
 }

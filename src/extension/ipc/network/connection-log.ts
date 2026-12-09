@@ -4,7 +4,7 @@ import { CanceledError, type AxiosRequestConfig } from 'axios';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { createRequestDeadline, observeOutgoingRequest, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeoutError, scheduleRequestDeadline, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
+import { createRequestDeadline, observeOutgoingRequest, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, scheduleRequestDeadline, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
 import { isIP, type Socket } from 'net';
@@ -233,10 +233,18 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       ...requestOptions,
       ...(options.forwardProxyOrigin && { path: options.forwardProxyOrigin + (requestOptions.path || '/') })
     };
+    const deadline = options.deadline || createRequestDeadline(options.timeout, options.timeoutPolicy);
     const onResponse = (response: http.IncomingMessage) => {
       // A response can arrive while an upload is still blocked on backpressure.
       // Keep the existing deadline until both sending and response headers finish.
       if (request.writableFinished) {
+        if (deadline && requestTimeLeft(deadline) <= 0) {
+          clearRequestTimeout?.();
+          request.destroy(requestTimeoutError(deadline.timeout, deadline.policy));
+          response.destroy();
+
+          return;
+        }
         clearRequestTimeout?.();
       } else {
         request.once('finish', () => clearRequestTimeout?.());
@@ -249,7 +257,6 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const request = options.useExplicitAgent && sendOptions.agent
       ? new http.ClientRequest(sendOptions, onResponse)
       : transport.request(sendOptions, onResponse);
-    const deadline = options.deadline || createRequestDeadline(options.timeout, options.timeoutPolicy);
     observeOutgoingRequest(request, deadline);
     // Every explicit proxy agent can hold a socket before ClientRequest owns it.
     const pendingConnection = options.useExplicitAgent && (

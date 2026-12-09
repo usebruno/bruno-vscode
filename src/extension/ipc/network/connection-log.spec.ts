@@ -473,6 +473,35 @@ describe('logConnection', () => {
     }
   });
 
+  it('rejects late response headers even before the timeout callback runs', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const recorder = createRecorder();
+    const transport = createConnectionLoggingTransport({ log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100 });
+    const request = createClientRequest({}, { destroy: vi.fn(), writableFinished: true });
+    const response = { destroy: vi.fn() } as unknown as http.IncomingMessage;
+    const callback = vi.fn();
+    let deliver!: (response: http.IncomingMessage) => void;
+    const httpSpy = vi.spyOn(http, 'request').mockImplementation(((_options: unknown, cb: typeof deliver) => {
+      deliver = cb;
+
+      return request;
+    }) as never);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test' }, callback);
+      clock.mockReturnValue(101);
+      deliver(response);
+      expect(request.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      expect(response.destroy).toHaveBeenCalledTimes(1);
+      expect(callback).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      httpSpy.mockRestore();
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('does not abort once the upload and response headers have finished', () => {
     vi.useFakeTimers();
     const recorder = createRecorder();

@@ -2,6 +2,7 @@ import React, { useEffect, useCallback } from 'react';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
 import { proxyPortSchema, normalizeInactiveProxyPort } from './proxy-port-schema';
+import type { ProxyPreferences } from '@bruno-types/app/preferences';
 import debounce from 'lodash/debounce';
 import toast from 'react-hot-toast';
 import { savePreferences } from 'providers/ReduxStore/slices/app';
@@ -14,23 +15,6 @@ import { useState } from 'react';
 interface ProxySettingsProps {
   close?: React.ReactNode;
 }
-
-interface ProxyPreferences {
-  disabled?: boolean;
-  inherit?: boolean;
-  config?: {
-    protocol?: 'http' | 'https' | 'socks4' | 'socks5';
-    hostname?: string;
-    port?: number | null;
-    auth?: {
-      disabled?: boolean;
-      username?: string;
-      password?: string;
-    };
-    bypassProxy?: string;
-  };
-}
-
 
 const ProxySettings = ({
   close

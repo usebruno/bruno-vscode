@@ -137,6 +137,7 @@ export const waitForProxyResolution = <T>(
 // Observe the writable side at dispatch so even a failure before the response
 // consumer starts waiting is retained. Resolve (rather than reject) until awaited.
 const outgoingRequests = new WeakMap<ClientRequest, Promise<Error | undefined>>();
+const settledUploads = new WeakSet<ClientRequest>();
 const outgoingDeadlines = new WeakMap<ClientRequest, RequestDeadline>();
 export const UNTIMED_UPLOAD_GRACE_MS = 5000;
 
@@ -153,6 +154,7 @@ export const observeOutgoingRequest = (request: ClientRequest, deadline?: Reques
       request.off('finish', onFinish);
       request.off('error', onError);
       request.off('close', onClose);
+      settledUploads.add(request);
       resolve(error);
     };
     const onFinish = () => settle();
@@ -186,7 +188,7 @@ export const waitForOutgoingRequest = async (
   const completion = observeOutgoingRequest(request);
   try {
     // Axios may detach its cancellation listener at response end.
-    const error = request.writableFinished ? await completion :
+    const error = settledUploads.has(request) || request.writableFinished ? await completion :
       await waitForProxyResolution(() => completion, signal, deadline);
     if (error) {
       throw error;

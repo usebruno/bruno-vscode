@@ -9,6 +9,28 @@ import { AxiosError } from 'axios';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { createRequestDeadline } from './request-lifecycle';
+import type { Worker, WorkerOptions } from 'worker_threads';
+
+// Observe real worker startup and exit, without adding test hooks to production.
+const workers = vi.hoisted(() => [] as Array<{ worker: Worker; url: string; online: boolean; exited: boolean }>);
+vi.mock('worker_threads', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('worker_threads')>();
+  class ObservedWorker extends actual.Worker {
+    constructor(filename: string | URL, options?: WorkerOptions) {
+      super(filename, options);
+      const record = { worker: this, url: String(options?.workerData?.requestUrl), online: false, exited: false };
+      workers.push(record);
+      this.once('online', () => {
+        record.online = true;
+      });
+      this.once('exit', () => {
+        record.exited = true;
+      });
+    }
+  }
+
+  return { ...actual, Worker: ObservedWorker };
+});
 
 // Existing URL assertions exercise endpoint parsing and bypass behavior. Route
 // policy assertions below also distinguish an explicit DIRECT from delegation.
@@ -207,6 +229,20 @@ describe('proxy routing using the shared requests package', () => {
     }
   });
 
+  it('matches mapped destinations against IPv6 ranges without matching native IPv4', async () => {
+    const proxy = 'http://proxy.example.com:8080';
+    for (const [target, bypass, direct] of [
+      ['http://[::ffff:192.0.2.1]/', '::/0', true],
+      ['http://192.0.2.1/', '::/0', false],
+      ['http://[::ffff:192.0.2.1]/', '192.0.2.0/24', true],
+      ['http://[::ffff:192.0.3.1]/', '192.0.2.0/24', false],
+      ['http://[::ffff:192.0.2.1]/', '::ffff:192.0.0.0/80', true]
+    ] as const) {
+      const route = await resolveProxyRoute(new URL(target), 'system', undefined, { http_proxy: proxy, no_proxy: bypass });
+      expect(route.kind).toBe(direct ? 'direct' : 'proxy');
+    }
+  });
+
   it('preserves system loopback and mapped-IP aliases and their port restrictions', async () => {
     const system = { http_proxy: 'http://proxy.example.com:8080', https_proxy: 'http://proxy.example.com:8080', no_proxy: 'localhost:8080,192.0.2.1' };
     for (const target of ['http://127.0.0.2:8080/', 'http://[::1]:8080/', 'http://0.0.0.0:8080/', 'http://[::ffff:192.0.2.1]/']) {
@@ -270,28 +306,58 @@ describe('proxy routing using the shared requests package', () => {
         .toBe('http://proxy.example.com:8080/');
       expect(await resolveProxyRoute(new URL('http://direct.example.com'), 'system', undefined, system)).toEqual({ kind: 'direct' });
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
-  it('terminates a non-yielding PAC evaluation at the request deadline', async () => {
+  it.each([2500, 0])('terminates a non-yielding PAC worker with request timeout %d', async (timeout) => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-timeout-'));
+    const first = workers.length;
+    const controller = new AbortController();
     try {
       const pacPath = join(directory, 'infinite.pac');
       await writeFile(pacPath, 'function FindProxyForURL(url, host) { while (true) {} }');
-      const deadline = createRequestDeadline(1500);
-      await expect(resolveProxyUrl(new URL('https://example.test'), 'system', undefined,
-        { pac_url: pathToFileURL(pacPath).href }, {}, undefined, deadline))
-        .rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      const pending = resolveProxyRoute(new URL('https://deadline.test'), 'system', undefined,
+        { pac_url: pathToFileURL(pacPath).href }, {}, controller.signal, createRequestDeadline(timeout));
+      const failed = expect(pending).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      await Promise.all([
+        failed,
+        vi.waitFor(() => expect(workers[first]?.online).toBe(true), { timeout: 2000 })
+      ]);
+      expect(workers[first].exited).toBe(true);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      controller.abort();
+      await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }, 10000);
+
+  it('uses explicit DIRECT when a worker exits before returning a directive', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-exit-'));
+    const first = workers.length;
+    const controller = new AbortController();
+    try {
+      const pacPath = join(directory, 'infinite.pac');
+      await writeFile(pacPath, 'function FindProxyForURL(url, host) { while (true) {} }');
+      const pending = resolveProxyRoute(new URL('https://early-exit.test'), 'system', undefined,
+        { pac_url: pathToFileURL(pacPath).href }, {}, controller.signal);
+      const result = expect(pending).resolves.toEqual({ kind: 'direct' });
+      await Promise.all([
+        result,
+        vi.waitFor(() => expect(workers[first]?.online).toBe(true), { timeout: 2000 })
+          .then(() => workers[first].worker.terminate())
+      ]);
+    } finally {
+      controller.abort();
+      await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 10000);
 
   it('cancels one PAC evaluation without canceling another', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-cancel-'));
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const first = workers.length;
     try {
       const pacPath = join(directory, 'proxy.pac');
       await writeFile(pacPath, 'function FindProxyForURL(url, host) { if (host === "stalled.test") { while (true) {} } return "PROXY proxy.example.com:8080"; }');
@@ -300,13 +366,18 @@ describe('proxy routing using the shared requests package', () => {
       const canceled = expect(stalled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
       const successful = resolveProxyUrl(new URL('http://other.test'), 'system', undefined, system, {}, undefined,
         createRequestDeadline(8000));
-      timer = setTimeout(() => controller.abort(), 1000);
-      const [, result] = await Promise.all([canceled, successful]);
-      expect(result?.href).toBe('http://proxy.example.com:8080/');
+      const sibling = expect(successful).resolves.toMatchObject({ href: 'http://proxy.example.com:8080/' });
+      await Promise.all([
+        canceled,
+        sibling,
+        vi.waitFor(() => expect(workers.slice(first).find(({ url }) => url === 'http://stalled.test/')?.online).toBe(true), { timeout: 2000 })
+          .then(() => controller.abort())
+      ]);
+      expect(workers.slice(first).find(({ url }) => url === 'http://stalled.test/')?.exited).toBe(true);
     } finally {
-      clearTimeout(timer);
       controller.abort();
-      await rm(directory, { recursive: true, force: true });
+      await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 12000);
 
@@ -325,7 +396,7 @@ describe('proxy routing using the shared requests package', () => {
         agent.destroy();
       }
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 10000);
 
@@ -349,7 +420,7 @@ describe('proxy routing using the shared requests package', () => {
     }
   }, 12000);
 
-  it.each(['PROXY user%zz:pw@proxy.example:8080', 'PROXY user:pw%zz@proxy.example:8080', 'PROXY proxy.example:0', 'PROXY proxy.example:8080/path'])(
+  it.each(['PROXY user%zz:pw@proxy.example:8080', 'PROXY user:pw%zz@proxy.example:8080', 'PROXY proxy.example:0', 'PROXY proxy.example:8080/path', 'PROXY proxy.example:8080/config/..', 'PROXY proxy.example:8080/%2e%2e'])(
     'uses explicit DIRECT for an invalid PAC directive %s', async (directive) => {
       const directory = await mkdtemp(join(tmpdir(), 'bruno-invalid-pac-'));
       try {
@@ -376,7 +447,7 @@ describe('proxy routing using the shared requests package', () => {
         expect(await resolveProxyRoute(new URL(target), 'system', undefined, system)).toEqual({ kind: 'direct' });
       }
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -439,7 +510,7 @@ describe('proxy routing using the shared requests package', () => {
     }
   });
 
-  it.each(['http://proxy.example:8080/proxy.pac', 'http://proxy.example:8080/?q=1', 'http://proxy.example:8080/#fragment'])(
+  it.each(['http://proxy.example:8080/proxy.pac', 'http://proxy.example:8080/?q=1', 'http://proxy.example:8080/#fragment', 'http://proxy.example:8080/config/..', 'proxy.example:8080/%2e%2e'])(
     'rejects non-authority system proxy endpoint %s', async (endpoint) => {
       await expect(resolveProxyRoute(new URL('https://example.test'), 'system', undefined, {
         https_proxy: endpoint

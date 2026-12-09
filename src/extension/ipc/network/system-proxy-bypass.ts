@@ -5,6 +5,7 @@ interface Address {
   address: string;
   family: number;
   mapped: boolean;
+  ipv6?: string;
 }
 
 const normalizeAddress = (value: string): Address | undefined => {
@@ -36,7 +37,7 @@ const normalizeAddress = (value: string): Address | undefined => {
     const high = parseInt(mapped[1], 16);
     const low = parseInt(mapped[2], 16);
 
-    return { address: [high >> 8, high & 255, low >> 8, low & 255].join('.'), family: 4, mapped: true };
+    return { address: [high >> 8, high & 255, low >> 8, low & 255].join('.'), family: 4, mapped: true, ipv6: address };
   }
 
   return { address, family, mapped: false };
@@ -80,18 +81,24 @@ const matchesCidr = (host: string, entry: string): boolean => {
   }
   const network = normalizeAddress(match[1]);
   const address = normalizeAddress(host);
-  if (!network || !address || network.family !== address.family) {
+  if (!network || !address) {
     return false;
   }
-  const prefix = Number(match[2]) - (network.mapped ? 96 : 0);
-  if (prefix < 0 || prefix > (network.family === 4 ? 32 : 128)) {
+  const bits = Number(match[2]);
+  // Preserve mapped IPv4 subnets (/96 and longer) for native IPv4 aliases.
+  // For all other IPv6 ranges, use the original IPv6 literal, not its IPv4 alias.
+  const ipv6 = network.family === 6 || (network.mapped && bits < 96);
+  const prefix = bits - (!ipv6 && network.mapped ? 96 : 0);
+  const candidate = ipv6 ? address.ipv6 || (address.family === 6 ? address.address : undefined)
+    : address.family === 4 ? address.address : undefined;
+  if (!candidate || prefix < 0 || prefix > (ipv6 ? 128 : 32)) {
     return false;
   }
-  const family = network.family === 4 ? 'ipv4' : 'ipv6';
+  const family = ipv6 ? 'ipv6' : 'ipv4';
   const subnet = new net.BlockList();
-  subnet.addSubnet(network.address, prefix, family);
+  subnet.addSubnet(ipv6 ? network.ipv6 || network.address : network.address, prefix, family);
 
-  return subnet.check(address.address, family);
+  return subnet.check(candidate, family);
 };
 
 const splitHostPort = (entry: string): { host: string; port: number } | undefined => {
@@ -138,7 +145,7 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null): boolea
     }
     // Invalid CIDR entries must not fall through to hostname matching.
     if (entry.includes('/')) {
-      return matchesCidr(host, entry);
+      return matchesCidr(target.hostname, entry);
     }
     const parsed = splitHostPort(entry);
     if (!parsed || (parsed.port && parsed.port !== port)) {

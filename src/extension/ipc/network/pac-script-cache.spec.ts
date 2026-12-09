@@ -10,6 +10,8 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { gzipSync } from 'zlib';
+import { execFileSync } from 'child_process';
+import { closeSync, constants, openSync } from 'fs';
 
 describe('PAC download cache', () => {
   it('deduplicates concurrent downloads, expires using monotonic time and retries failures', async () => {
@@ -138,6 +140,31 @@ describe('PAC download cache', () => {
         new Promise<void>((resolve) => server.close(() => resolve()))));
     }
   });
+
+  it.skipIf(process.platform === 'win32')('rejects a FIFO without waiting for a writer', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-fifo-'));
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let openedWriter = false;
+    try {
+      const fifo = join(directory, 'proxy.pac');
+      execFileSync('mkfifo', [fifo]);
+      // If a regression blocks a reader in open(), release it so the failing
+      // test cannot strand a libuv thread and hang the entire test process.
+      watchdog = setTimeout(() => {
+        openedWriter = true;
+        try {
+          closeSync(openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK));
+        } catch {
+          // No reader waiting for a writer.
+        }
+      }, 2000);
+      expect(await getPacScript(pathToFileURL(fifo).href, {})).toBeUndefined();
+      expect(openedWriter).toBe(false);
+    } finally {
+      clearTimeout(watchdog);
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }, 5000);
 
   it('bounds local PAC bytes and retries an oversized file after correction', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-size-'));
