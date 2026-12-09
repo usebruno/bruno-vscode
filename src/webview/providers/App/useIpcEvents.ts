@@ -1,3 +1,4 @@
+import type { SystemProxyEnvVariables } from '@bruno-types/app/preferences';
 import { useEffect } from 'react';
 import {
   updateCookies,
@@ -419,7 +420,7 @@ const useIpcEvents = () => {
     });
 
     const removeSystemProxyEnvUpdatesListener = ipcRenderer.on('main:load-system-proxy-env', (val: unknown) => {
-      dispatch(updateSystemProxyEnvVariables(val as Record<string, string>));
+      dispatch(updateSystemProxyEnvVariables(val as SystemProxyEnvVariables));
     });
 
     const removeCookieUpdateListener = ipcRenderer.on('main:cookies-update', (val: unknown) => {

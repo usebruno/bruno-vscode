@@ -1033,6 +1033,46 @@ describe('axios-instance connection log', () => {
     expect(adapter).not.toHaveBeenCalled();
   });
 
+  it('reuses and disposes the host-managed NTLM HTTP agent', async () => {
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({});
+    const sockets = new Set<net.Socket>();
+    const observed: net.Socket[] = [];
+    const local = http.createServer((req, res) => {
+      observed.push(req.socket);
+      if (!req.headers.authorization) {
+        res.writeHead(401, { 'WWW-Authenticate': 'NTLM', 'Content-Length': 0 });
+        res.end();
+      } else {
+        res.end('ok');
+      }
+    });
+    local.on('connection', socket => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+    const instance = createAxiosInstance({
+      proxyMode: 'system',
+      ntlmConfig: { username: 'user', password: 'pass' }
+    });
+    try {
+      const response = await instance.get('http://127.0.0.1:' + (local.address() as { port: number }).port);
+      const chunks: Buffer[] = [];
+      for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
+      expect(Buffer.concat(chunks).toString()).toBe('ok');
+      expect(observed).toHaveLength(2);
+      expect(observed[0]).toBe(observed[1]);
+      expect(sockets.size).toBe(1);
+      instance.dispose();
+      await vi.waitFor(() => expect(sockets.size).toBe(0));
+    } finally {
+      instance.dispose();
+      discovery.mockRestore();
+      sockets.forEach(socket => socket.destroy());
+      await new Promise<void>(resolve => local.close(() => resolve()));
+    }
+  });
+
   it('refreshes the deadline on an NTLM authentication retry without replacing the route', async () => {
     const sockets = new Set<net.Socket>();
     const observed: Array<{ socket: net.Socket; authorization?: string }> = [];
@@ -1280,10 +1320,13 @@ describe('multipart file stream lifecycle', () => {
               code: mode === 'timeout' ? AxiosError.ECONNABORTED : AxiosError.ERR_CANCELED
             });
         if (mode === 'cancel') {
-          await vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(1));
-          controller.abort();
+          await Promise.all([
+            failure,
+            vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(1)).then(() => controller.abort())
+          ]);
+        } else {
+          await failure;
         }
-        await failure;
         expect(adapter).not.toHaveBeenCalled();
         instance.dispose();
         await vi.waitFor(() => expect(stream.closed).toBe(true));

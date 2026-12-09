@@ -1,4 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import type { SystemProxyEnvVariables } from '@bruno-types/app/preferences';
 import filter from 'lodash/filter';
 import brunoClipboard from 'utils/bruno-clipboard';
 
@@ -104,7 +105,7 @@ interface AppState {
   generateCode: GenerateCodeSettings;
   cookies: Cookie[];
   taskQueue: Task[];
-  systemProxyEnvVariables: Record<string, string>;
+  systemProxyEnvVariables: SystemProxyEnvVariables;
   clipboard: ClipboardState;
   leftSidebarWidth: number;
   sidebarCollapsed: boolean;
@@ -188,7 +189,7 @@ export const appSlice = createSlice({
     removeAllTasksFromQueue: (state: AppState) => {
       state.taskQueue = [];
     },
-    updateSystemProxyEnvVariables: (state: AppState, action: PayloadAction<Record<string, string>>) => {
+    updateSystemProxyEnvVariables: (state: AppState, action: PayloadAction<SystemProxyEnvVariables>) => {
       state.systemProxyEnvVariables = action.payload;
     },
     updateGenerateCode: (state: AppState, action: PayloadAction<Partial<GenerateCodeSettings>>) => {

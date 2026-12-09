@@ -6,6 +6,7 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { NtlmClient, type NtlmCredentials } from 'axios-ntlm';
 import FormData from 'form-data';
+import http from 'http';
 import https from 'https';
 import { Readable } from 'stream';
 import { finished } from 'stream/promises';
@@ -151,6 +152,8 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
   });
 
   const defaultHttpsAgent = new https.Agent({ keepAlive: true, ...tlsOptions });
+  // NTLM requires connection reuse even when the extension host owns routing.
+  const ntlmHttpAgent = ntlmConfig ? new http.Agent({ keepAlive: true }) : undefined;
   const config: AxiosRequestConfig = {
     timeout,
     maxBodyLength,
@@ -454,7 +457,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
       password: ntlmConfig.password,
       domain: ntlmConfig.domain || ''
     };
-    const ntlmClient = NtlmClient(credentials, {});
+    const ntlmClient = NtlmClient(credentials, { httpAgent: ntlmHttpAgent, httpsAgent: defaultHttpsAgent });
     // axios-ntlm retries via its own instance. Preserve the first hop's remaining
     // deadline, then refresh it per HTTP authentication attempt without changing
     // the selected route or its connection-oriented NTLM agent.
@@ -491,6 +494,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
       for (const agent of agents.values()) agent.destroy();
       agents.clear();
       defaultHttpsAgent.destroy();
+      ntlmHttpAgent?.destroy();
       for (const form of multipartForms) releaseFormData(form);
       multipartForms.clear();
     }

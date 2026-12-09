@@ -1,6 +1,7 @@
 import React, { useEffect, useCallback } from 'react';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
+import { proxyPortSchema } from './proxy-port-schema';
 import debounce from 'lodash/debounce';
 import toast from 'react-hot-toast';
 import { savePreferences } from 'providers/ReduxStore/slices/app';
@@ -20,7 +21,7 @@ interface ProxyPreferences {
   config?: {
     protocol?: 'http' | 'https' | 'socks4' | 'socks5';
     hostname?: string;
-    port?: number;
+    port?: number | null;
     auth?: {
       disabled?: boolean;
       username?: string;
@@ -36,7 +37,7 @@ const ProxySettings = ({
 }: any) => {
   const preferences = useSelector((state) => state.app.preferences);
   const systemProxyEnvVariables = useSelector((state) => state.app.systemProxyEnvVariables);
-  const { http_proxy, https_proxy, no_proxy } = systemProxyEnvVariables || {};
+  const { http_proxy, https_proxy, no_proxy, pacConfigured } = systemProxyEnvVariables || {};
   const dispatch = useDispatch();
 
   const proxySchema = Yup.object({
@@ -45,12 +46,7 @@ const ProxySettings = ({
     config: Yup.object({
       protocol: Yup.string().required().oneOf(['http', 'https', 'socks4', 'socks5']),
       hostname: Yup.string().max(1024),
-      port: Yup.number()
-        .min(1)
-        .max(65535)
-        .typeError('Specify port between 1 and 65535')
-        .nullable()
-        .transform((_, val) => (val ? Number(val) : null)),
+      port: proxyPortSchema,
       auth: Yup.object({
         disabled: Yup.boolean().optional(),
         username: Yup.string().max(1024),
@@ -67,7 +63,7 @@ const ProxySettings = ({
       config: {
         protocol: preferences.proxy.config?.protocol || 'http',
         hostname: preferences.proxy.config?.hostname || '',
-        port: preferences.proxy.config?.port || 0,
+        port: preferences.proxy.config?.port ?? '',
         auth: {
           disabled: preferences.proxy.config?.auth?.disabled || false,
           username: preferences.proxy.config?.auth?.username || '',
@@ -114,7 +110,7 @@ const ProxySettings = ({
       config: {
         protocol: preferences.proxy.config?.protocol || 'http',
         hostname: preferences.proxy.config?.hostname || '',
-        port: preferences.proxy.config?.port || 0,
+        port: preferences.proxy.config?.port ?? '',
         auth: {
           disabled: preferences.proxy.config?.auth?.disabled || false,
           username: preferences.proxy.config?.auth?.username || '',
@@ -193,6 +189,12 @@ const ProxySettings = ({
               Please refer to your OS documentation to change these settings.
             </small>
             <div className="flex flex-col justify-start items-start pt-2">
+              {pacConfigured ? (
+                <div className="mb-1 flex items-center">
+                  <span className="settings-label">PAC</span>
+                  <div className="opacity-80">Configured — PAC controls routing</div>
+                </div>
+              ) : null}
               <div className="mb-1 flex items-center">
                 <label className="settings-label" htmlFor="http_proxy">
                   http_proxy
@@ -301,7 +303,7 @@ const ProxySettings = ({
                 autoCapitalize="off"
                 spellCheck="false"
                 onChange={formik.handleChange}
-                value={formik.values.config.port || ''}
+                value={formik.values.config.port ?? ''}
                 placeholder={formik.values.config.protocol === 'https' ? '443' : formik.values.config.protocol.startsWith('socks') ? '1080' : '80'}
                 title="Leave blank to use the protocol default. Enter 8080 explicitly if required by your proxy."
               />
