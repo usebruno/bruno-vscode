@@ -149,10 +149,11 @@ const fetchTokenFromUrl = async (
 ): Promise<{ credentials: Record<string, unknown> | null; requestDetails: Record<string, unknown> }> => {
   let requestDetails: Record<string, unknown> = { request: {}, response: {} };
   let parsedResponseData: Record<string, unknown> | null = null;
+  let instance: ReturnType<typeof createAxiosInstance> | undefined;
 
   try {
     const certsAndProxyConfig = resolveCertsAndProxyConfig && await resolveCertsAndProxyConfig(requestConfig.url);
-    const instance = createAxiosInstance({
+    instance = createAxiosInstance({
       ...(certsAndProxyConfig && axiosOptionsFromCertsAndProxyConfig(certsAndProxyConfig)),
       disableCookies: true
     });
@@ -218,6 +219,8 @@ const fetchTokenFromUrl = async (
         completed: true
       };
     }
+  } finally {
+    instance?.dispose();
   }
 
   return { credentials: parsedResponseData, requestDetails };

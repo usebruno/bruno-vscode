@@ -8,7 +8,7 @@ import { format } from 'util';
 import { proxyTestTls, destinationTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
-import { createAxiosInstance } from './axios-instance';
+import { createAxiosInstance, makeRequest } from './axios-instance';
 import * as proxyUtils from './proxy-utils';
 import { setExtensionContext as setPreferencesContext } from '../../store/preferences';
 import { addCookieToJar, cookieJar } from '../../utils/cookies';
@@ -399,6 +399,74 @@ describe('axios-instance connection log', () => {
   afterAll(() => {
     server.close();
     server.closeAllConnections?.();
+  });
+
+  it('disposes owned agents only after the response body and redirect chain are complete', async () => {
+    const connections = new Set<net.Socket>();
+    const local = http.createServer((req, res) => {
+      if (req.url === '/redirect') {
+        res.writeHead(302, { Location: '/response' });
+        res.end();
+      } else {
+        res.end('body');
+      }
+    });
+    local.on('connection', socket => {
+      connections.add(socket);
+      socket.once('close', () => connections.delete(socket));
+    });
+    await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+    const instance = createAxiosInstance({ proxyMode: 'off' });
+    const defaultAgent = instance.defaults.httpsAgent as https.Agent;
+    const destroyDefault = vi.spyOn(defaultAgent, 'destroy');
+    const origin = 'http://127.0.0.1:' + (local.address() as { port: number }).port;
+    try {
+      const response = await instance.get(origin + '/redirect');
+      const agent = response.config.httpAgent as http.Agent;
+      const destroy = vi.spyOn(agent, 'destroy');
+      const chunks: Buffer[] = [];
+      for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
+      expect(Buffer.concat(chunks).toString()).toBe('body');
+      expect(destroy).not.toHaveBeenCalled();
+      expect(destroyDefault).not.toHaveBeenCalled();
+      instance.dispose();
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(destroyDefault).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(connections.size).toBe(0));
+    } finally {
+      instance.dispose();
+      destroyDefault.mockRestore();
+      local.closeAllConnections();
+      await new Promise<void>(resolve => local.close(() => resolve()));
+    }
+  });
+
+  it.each([200, 400])('releases a one-shot request agent after consuming a %i response', async (status) => {
+    const connections = new Set<net.Socket>();
+    const local = http.createServer((_req, res) => {
+      res.writeHead(status);
+      res.end('body');
+    });
+    local.on('connection', socket => {
+      connections.add(socket);
+      socket.once('close', () => connections.delete(socket));
+    });
+    await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+    try {
+      const url = 'http://127.0.0.1:' + (local.address() as { port: number }).port;
+      const response = await makeRequest({ url }, { proxyMode: 'off' }).catch((error: AxiosError) => {
+        if (!error.response) throw error;
+        return error.response;
+      });
+      expect(response.status).toBe(status);
+      const chunks: Buffer[] = [];
+      for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
+      expect(Buffer.concat(chunks).toString()).toBe('body');
+      await vi.waitFor(() => expect(connections.size).toBe(0));
+    } finally {
+      local.closeAllConnections();
+      await new Promise<void>(resolve => local.close(() => resolve()));
+    }
   });
 
   it('still honours the request timeout while logging the connection', async () => {

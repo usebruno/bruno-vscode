@@ -7,6 +7,8 @@ import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosError, In
 import { NtlmClient, type NtlmCredentials } from 'axios-ntlm';
 import FormData from 'form-data';
 import https from 'https';
+import { Readable } from 'stream';
+import { finished } from 'stream/promises';
 import { URL } from 'url';
 import { isSameOrigin } from '@usebruno/common/utils';
 import type { NetworkLogEntry } from '@bruno-types';
@@ -95,7 +97,9 @@ interface AxiosInstanceOptions {
   timeline?: NetworkLogEntry[];
 }
 
-const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance => {
+type ManagedAxiosInstance = AxiosInstance & { dispose: () => void };
+
+const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosInstance => {
   const {
     timeout = 0,
     maxBodyLength = Infinity,
@@ -146,6 +150,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     tlsOptions
   });
 
+  const defaultHttpsAgent = new https.Agent({ keepAlive: true, ...tlsOptions });
   const config: AxiosRequestConfig = {
     timeout,
     maxBodyLength,
@@ -153,7 +158,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     maxRedirects: 0,
     responseType: 'stream',
     proxy: false,
-    httpsAgent: new https.Agent({ keepAlive: true, ...tlsOptions }),
+    httpsAgent: defaultHttpsAgent,
     // Keep the default transport available and refresh its deadline for each actual request.
     transport: defaultTransport,
     headers: {
@@ -463,7 +468,15 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     });
   }
 
-  return instance;
+  // The caller owns the complete request chain, including response streams.
+  // Do not destroy these agents in an interceptor: redirects and NTLM may reuse them.
+  return Object.assign(instance, {
+    dispose: () => {
+      for (const agent of agents.values()) agent.destroy();
+      agents.clear();
+      defaultHttpsAgent.destroy();
+    }
+  });
 };
 
 /** The TLS and proxy options of `createAxiosInstance`, from the result of `getCertsAndProxyConfig`. */
@@ -485,7 +498,21 @@ const makeRequest = async (
   instanceOptions: AxiosInstanceOptions = {}
 ): Promise<AxiosResponse> => {
   const instance = createAxiosInstance(instanceOptions);
-  return instance.request(config);
+  const disposeAfterBody = (data: unknown): void => {
+    if (data instanceof Readable) {
+      void finished(data, { cleanup: true }).then(instance.dispose, instance.dispose);
+    } else {
+      instance.dispose();
+    }
+  };
+  try {
+    const response = await instance.request(config);
+    disposeAfterBody(response.data);
+    return response;
+  } catch (error) {
+    disposeAfterBody(axios.isAxiosError(error) ? error.response?.data : undefined);
+    throw error;
+  }
 };
 
 export default createAxiosInstance;

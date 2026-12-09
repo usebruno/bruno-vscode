@@ -1,5 +1,6 @@
 import axios from 'axios';
 import https from 'https';
+import http from 'http';
 import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
 import { fileURLToPath } from 'url';
@@ -9,6 +10,7 @@ import { monotonicNow } from './request-lifecycle';
 // Bound retained entries; a rejected download is never cached.
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 5000;
+const MAX_REDIRECTS = 3;
 const MAX_CACHE_ENTRIES = 32;
 type Entry = { expiresAt: number; script: Promise<string | undefined> };
 const cache = new Map<string, Entry>();
@@ -36,11 +38,37 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
         // An HTTP PAC source can redirect to HTTPS. Configure trust before
         // the first request so every HTTPS hop uses the same policy.
         agent = new https.Agent(trust);
-        const response = await axios.get<string>(source, {
-          timeout: DOWNLOAD_TIMEOUT_MS, proxy: false, responseType: 'text',
-          maxRedirects: 3, httpsAgent: agent
-        });
-        return typeof response.data === 'string' ? response.data : undefined;
+        // Axios does not expose arbitrary TLS request options. Supply them at
+        // the Node transport boundary, where they survive VS Code agent replacement.
+        // Custom transports bypass Axios's redirect handler, so follow bounded
+        // redirects explicitly with the same trust policy and download budget.
+        const transport = {
+          request: (options: http.RequestOptions, callback: (response: http.IncomingMessage) => void) =>
+            options.protocol === 'https:'
+              ? https.request({ ...options, ...trust }, callback)
+              : http.request(options, callback)
+        };
+        const deadline = monotonicNow() + DOWNLOAD_TIMEOUT_MS;
+        // Bound DNS, connection establishment and response body as well as redirects.
+        const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+        let url = new URL(source);
+        for (let redirects = 0; ; redirects++) {
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+          const remaining = Math.ceil(deadline - monotonicNow());
+          if (remaining <= 0) return undefined;
+          const response = await axios.get<string>(url.href, {
+            timeout: remaining, signal, proxy: false, responseType: 'text',
+            maxRedirects: 0, httpsAgent: agent, transport,
+            validateStatus: status => status >= 200 && status < 400
+          });
+          if (response.status >= 300 && response.status < 400) {
+            const location = response.headers?.location;
+            if (redirects >= MAX_REDIRECTS || typeof location !== 'string' || !location) return undefined;
+            url = new URL(location, url);
+            continue;
+          }
+          return typeof response.data === 'string' ? response.data : undefined;
+        }
       } catch {
         // Ordinary PAC download failure retains the desktop DIRECT fallback.
         return undefined;

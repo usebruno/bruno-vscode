@@ -326,6 +326,7 @@ const executeRequest = async (
   const startTime = Date.now();
   const timeline: NetworkLogEntry[] = [];
   let requestSent: RequestSent | undefined;
+  let axiosInstance: ReturnType<typeof createAxiosInstance> | undefined;
 
   const cancelTokenUid = context.cancelTokenUid || uuidv4();
   const existingController = cancelTokens[cancelTokenUid];
@@ -506,7 +507,7 @@ const executeRequest = async (
 
     requestSent = buildRequestSnapshot(preparedRequest);
 
-    const axiosInstance = createAxiosInstance(axiosOptions);
+    axiosInstance = createAxiosInstance(axiosOptions);
 
     if (request.awsv4config) {
       request.awsv4config = await resolveAwsV4Credentials(request);
@@ -652,6 +653,7 @@ const executeRequest = async (
 
     return networkErrorResult;
   } finally {
+    axiosInstance?.dispose();
     if (!existingController) {
       deleteCancelToken(cancelTokenUid);
     }

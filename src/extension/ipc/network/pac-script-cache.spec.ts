@@ -31,6 +31,11 @@ describe('PAC download cache', () => {
 
   it('applies the configured TLS trust after an HTTP-to-HTTPS redirect', async () => {
     const script = 'function FindProxyForURL() { return "DIRECT"; }';
+    // Mimic VS Code replacing the caller's agent without carrying its TLS options.
+    const replacementAgent = new https.Agent();
+    const request = https.request;
+    const replacement = vi.spyOn(https, 'request').mockImplementation(((options: https.RequestOptions, callback: (response: http.IncomingMessage) => void) =>
+      request({ ...options, agent: replacementAgent }, callback)) as typeof https.request);
     const secure = https.createServer(proxyTestTls, (_req, res) => res.end(script));
     const plain = http.createServer((_req, res) => {
       res.writeHead(302, { Location: 'https://127.0.0.1:' + (secure.address() as AddressInfo).port + '/proxy.pac' });
@@ -43,7 +48,18 @@ describe('PAC download cache', () => {
       expect(await getPacScript(source, { rejectUnauthorized: true })).toBeUndefined();
       expect(await getPacScript(source, { rejectUnauthorized: true, ca: proxyTestTls.cert })).toBe(script);
       expect(await getPacScript(source, { rejectUnauthorized: false })).toBe(script);
+      const directSource = 'https://127.0.0.1:' + (secure.address() as AddressInfo).port + '/direct.pac';
+      expect(await getPacScript(directSource, { rejectUnauthorized: true })).toBeUndefined();
+      expect(await getPacScript(directSource, { rejectUnauthorized: true, ca: proxyTestTls.cert })).toBe(script);
+      expect(await getPacScript(directSource, { rejectUnauthorized: false, cert: 'not-a-pac-client-certificate', key: 'not-a-pac-client-key' })).toBe(script);
+      expect(replacement).toHaveBeenCalledTimes(6);
+      for (const [options] of replacement.mock.calls) {
+        expect(options).not.toHaveProperty('cert');
+        expect(options).not.toHaveProperty('key');
+      }
     } finally {
+      replacement.mockRestore();
+      replacementAgent.destroy();
       plain.closeAllConnections();
       secure.closeAllConnections();
       await Promise.all([
@@ -52,6 +68,24 @@ describe('PAC download cache', () => {
       ]);
     }
   }, 10000);
+
+  it('bounds redirect hops and rejects missing or unsupported redirect targets', async () => {
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ status: 302, headers: { location: '/next.pac' }, data: '' });
+    try {
+      expect(await getPacScript('http://redirect-limit.example.test/proxy.pac', {})).toBeUndefined();
+      expect(get).toHaveBeenCalledTimes(4);
+      get.mockClear();
+      get.mockResolvedValue({ status: 302, headers: {}, data: '' });
+      expect(await getPacScript('http://redirect-missing.example.test/proxy.pac', {})).toBeUndefined();
+      expect(get).toHaveBeenCalledTimes(1);
+      get.mockClear();
+      get.mockResolvedValue({ status: 302, headers: { location: 'file:///etc/passwd' }, data: '' });
+      expect(await getPacScript('http://redirect-protocol.example.test/proxy.pac', {})).toBeUndefined();
+      expect(get).toHaveBeenCalledTimes(1);
+    } finally {
+      get.mockRestore();
+    }
+  });
 
   it('separates TLS trust policies', async () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: 'script' });
@@ -66,7 +100,9 @@ describe('PAC download cache', () => {
       expect(agents.map(agent => agent.options.rejectUnauthorized)).toEqual([true, false, true]);
       expect(agents.map(agent => agent.options.ca)).toEqual(['ca-one', 'ca-one', 'ca-two']);
       for (const [, config] of get.mock.calls) {
-        expect(config).toMatchObject({ proxy: false, timeout: 5000, maxRedirects: 3, responseType: 'text' });
+        expect(config).toMatchObject({ proxy: false, maxRedirects: 0, responseType: 'text', transport: { request: expect.any(Function) } });
+        expect(config.timeout).toBeGreaterThan(0);
+        expect(config.timeout).toBeLessThanOrEqual(5000);
       }
     } finally {
       get.mockRestore();
