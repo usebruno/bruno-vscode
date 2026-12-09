@@ -15,7 +15,7 @@ import type { NetworkLogEntry } from '@bruno-types';
 import { getCookieStringForUrl, saveCookies } from '../../utils/cookies';
 import { preferencesUtil } from '../../store/preferences';
 import { safeStringifyJSON } from '../../utils/common';
-import { MultipartField, createFormData, formatMultipartData } from '../../utils/form-data';
+import { MultipartField, createFormData, formatMultipartData, releaseFormData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage, type ConnectionLogOptions } from './connection-log';
 import { createRequestDeadline, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
@@ -170,6 +170,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
 
   const instance = axios.create(config);
   const agents = new Map<string, ReturnType<typeof createRequestAgent>>();
+  const multipartForms = new Set<FormData>();
   let systemProxyConfig: Promise<SystemProxyConfig> | undefined;
 
   const logResponseHeaders = (headers: Record<string, unknown>, elapsedMs: number): void => {
@@ -183,6 +184,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
   const shouldStoreCookies = () => !disableCookies && preferencesUtil.shouldStoreCookies();
 
   instance.interceptors.request.use(async (requestConfig: InternalAxiosRequestConfig) => {
+    if (requestConfig.data instanceof FormData) multipartForms.add(requestConfig.data);
     const startTime = Date.now();
     const timeoutPolicy = { timeoutErrorMessage: requestConfig.timeoutErrorMessage, transitional: requestConfig.transitional };
     const deadline = createRequestDeadline(requestConfig.timeout, timeoutPolicy);
@@ -410,6 +412,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
                   originalRequest._originalMultipartData as Array<{ name: string; type: string; value: string; contentType?: string }>,
                   originalRequest.collectionPath || collectionPath || ''
                 );
+                multipartForms.add(recreatedForm);
                 requestConfig.data = recreatedForm;
                 const formHeaders = recreatedForm.getHeaders();
                 Object.assign(requestConfig.headers || {}, formHeaders);
@@ -488,6 +491,8 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
       for (const agent of agents.values()) agent.destroy();
       agents.clear();
       defaultHttpsAgent.destroy();
+      for (const form of multipartForms) releaseFormData(form);
+      multipartForms.clear();
     }
   });
 };
@@ -511,11 +516,16 @@ const makeRequest = async (
   instanceOptions: AxiosInstanceOptions = {}
 ): Promise<AxiosResponse> => {
   const instance = createAxiosInstance(instanceOptions);
+  const dispose = () => {
+    instance.dispose();
+    // Cover an Axios configuration error before the request interceptor runs.
+    releaseFormData(config.data);
+  };
   const disposeAfterBody = (data: unknown): void => {
     if (data instanceof Readable) {
-      void finished(data, { cleanup: true }).then(instance.dispose, instance.dispose);
+      void finished(data, { cleanup: true }).then(dispose, dispose);
     } else {
-      instance.dispose();
+      dispose();
     }
   };
   try {

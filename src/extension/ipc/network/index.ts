@@ -18,7 +18,7 @@ import { resolveAwsV4Credentials, addAwsV4Interceptor, AwsV4Config } from './aws
 import { saveCancelToken, deleteCancelToken, cancelTokens } from '../../utils/cancel-token';
 import { cookiesStore } from '../../store/cookies';
 import { getCookieStringForUrl, saveCookies } from '../../utils/cookies';
-import { createFormData, formatMultipartData } from '../../utils/form-data';
+import { createFormData, formatMultipartData, releaseFormData } from '../../utils/form-data';
 import { readFileBody, getSelectedFileBodyEntry, DEFAULT_FILE_BODY_CONTENT_TYPE } from '../../utils/file-body';
 import { safeStringifyJSON } from '../../utils/common';
 import { getPreferences, preferencesUtil } from '../../store/preferences';
@@ -327,6 +327,7 @@ const executeRequest = async (
   const timeline: NetworkLogEntry[] = [];
   let requestSent: RequestSent | undefined;
   let axiosInstance: ReturnType<typeof createAxiosInstance> | undefined;
+  let multipartForm: ReturnType<typeof createFormData> | undefined;
 
   const cancelTokenUid = context.cancelTokenUid || uuidv4();
   const existingController = cancelTokens[cancelTokenUid];
@@ -423,9 +424,9 @@ const executeRequest = async (
         value: f.value,
         contentType: f.contentType
       }));
-      const formData = createFormData(multipartFields, context.collectionPath);
-      preparedRequest.data = formData;
-      const formHeaders = formData.getHeaders();
+      multipartForm = createFormData(multipartFields, context.collectionPath);
+      preparedRequest.data = multipartForm;
+      const formHeaders = multipartForm.getHeaders();
       preparedRequest.headers = { ...preparedRequest.headers, ...formHeaders };
       (preparedRequest as unknown as { _originalMultipartData?: unknown })._originalMultipartData = multipartFields;
       (preparedRequest as unknown as { collectionPath?: string }).collectionPath = context.collectionPath;
@@ -654,6 +655,8 @@ const executeRequest = async (
     return networkErrorResult;
   } finally {
     axiosInstance?.dispose();
+    // Also cover failures before Axios is created or its interceptor runs.
+    releaseFormData(multipartForm);
     if (!existingController) {
       deleteCancelToken(cancelTokenUid);
     }
