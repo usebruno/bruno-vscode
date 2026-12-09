@@ -160,7 +160,9 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null): boolea
     if (suffix) {
       // Preserve Axios loopback alias matching for wildcard loopback names
       // without broadening dotted suffix rules or shorthand numeric patterns.
-      if (!dotted && isLoopback(host) && isLoopback(normalizeHost(pattern))) {
+      const literal = trimTrailingDots(pattern.toLowerCase());
+      const loopbackPattern = literal.includes(':') ? normalizeAddress(literal)?.address : literal;
+      if (!dotted && isLoopback(host) && loopbackPattern && isLoopback(loopbackPattern)) {
         return true;
       }
       // A suffix is a text pattern, not an IP address: e.g. *.0.0.1

@@ -5,7 +5,7 @@ import { createHash } from 'crypto';
 import { constants } from 'fs';
 import { open } from 'fs/promises';
 import { fileURLToPath } from 'url';
-import { monotonicNow } from './request-lifecycle';
+import { createRequestDeadline, monotonicNow, waitForProxyResolution } from './request-lifecycle';
 
 // Match the shared resolver's download timeout, redirect limit and cache TTL.
 // Bound retained entries; a rejected download is never cached.
@@ -23,7 +23,9 @@ const readLocalPac = async (source: string, signal: AbortSignal): Promise<string
   const flags = constants.O_RDONLY | (process.platform === 'win32' ? 0 : constants.O_NONBLOCK);
   const handle = await open(fileURLToPath(source), flags);
   try {
+    signal.throwIfAborted();
     const stat = await handle.stat();
+    signal.throwIfAborted();
     if (!stat.isFile() || stat.size > MAX_PAC_SCRIPT_BYTES) {
       return undefined;
     }
@@ -77,7 +79,12 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
         // Bound file reads, DNS, connection establishment, response body and redirects.
         const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
         if (source.startsWith('file://')) {
-          return await readLocalPac(source, signal);
+          // Filesystem operations themselves may not be abortable (e.g. a
+          // stalled remote mount). Bound the shared result; readLocalPac
+          // still owns and closes any handle when the pending operation ends.
+          return await waitForProxyResolution(
+            () => readLocalPac(source, signal), signal, createRequestDeadline(DOWNLOAD_TIMEOUT_MS)
+          );
         }
         // An HTTP PAC source can redirect to HTTPS. Configure trust before
         // the first request so every HTTPS hop uses the same policy.

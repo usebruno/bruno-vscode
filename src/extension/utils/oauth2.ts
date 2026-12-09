@@ -158,6 +158,7 @@ const fetchTokenFromUrl = async (
   let instance: ReturnType<typeof createAxiosInstance> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutController = new AbortController();
+  let httpError: AxiosError | undefined;
 
   try {
     const configuredTimeout = preferencesUtil.getRequestTimeout();
@@ -176,12 +177,11 @@ const fetchTokenFromUrl = async (
     });
     const config: AxiosRequestConfig = { ...requestConfig, timeout: Math.ceil(remainingRequestTime(deadline)), signal };
     let response: AxiosResponse;
-    let httpError: AxiosError | undefined;
     try {
       response = await waitForProxyResolution(() => instance!(config), signal, deadline);
     } catch (error) {
       httpError = error as AxiosError;
-      if (!httpError.response) {
+      if (!httpError?.response) {
         throw error;
       }
       response = httpError.response;
@@ -215,14 +215,15 @@ const fetchTokenFromUrl = async (
       completed: true
     };
   } catch (error: unknown) {
-    const axiosError = (timeoutController.signal.aborted ? timeoutController.signal.reason : error) as AxiosError;
-    // The monotonic wait may expire just before the abort timer runs. Stop
-    // the underlying Axios request in that case as well, before disposal.
+    const failure = (timeoutController.signal.aborted ? timeoutController.signal.reason : error) as AxiosError;
+    // Stop a pending upload on timeout, but retain a complete server rejection
+    // for classification (especially invalid_grant on a refresh request).
     if (!timeoutController.signal.aborted &&
-        (axiosError?.code === AxiosError.ECONNABORTED || axiosError?.code === AxiosError.ETIMEDOUT)) {
-      timeoutController.abort(axiosError);
+        (failure?.code === AxiosError.ECONNABORTED || failure?.code === AxiosError.ETIMEDOUT)) {
+      timeoutController.abort(failure);
     }
-    if (axiosError.response) {
+    const axiosError = httpError?.response ? httpError : failure;
+    if (axiosError?.response) {
       const errorData = safeParseJSONBuffer(axiosError.response.data);
       requestDetails = {
         request: {
@@ -243,7 +244,8 @@ const fetchTokenFromUrl = async (
         fromCache: false,
         completed: true
       };
-      parsedResponseData = errorData;
+      // Error responses must never be accepted as successful credentials.
+      parsedResponseData = errorData?.error ? errorData : null;
     } else {
       requestDetails = {
         request: {

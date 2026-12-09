@@ -182,6 +182,30 @@ describe('waitForOutgoingRequest', () => {
     }
   });
 
+  it.each([99, 101])('records the upload finish outcome at %dms even when consumed later', async (elapsed) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request } = pendingRequest();
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request, deadline);
+      await vi.advanceTimersByTimeAsync(elapsed);
+      Object.defineProperty(request, 'writableFinished', { value: true });
+      request.emit('finish');
+      await vi.advanceTimersByTimeAsync(200);
+      const timeline: NetworkLogEntry[] = [];
+      await waitForResponseUpload(request, undefined, timeline);
+      if (elapsed > 100) {
+        expect(timeline).toContainEqual(expect.objectContaining({
+          type: 'error', message: 'Request upload: timeout of 100ms exceeded'
+        }));
+      } else {
+        expect(timeline).toEqual([]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not reject an already completed upload after the deadline', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
     try {

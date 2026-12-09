@@ -6,6 +6,8 @@ import type { AddressInfo } from 'net';
 import { proxyTestTls } from './proxy-test-tls.fixture';
 import { getPacScript, MAX_PAC_SCRIPT_BYTES } from './pac-script-cache';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
+import * as fsPromises from 'fs/promises';
+import { once } from 'events';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -41,16 +43,18 @@ describe('PAC download cache', () => {
     // Mimic VS Code replacing the caller's agent without carrying its TLS options.
     const replacementAgent = new https.Agent();
     const request = https.request;
-    const replacement = vi.spyOn(https, 'request').mockImplementation(((options: https.RequestOptions, callback: (response: http.IncomingMessage) => void) =>
-      request({ ...options, agent: replacementAgent }, callback)) as typeof https.request);
     const secure = https.createServer(proxyTestTls, (_req, res) => res.end(script));
     const plain = http.createServer((_req, res) => {
       res.writeHead(302, { Location: 'https://127.0.0.1:' + (secure.address() as AddressInfo).port + '/proxy.pac' });
       res.end();
     });
-    await new Promise<void>((resolve) => secure.listen(0, '127.0.0.1', resolve));
+    const replacement = vi.spyOn(https, 'request').mockImplementation(((options: https.RequestOptions, callback: (response: http.IncomingMessage) => void) =>
+      request({ ...options, agent: replacementAgent }, callback)) as typeof https.request);
     try {
-      await new Promise<void>((resolve) => plain.listen(0, '127.0.0.1', resolve));
+      secure.listen(0, '127.0.0.1');
+      await once(secure, 'listening');
+      plain.listen(0, '127.0.0.1');
+      await once(plain, 'listening');
       const source = 'http://127.0.0.1:' + (plain.address() as AddressInfo).port + '/proxy.pac';
       expect(await getPacScript(source, { rejectUnauthorized: true })).toBeUndefined();
       expect(await getPacScript(source, { rejectUnauthorized: true, ca: proxyTestTls.cert })).toBe(script);
@@ -69,10 +73,8 @@ describe('PAC download cache', () => {
       replacementAgent.destroy();
       plain.closeAllConnections();
       secure.closeAllConnections();
-      await Promise.all([
-        new Promise<void>((resolve) => plain.close(() => resolve())),
-        new Promise<void>((resolve) => secure.close(() => resolve()))
-      ]);
+      await Promise.all([plain, secure].filter((server) => server.listening).map((server) =>
+        new Promise<void>((resolve) => server.close(() => resolve()))));
     }
   }, 10000);
 
@@ -166,6 +168,33 @@ describe('PAC download cache', () => {
     }
   }, 5000);
 
+  it('bounds a stalled local read and closes the handle after late settlement', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    let finishRead!: (value: { bytesRead: number; buffer: Buffer }) => void;
+    const read = vi.fn(() => new Promise<{ bytesRead: number; buffer: Buffer }>((resolve) => {
+      finishRead = resolve;
+    }));
+    const close = vi.fn(async () => undefined);
+    const open = vi.spyOn(fsPromises, 'open').mockResolvedValue({
+      stat: async () => ({ isFile: () => true, size: 0 }), read, close
+    } as unknown as Awaited<ReturnType<typeof fsPromises.open>>);
+    try {
+      const pending = getPacScript(pathToFileURL(join(tmpdir(), 'bruno-stalled-read.pac')).href, {});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(pending).resolves.toBeUndefined();
+      expect(close).not.toHaveBeenCalled();
+      finishRead({ bytesRead: 0, buffer: Buffer.alloc(0) });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      finishRead?.({ bytesRead: 0, buffer: Buffer.alloc(0) });
+      open.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('bounds local PAC bytes and retries an oversized file after correction', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-size-'));
     try {
@@ -211,6 +240,38 @@ describe('PAC download cache', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('closes an oversized streaming PAC response before the download deadline', async () => {
+    let requests = 0;
+    let closed = false;
+    const server = http.createServer((_req, res) => {
+      requests++;
+      if (requests === 1) {
+        res.once('close', () => {
+          closed = true;
+        });
+        res.write(Buffer.alloc(MAX_PAC_SCRIPT_BYTES + 1, 97));
+        // Deliberately do not end: the size limit must stop the client.
+      } else {
+        res.end('function FindProxyForURL() { return "DIRECT"; }');
+      }
+    });
+    try {
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const source = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/stream.pac';
+      const pending = getPacScript(source, {});
+      await vi.waitFor(() => expect(closed).toBe(true), { timeout: 3000 });
+      await expect(pending).resolves.toBeUndefined();
+      expect(await getPacScript(source, {})).toBe('function FindProxyForURL() { return "DIRECT"; }');
+      expect(requests).toBe(2);
+    } finally {
+      server.closeAllConnections();
+      if (server.listening) {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  }, 8000);
 
   it('separates TLS trust policies', async () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: 'script' });

@@ -753,8 +753,13 @@ describe('OAuth2 token upload lifecycle', () => {
     }
   });
 
-  test.each([200, 400])('times out a pending token upload after an early %i response', async (status) => {
+  test.each([200, 400])('keeps the correct refresh result after an early %i response and upload timeout', async (status) => {
     const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1500);
+    const read = vi.spyOn(oauth2Store, 'getCredentialsForCollection').mockReturnValue({
+      access_token: 'old-access', refresh_token: 'a'.repeat(16 * 1024 * 1024)
+    });
+    const clear = vi.spyOn(oauth2Store, 'clearCredentialsForCollection').mockReturnValue(undefined);
+    const update = vi.spyOn(oauth2Store, 'updateCredentialsForCollection').mockReturnValue(undefined);
     const sockets = new Set<import('net').Socket>();
     let responded = false;
     let incoming: http.IncomingMessage | undefined;
@@ -763,7 +768,7 @@ describe('OAuth2 token upload lifecycle', () => {
       req.once('data', () => {
         req.pause();
         responded = true;
-        const body = JSON.stringify(status === 200 ? { access_token: 'must-not-persist' } : { error: 'invalid_request' });
+        const body = JSON.stringify(status === 200 ? { access_token: 'must-not-persist' } : { error: 'invalid_grant' });
         res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Connection: 'keep-alive' });
         res.end(body);
       });
@@ -774,21 +779,28 @@ describe('OAuth2 token upload lifecycle', () => {
     });
     try {
       await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
-      const result = await getOAuth2TokenUsingClientCredentials({
-        request: { oauth2: { grantType: 'client_credentials',
+      const result = await refreshOauth2Token({
+        requestCopy: { oauth2: {
           accessTokenUrl: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/token',
-          clientId: 'id', scope: 'a'.repeat(16 * 1024 * 1024) } },
-        collectionUid: 'early-token-' + status, forceFetch: true
+          clientId: 'id' } },
+        collectionUid: 'early-token-' + status
       });
       expect(responded).toBe(true);
       expect(result.credentials).toBeNull();
-      expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+      expect(update).not.toHaveBeenCalled();
+      expect(clear).toHaveBeenCalledTimes(status === 400 ? 1 : 0);
+      expect(result.debugInfo?.data[0]).toMatchObject(status === 400
+        ? { response: { status: 400, data: { error: 'invalid_grant' } } }
+        : { response: { statusText: AxiosError.ECONNABORTED } });
       // Allow the peer to consume buffered TCP data and observe the client's
       // close; do not destroy server-side sockets before checking client cleanup.
       incoming?.resume();
       await vi.waitFor(() => expect(sockets.size).toBe(0), { timeout: 3000 });
     } finally {
       configuredTimeout.mockRestore();
+      read.mockRestore();
+      clear.mockRestore();
+      update.mockRestore();
       sockets.forEach((socket) => socket.destroy());
       await new Promise<void>((resolve) => local.close(() => resolve()));
     }

@@ -44,47 +44,79 @@ const { getSystemProxy, getHttpHttpsAgents } = require('@usebruno/requests') as 
   }) => Promise<SharedAgents>;
 };
 
-/**
- * Restore the Axios destination-scheme default only for scheme-less HTTPS
- * environment values. Shared discovery otherwise owns precedence and OS
- * endpoints, which default to HTTP when their transport is unspecified.
- */
 const SYSTEM_PROXY_TTL_MS = 30_000;
-type SystemProxyEntry = { key: string; expiresAt: number; result: Promise<SystemProxyConfig> };
+type SystemProxyEntry = { key: string; expiresAt: number; result: Promise<SystemProxyConfig>; snapshot?: SystemProxyConfig };
 let discovery: SystemProxyEntry | undefined;
+let lastSystem: Pick<SystemProxyConfig, 'pac_url' | 'no_proxy'> | undefined;
 
-export const getSystemProxyConfig = (): Promise<SystemProxyConfig> => {
-  // The public shared API returns merged OS/environment settings, not raw OS
-  // discovery. Cache that snapshot only for unchanged environment values.
-  // Hash the key so credentials are not duplicated in a cache identifier.
+const environmentProxy = (values: Array<string | undefined>, protocol: 'http' | 'https'): string | undefined => {
+  const value = values.map((candidate) => candidate?.trim()).find(Boolean);
+  if (!value) {
+    return undefined;
+  }
+
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : protocol + '://' + value;
+};
+
+/**
+ * UI callers await the complete shared snapshot. A request with a usable
+ * environment endpoint need not wait for a cold OS lookup: use that explicit
+ * configuration provisionally until discovery completes. Never override a
+ * previously discovered PAC with this shortcut. Re-evaluate on the next hop.
+ */
+export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> => {
   const { http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY } = process.env;
   const key = createHash('sha256').update(JSON.stringify([
     http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY
   ])).digest('hex');
-  if (discovery?.key === key && discovery.expiresAt > monotonicNow()) {
-    return discovery.result;
+  const environment = {
+    http_proxy: environmentProxy([http_proxy, HTTP_PROXY, all_proxy, ALL_PROXY], 'http'),
+    https_proxy: environmentProxy([https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY], 'https'),
+    no_proxy: no_proxy?.trim() || NO_PROXY?.trim()
+  };
+  if (!discovery || discovery.key !== key || discovery.expiresAt <= monotonicNow()) {
+    const entry: SystemProxyEntry = {
+      key, expiresAt: Infinity,
+      result: getSystemProxy().then((system) => {
+        // The shared resolver merges the untrimmed environment before OS
+        // settings. Correct that result without mutating process.env.
+        const snapshot = {
+          ...system,
+          http_proxy: environment.http_proxy || (http_proxy || HTTP_PROXY || all_proxy || ALL_PROXY ? null : system.http_proxy),
+          https_proxy: environment.https_proxy || (https_proxy || HTTPS_PROXY || all_proxy || ALL_PROXY ? null : system.https_proxy),
+          no_proxy: environment.no_proxy || (no_proxy || NO_PROXY ? null : system.no_proxy)
+        };
+        entry.snapshot = snapshot;
+        entry.expiresAt = monotonicNow() + SYSTEM_PROXY_TTL_MS;
+        if (discovery === entry) {
+          // Retain only OS-derived data, not a previous environment's bypass
+          // list. Removing NO_PROXY must take effect on the very next request.
+          lastSystem = { pac_url: system.pac_url, no_proxy: no_proxy || NO_PROXY ? undefined : system.no_proxy };
+        }
+
+        return snapshot;
+      }, (error) => {
+        if (discovery === entry) {
+          discovery = undefined;
+        }
+        throw error;
+      })
+    };
+    discovery = entry;
+    // A request may take the provisional path; observe discovery rejection
+    // even if nobody awaits the refresh.
+    void entry.result.catch(() => undefined);
+  }
+  const endpoint = target?.protocol === 'https:' ? environment.https_proxy : environment.http_proxy;
+  if (target && endpoint && !discovery.snapshot && !lastSystem?.pac_url) {
+    return Promise.resolve({
+      ...environment,
+      no_proxy: environment.no_proxy || lastSystem?.no_proxy,
+      source: 'environment-pending'
+    });
   }
 
-  const raw = https_proxy || HTTPS_PROXY || all_proxy || ALL_PROXY;
-  const entry: SystemProxyEntry = {
-    key, expiresAt: Infinity,
-    result: getSystemProxy().then((system) => {
-      entry.expiresAt = monotonicNow() + SYSTEM_PROXY_TTL_MS;
-      if (raw && !/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) && system.https_proxy === 'http://' + raw) {
-        return { ...system, https_proxy: 'https://' + raw };
-      }
-
-      return system;
-    }, (error) => {
-      if (discovery === entry) {
-        discovery = undefined;
-      }
-      throw error;
-    })
-  };
-  discovery = entry;
-
-  return entry.result;
+  return discovery.result;
 };
 
 const normalizeBypass = (value?: string | string[]): string =>

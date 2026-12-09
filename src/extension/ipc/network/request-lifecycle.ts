@@ -157,7 +157,10 @@ export const observeOutgoingRequest = (request: ClientRequest, deadline?: Reques
       settledUploads.add(request);
       resolve(error);
     };
-    const onFinish = () => settle();
+    const onFinish = () => {
+      const budget = outgoingDeadlines.get(request);
+      settle(budget && requestTimeLeft(budget) <= 0 ? requestTimeoutError(budget.timeout, budget.policy) : undefined);
+    };
     const onError = (error: Error) => settle(error);
     // If close wins before the observed finish event, buffered bytes may
     // have been discarded even if writableFinished later reads as true.

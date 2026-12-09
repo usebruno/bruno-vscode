@@ -210,7 +210,15 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     const isNetworkTarget = target && (target.protocol === 'http:' || target.protocol === 'https:');
     // Discover the system configuration once for this request chain, then resolve each hop.
     const system = isNetworkTarget && proxyMode === 'system'
-      ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig().catch((error) => {
+      ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(target).then((snapshot) => {
+          // A provisional environment route must not hide a PAC or a route
+          // for another scheme discovered before a redirect or auth retry.
+          if (snapshot.source === 'environment-pending') {
+            systemProxyConfig = undefined;
+          }
+
+          return snapshot;
+        }, (error) => {
           systemProxyConfig = undefined;
           throw error;
         }), requestConfig.signal, deadline)
@@ -221,8 +229,19 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
           requestConfig.signal, deadline
         )
       : undefined;
+    const previousRoute = managedTransports.get(requestConfig.transport?.request);
     if (target && route && route.kind !== 'vscode-managed') {
       const proxy = route.kind === 'proxy' ? route.url : undefined;
+      const forwardProxy = proxy && target.protocol === 'http:' && !proxy.protocol.startsWith('socks');
+      const endpointPort = proxy && (Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : proxy.protocol.startsWith('socks') ? 1080 : 80));
+      // Only a forward HTTP proxy receives request headers as proxy headers.
+      // Never forward a saved header to a different proxy on a retry/redirect.
+      if (!forwardProxy || (previousRoute && (!previousRoute.forwardProxyOrigin ||
+          previousRoute.proxyEndpoint?.host !== proxy.hostname ||
+          previousRoute.proxyEndpoint?.port !== endpointPort ||
+          previousRoute.proxyEndpoint?.secure !== (proxy.protocol === 'https:')))) {
+        requestConfig.headers.delete('Proxy-Authorization');
+      }
       const cacheKey = target.protocol + '|' + (proxy?.href || '');
       let agent = agents.get(cacheKey);
       if (!agent) {
@@ -245,10 +264,10 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
         tlsOptions,
         useExplicitAgent: true,
         destinationHostname: target.hostname,
-        forwardProxyOrigin: proxy && target.protocol === 'http:' && !proxy.protocol.startsWith('socks') ? target.origin : undefined,
+        forwardProxyOrigin: forwardProxy ? target.origin : undefined,
         proxyEndpoint: proxy ? {
           host: proxy.hostname,
-          port: Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : proxy.protocol.startsWith('socks') ? 1080 : 80),
+          port: endpointPort,
           secure: proxy.protocol === 'https:'
         } : undefined
       });
@@ -259,8 +278,8 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     if (!route || route.kind === 'vscode-managed') {
       // Redirects and auth retries copy the previous Axios config. An explicit
       // agent from an earlier hop must not escape into the VS Code-managed path.
-      const previousTransport = requestConfig.transport?.request;
-      if (previousTransport && managedTransports.get(previousTransport)?.useExplicitAgent) {
+      if (previousRoute?.useExplicitAgent) {
+        requestConfig.headers.delete('Proxy-Authorization');
         requestConfig.httpAgent = undefined;
         requestConfig.httpsAgent = defaultHttpsAgent;
       }

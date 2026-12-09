@@ -473,12 +473,12 @@ describe('logConnection', () => {
     }
   });
 
-  it('rejects late response headers even before the timeout callback runs', () => {
+  it.each([true, false])('rejects late response headers before the timeout callback (upload finished=%s)', (writableFinished) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     const recorder = createRecorder();
     const transport = createConnectionLoggingTransport({ log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100 });
-    const request = createClientRequest({}, { destroy: vi.fn(), writableFinished: true });
+    const request = createClientRequest({}, { destroy: vi.fn(), writableFinished });
     const response = { destroy: vi.fn() } as unknown as http.IncomingMessage;
     const callback = vi.fn();
     let deliver!: (response: http.IncomingMessage) => void;

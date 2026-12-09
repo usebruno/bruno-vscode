@@ -237,14 +237,14 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const onResponse = (response: http.IncomingMessage) => {
       // A response can arrive while an upload is still blocked on backpressure.
       // Keep the existing deadline until both sending and response headers finish.
-      if (request.writableFinished) {
-        if (deadline && requestTimeLeft(deadline) <= 0) {
-          clearRequestTimeout?.();
-          request.destroy(requestTimeoutError(deadline.timeout, deadline.policy));
-          response.destroy();
+      if (deadline && requestTimeLeft(deadline) <= 0) {
+        clearRequestTimeout?.();
+        request.destroy(requestTimeoutError(deadline.timeout, deadline.policy));
+        response.destroy();
 
-          return;
-        }
+        return;
+      }
+      if (request.writableFinished) {
         clearRequestTimeout?.();
       } else {
         request.once('finish', () => clearRequestTimeout?.());

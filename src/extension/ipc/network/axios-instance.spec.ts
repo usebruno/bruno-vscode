@@ -9,6 +9,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import tls from 'tls';
 import { format } from 'util';
+import { once } from 'events';
 import { proxyTestTls, destinationTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
@@ -540,6 +541,25 @@ describe('axios-instance connection log', () => {
       await expect(instance.get(baseUrl, { adapter })).resolves.toMatchObject({ status: 200 });
       expect(discovery).toHaveBeenCalledTimes(2);
       expect(adapter).toHaveBeenCalledTimes(2);
+    } finally {
+      instance.dispose();
+      discovery.mockRestore();
+    }
+  });
+
+  it('refreshes a provisional environment snapshot on a redirect', async () => {
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig')
+      .mockResolvedValueOnce({ http_proxy: 'http://proxy.test:8080', source: 'environment-pending' })
+      .mockResolvedValueOnce({ https_proxy: 'http://next-proxy.test:8080' });
+    const instance = createAxiosInstance({ proxyMode: 'system' });
+    const adapter = vi.fn(createStubAdapter([
+      { status: 302, headers: { location: 'https://next.test/' } }, { status: 200 }
+    ]));
+    try {
+      await instance.get('http://first.test/', { adapter });
+      expect(discovery).toHaveBeenCalledTimes(2);
+      expect(adapter.mock.calls[1][0].httpsAgent).toBeDefined();
+      expect(adapter.mock.calls[1][0].httpsAgent.proxy.hostname).toBe('next-proxy.test');
     } finally {
       instance.dispose();
       discovery.mockRestore();
@@ -1208,27 +1228,30 @@ describe('axios-instance connection log', () => {
   it('refreshes the deadline on an NTLM authentication retry without replacing the route', async () => {
     const sockets = new Set<net.Socket>();
     const observed: Array<{ socket: net.Socket; authorization?: string }> = [];
+    let elapsed = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
     const server = http.createServer((req, res) => {
       observed.push({ socket: req.socket, authorization: req.headers.authorization });
-      // The first response and the authentication retry each fit inside the
-      // per-hop timeout, but together exceed it.
-      setTimeout(() => {
-        if (!req.headers.authorization) {
-          res.writeHead(401, { 'WWW-Authenticate': 'NTLM', 'Content-Length': 0 });
-          res.end();
-        } else {
-          res.writeHead(200, { 'Content-Length': 2 });
-          res.end('ok');
-        }
-      }, 650);
+      // Each dispatched attempt consumes 650ms of controlled monotonic time.
+      // Together they exceed 1100ms without waiting on wall-clock timers.
+      elapsed += 650;
+      if (!req.headers.authorization) {
+        res.writeHead(401, { 'WWW-Authenticate': 'NTLM', 'Content-Length': 0 });
+        res.end();
+      } else {
+        res.writeHead(200, { 'Content-Length': 2 });
+        res.end('ok');
+      }
     });
     server.on('connection', (socket) => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    let instance: ReturnType<typeof createAxiosInstance> | undefined;
     try {
-      const instance = createAxiosInstance({
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      instance = createAxiosInstance({
         proxyMode: 'off',
         ntlmConfig: { username: 'user', password: 'pass' }
       });
@@ -1241,9 +1264,14 @@ describe('axios-instance connection log', () => {
       expect(observed).toHaveLength(2);
       expect(observed[1].authorization).toMatch(/^NTLM /);
       expect(observed[1].socket).toBe(observed[0].socket);
+      expect(elapsed).toBe(1300);
     } finally {
+      instance?.dispose();
+      clock.mockRestore();
       sockets.forEach((socket) => socket.destroy());
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (server.listening) {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     }
   }, 6000);
 
@@ -1287,30 +1315,54 @@ describe('axios-instance connection log', () => {
   });
 
   it('re-evaluates the bypass list for a redirected request', async () => {
-    const direct = http.createServer((_req, res) => res.end('direct'));
-    await new Promise<void>((resolve) => direct.listen(0, '127.0.0.1', resolve));
-    const directPort = (direct.address() as { port: number }).port;
-    const proxy = http.createServer((_req, res) => {
+    const directHeaders: Array<string | undefined> = [];
+    const proxyHeaders: Array<string | undefined> = [];
+    const direct = http.createServer((req, res) => {
+      directHeaders.push(req.headers['proxy-authorization']);
+      res.end('direct');
+    });
+    const proxy = http.createServer((req, res) => {
+      proxyHeaders.push(req.headers['proxy-authorization']);
+      const directPort = (direct.address() as net.AddressInfo).port;
       res.writeHead(302, { location: `http://127.0.0.1:${directPort}/target` });
       res.end();
     });
-    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    let instance: ReturnType<typeof createAxiosInstance> | undefined;
     try {
-      const instance = createAxiosInstance({
+      direct.listen(0, '127.0.0.1');
+      await once(direct, 'listening');
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      instance = createAxiosInstance({
         proxyMode: 'on',
         proxyConfig: { hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port, bypassProxy: '127.0.0.1' }
       });
-      const response = await instance.request({ url: 'http://api.example.com/redirect', method: 'get' });
+      const credential = 'Basic ' + Buffer.from('proxy-user:proxy-pass').toString('base64');
+      const response = await instance.request({
+        url: 'http://api.example.com/redirect', method: 'get', headers: { 'pRoXy-AuThOrIzAtIoN': credential }
+      });
       const chunks: Buffer[] = [];
       for await (const chunk of response.data as Readable) {
         chunks.push(Buffer.from(chunk));
       }
       expect(Buffer.concat(chunks).toString()).toBe('direct');
+      expect(proxyHeaders).toEqual([credential]);
+      expect(directHeaders).toEqual([undefined]);
+      const standalone = await instance.get('http://127.0.0.1:' + (direct.address() as net.AddressInfo).port, {
+        headers: { 'Proxy-Authorization': credential }
+      });
+      for await (const _chunk of standalone.data as Readable) {
+        // Wait for the direct response before disposal.
+      }
+      expect(directHeaders).toEqual([undefined, undefined]);
     } finally {
-      proxy.close();
-      proxy.closeAllConnections?.();
-      direct.close();
-      direct.closeAllConnections?.();
+      instance?.dispose();
+      for (const fixture of [proxy, direct]) {
+        fixture.closeAllConnections();
+        if (fixture.listening) {
+          await new Promise<void>((resolve) => fixture.close(() => resolve()));
+        }
+      }
     }
   });
 
@@ -1322,7 +1374,7 @@ describe('axios-instance connection log', () => {
       enable: (names: string) => void;
       log: (...args: unknown[]) => void;
     };
-    const previous = debug.disable();
+    let previous: string | undefined;
     const previousLog = debug.log;
     const messages: string[] = [];
     const observed: Array<string | undefined> = [];
@@ -1343,14 +1395,17 @@ describe('axios-instance connection log', () => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
-    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
-    debug.log = (...args) => { messages.push(format(...args)); };
-    debug.enable('http-proxy-agent,https-proxy-agent,https-proxy-agent:*');
-    const username = 'test-proxy-user@local';
-    const password = 'test-proxy-password:secret';
-    const credential = 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
+    let instance: ReturnType<typeof createAxiosInstance> | undefined;
     try {
-      const instance = createAxiosInstance({
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      previous = debug.disable();
+      debug.log = (...args) => { messages.push(format(...args)); };
+      debug.enable('http-proxy-agent,https-proxy-agent,https-proxy-agent:*');
+      const username = 'test-proxy-user@local';
+      const password = 'test-proxy-password:secret';
+      const credential = 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
+      instance = createAxiosInstance({
         proxyMode: 'on',
         httpsAgentOptions: { rejectUnauthorized: false },
         proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port,
@@ -1368,11 +1423,16 @@ describe('axios-instance connection log', () => {
         expect(output).not.toContain(secret);
       }
     } finally {
-      debug.disable();
-      debug.enable(previous);
-      debug.log = previousLog;
+      instance?.dispose();
+      if (previous !== undefined) {
+        debug.disable();
+        debug.enable(previous);
+        debug.log = previousLog;
+      }
       sockets.forEach((socket) => socket.destroy());
-      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      if (proxy.listening) {
+        await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      }
     }
   }, 6000);
 

@@ -54,18 +54,21 @@ describe('proxy routing using the shared requests package', () => {
       vi.stubEnv(httpsKey, 'secure.example:8443');
       vi.stubEnv(allKey, 'fallback.example:8888');
       const first = getSystemProxyConfig();
+      const provisional = getSystemProxyConfig(new URL('https://example.test'));
+      expect(provisional).not.toBe(first);
+      expect(await provisional).toMatchObject({ https_proxy: 'https://secure.example:8443', source: 'environment-pending' });
       expect(getSystemProxyConfig()).toBe(first);
       let system = await first;
       expect(getSystemProxyConfig()).toBe(first);
       expect(system.http_proxy).toBe('http://plain.example:8080');
       expect(system.https_proxy).toBe('https://secure.example:8443');
 
-      vi.stubEnv(httpsKey, 'http://secure.example:8443');
+      vi.stubEnv(httpsKey, ' http://secure.example:8443 ');
       system = await getSystemProxyConfig();
       expect(system.https_proxy).toBe('http://secure.example:8443');
 
-      vi.stubEnv('http_proxy', '');
-      vi.stubEnv(httpsKey, '');
+      vi.stubEnv('http_proxy', '   ');
+      vi.stubEnv(httpsKey, '   ');
       system = await getSystemProxyConfig();
       expect(system.http_proxy).toBe('http://fallback.example:8888');
       expect(system.https_proxy).toBe('https://fallback.example:8888');
@@ -191,6 +194,9 @@ describe('proxy routing using the shared requests package', () => {
       ['http://10.20.1.2/', '10.20.0.0./16', false],
       ['http://10.20.1.2/', '10.20.0.0/016', false],
       ['http://[::1]/', '[::1]:bad', false],
+      ['http://127.0.0.2/', '*127.1', false],
+      ['http://127.0.0.2/', '127.1', true],
+      ['http://127.0.0.2/', '*0177.0.0.1', false],
       ['http://127.0.0.2:8080/', '*localhost:8080', true],
       ['http://127.0.0.2:8081/', '*localhost:8080', false],
       ['http://[::1]/', '*127.0.0.1', true],
