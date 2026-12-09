@@ -12,21 +12,6 @@
                 "${workspaceFolder}/dist/**/*.js"
             ],
             "sourceMaps": true
-        },
-        {
-            "name": "Run Bruno Extension (Native Components)",
-            "type": "extensionHost",
-            "request": "launch",
-            "args": [
-                "--extensionDevelopmentPath=${workspaceFolder}"
-            ],
-            "outFiles": [
-                "${workspaceFolder}/dist/**/*.js"
-            ],
-            "sourceMaps": true,
-            "env": {
-                "NATIVE_COMPONENTS": "true"
-            }
         }
     ]
 }
