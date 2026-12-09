@@ -31,7 +31,10 @@ describe('proxy routing using the shared requests package', () => {
       vi.stubEnv('http_proxy', 'plain.example:8080');
       vi.stubEnv(httpsKey, 'secure.example:8443');
       vi.stubEnv(allKey, 'fallback.example:8888');
-      let system = await getSystemProxyConfig();
+      const first = getSystemProxyConfig();
+      expect(getSystemProxyConfig()).toBe(first);
+      let system = await first;
+      expect(getSystemProxyConfig()).toBe(first);
       expect(system.http_proxy).toBe('http://plain.example:8080');
       expect(system.https_proxy).toBe('https://secure.example:8443');
 
@@ -166,6 +169,10 @@ describe('proxy routing using the shared requests package', () => {
       ['http://10.20.1.2/', '10.20.0.0./16', false],
       ['http://10.20.1.2/', '10.20.0.0/016', false],
       ['http://[::1]/', '[::1]:bad', false],
+      ['http://127.0.0.2:8080/', '*localhost:8080', true],
+      ['http://127.0.0.2:8081/', '*localhost:8080', false],
+      ['http://[::1]/', '*127.0.0.1', true],
+      ['http://127.0.0.2/', '*.localhost', false],
       ['http://127.0.0.1/', '*.0.0.1', true],
       ['http://127.0.0.2/', '*.0.0.1', false],
       ['http://[::1]/', '*[::1]', true],
@@ -430,6 +437,20 @@ describe('proxy routing using the shared requests package', () => {
         }
       }
     }
+  });
+
+  it.each(['http://proxy.example:8080/proxy.pac', 'http://proxy.example:8080/?q=1', 'http://proxy.example:8080/#fragment'])(
+    'rejects non-authority system proxy endpoint %s', async (endpoint) => {
+      await expect(resolveProxyRoute(new URL('https://example.test'), 'system', undefined, {
+        https_proxy: endpoint
+      })).rejects.toMatchObject({ message: 'Invalid proxy configuration' });
+    }
+  );
+
+  it('does not reinterpret a long internal run of dots as a valid bypass suffix', async () => {
+    const system = { https_proxy: 'http://proxy.example:8080', no_proxy: '*localhost' + '.'.repeat(32_768) + 'invalid' };
+    const route = await resolveProxyRoute(new URL('https://localhost'), 'system', undefined, system);
+    expect(route.kind).toBe('proxy');
   });
 
   it('rejects malformed proxies without including credentials in the error', async () => {

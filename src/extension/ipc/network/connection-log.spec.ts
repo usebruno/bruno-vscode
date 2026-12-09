@@ -383,6 +383,26 @@ describe('logConnection', () => {
     }
   });
 
+  it('does not expire a long transport timeout at 1ms', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const recorder = createRecorder();
+    const timeout = 2_147_483_647 + 100;
+    const transport = createConnectionLoggingTransport({ log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout });
+    const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
+    const httpSpy = vi.spyOn(http, 'request').mockReturnValue(stalled);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/' });
+      await vi.advanceTimersByTimeAsync(2_147_483_647);
+      expect(stalled.destroy).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(stalled.destroy).toHaveBeenCalledTimes(1);
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+    } finally {
+      httpSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('does not extend the deadline by time spent constructing the request', () => {
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     const recorder = createRecorder();

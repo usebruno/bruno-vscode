@@ -461,13 +461,13 @@ describe('axios-instance connection log', () => {
     await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
     try {
       const url = 'http://127.0.0.1:' + (local.address() as { port: number }).port;
-      const response = await makeRequest({ url }, { proxyMode: 'off' }).catch((error: AxiosError) => {
-        if (!error.response) {
-          throw error;
-        }
-
-        return error.response;
-      });
+      const pending = makeRequest({ url }, { proxyMode: 'off' });
+      if (status === 400) {
+        await expect(pending).rejects.toMatchObject({ response: { status: 400 } });
+      }
+      const response = status === 400
+        ? await pending.catch((error: AxiosError) => error.response!)
+        : await pending;
       expect(response.status).toBe(status);
       const chunks: Buffer[] = [];
       for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
@@ -959,7 +959,11 @@ describe('axios-instance connection log', () => {
       socket.on('error', () => undefined);
       socket.once('close', () => sockets.delete(socket));
     };
-    const origin = https.createServer(destinationTestTls, (_req, res) => res.end('ok'));
+    const hosts: Array<string | undefined> = [];
+    const origin = https.createServer(destinationTestTls, (req, res) => {
+      hosts.push(req.headers.host);
+      res.end('ok');
+    });
     origin.on('connection', track);
     origin.on('secureConnection', (socket) => sni.push(socket.servername));
     await new Promise<void>((resolve) => origin.listen(0, '127.0.0.1', resolve));
@@ -1023,8 +1027,11 @@ describe('axios-instance connection log', () => {
         proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as net.AddressInfo).port },
         httpsAgentOptions: { ca: destinationTestTls.cert, rejectUnauthorized: true }
       });
-      const request = async (host: string) => {
-        const response = await instance.request({ url: 'https://' + host + '/', timeout: 3000 });
+      const request = async (host: string, hostHeader?: string) => {
+        const response = await instance.request({
+          url: 'https://' + host + '/', timeout: 3000,
+          ...(hostHeader && { headers: { Host: hostHeader } })
+        });
         const chunks: Buffer[] = [];
         for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
 
@@ -1033,8 +1040,10 @@ describe('axios-instance connection log', () => {
       expect(await request('192.0.2.10')).toBe('ok');
       expect(sni).toEqual([false]);
       await expect(request('192.0.2.11')).rejects.toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
-      expect(await request('origin.example.test')).toBe('ok');
+      expect(await request('origin.example.test', 'virtual.example.test')).toBe('ok');
       expect(sni.at(-1)).toBe('origin.example.test');
+      expect(hosts.at(-1)).toBe('virtual.example.test');
+      await expect(request('wrong.example.test', 'origin.example.test')).rejects.toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
     } finally {
       sockets.forEach((socket) => socket.destroy());
       await Promise.all([
@@ -1431,15 +1440,14 @@ describe('multipart file stream lifecycle', () => {
         if (mode !== 'one-shot' && mode !== 'one-shot-error') {
           instance = createAxiosInstance(options);
         }
-        const response = await (instance ? instance.request(config) : makeRequest(config, options))
-          .catch((error: AxiosError) => {
-            if (!error.response) {
-              throw error;
-            }
-
-            return error.response;
-          });
         const expectedStatus = mode.startsWith('http-error') || mode === 'one-shot-error' || mode === 'preserve-400-timeout' ? 400 : 200;
+        const pending = instance ? instance.request(config) : makeRequest(config, options);
+        if (expectedStatus === 400) {
+          await expect(pending).rejects.toMatchObject({ response: { status: 400 } });
+        }
+        const response = expectedStatus === 400
+          ? await pending.catch((error: AxiosError) => error.response!)
+          : await pending;
         expect(response.status).toBe(expectedStatus);
         const chunks: Buffer[] = [];
         for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));

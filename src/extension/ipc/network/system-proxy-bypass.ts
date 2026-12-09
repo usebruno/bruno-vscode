@@ -42,19 +42,28 @@ const normalizeAddress = (value: string): Address | undefined => {
   return { address, family, mapped: false };
 };
 
+const trimTrailingDots = (value: string): string => {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '.') {
+    end--;
+  }
+
+  return value.slice(0, end);
+};
+
 const normalizeDomain = (value: string): string => {
-  const host = value.toLowerCase().replace(/\.+$/, '');
+  const host = trimTrailingDots(value.toLowerCase());
   if (!host || /[\s/:@?#\\%\[\]*]/.test(host)) {
     return '';
   }
 
   // Only IDNs need ASCII conversion. Applying it to ASCII numeric strings
   // would reinterpret invalid/single-component exclusions as IPv4 addresses.
-  return /[^\x00-\x7f]/.test(host) ? domainToASCII(host).replace(/\.+$/, '') : host;
+  return /[^\x00-\x7f]/.test(host) ? trimTrailingDots(domainToASCII(host)) : host;
 };
 
 const normalizeHost = (value: string): string => {
-  const host = value.toLowerCase().replace(/\.+$/, '');
+  const host = trimTrailingDots(value.toLowerCase());
   const ip = normalizeAddress(host);
 
   return ip ? ip.address : normalizeDomain(host);
@@ -142,6 +151,11 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null): boolea
     const pattern = parsed.host.startsWith('*') ? parsed.host.slice(1) : parsed.host;
     const dotted = pattern.startsWith('.');
     if (suffix) {
+      // Preserve Axios loopback alias matching for wildcard loopback names
+      // without broadening dotted suffix rules or shorthand numeric patterns.
+      if (!dotted && isLoopback(host) && isLoopback(normalizeHost(pattern))) {
+        return true;
+      }
       // A suffix is a text pattern, not an IP address: e.g. *.0.0.1
       // must not be rewritten as the shorthand address 0.0.0.1.
       // Keep literal IPv6 patterns exact instead of widening them into

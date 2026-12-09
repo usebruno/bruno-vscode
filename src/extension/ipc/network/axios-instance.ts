@@ -18,7 +18,7 @@ import { preferencesUtil } from '../../store/preferences';
 import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData, releaseFormData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage, type ConnectionLogOptions } from './connection-log';
-import { createRequestDeadline, waitForResponseUpload, waitForProxyResolution } from './request-lifecycle';
+import { createRequestDeadline, MAX_TIMER_DELAY_MS, waitForResponseUpload, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
 
@@ -32,7 +32,7 @@ const { addDigestInterceptor, handleNtlmRedirect } = require('@usebruno/requests
 const redirectResponseCodes = [301, 302, 303, 307, 308];
 
 /** Set per hop, so a redirect chain times each request. */
-type TimedRequestConfig = InternalAxiosRequestConfig & { metadata?: { startTime: number } };
+type TimedRequestConfig = InternalAxiosRequestConfig & { metadata?: { startTime: number; requestedTimeout?: number } };
 
 const getHttpVersion = (response: AxiosResponse): string | undefined =>
   (response.request as { res?: { httpVersion?: string } } | undefined)?.res?.httpVersion;
@@ -193,8 +193,9 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     }
     const startTime = Date.now();
     const timeoutPolicy = { timeoutErrorMessage: requestConfig.timeoutErrorMessage, transitional: requestConfig.transitional };
-    const deadline = createRequestDeadline(requestConfig.timeout, timeoutPolicy);
-    (requestConfig as TimedRequestConfig).metadata = { startTime };
+    const requestedTimeout = (requestConfig as TimedRequestConfig).metadata?.requestedTimeout ?? requestConfig.timeout;
+    const deadline = createRequestDeadline(requestedTimeout, timeoutPolicy);
+    (requestConfig as TimedRequestConfig).metadata = { startTime, requestedTimeout };
     requestConfig.headers['request-start-time'] = startTime;
 
     // Resolve against the final URL, not the original collection item. The same interceptor
@@ -227,7 +228,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
       // Keep the existing per-request TLS, timeout and logging behaviour.
       requestConfig.transport = makeTransport({
         log,
-        timeout: requestConfig.timeout,
+        timeout: requestedTimeout,
         deadline,
         timeoutPolicy,
         signal: requestConfig.signal,
@@ -235,6 +236,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
         proxyModeMessage: proxy ? proxyModeMessage + ' | ' + proxy.protocol + '//' + proxy.host : proxyModeMessage,
         tlsOptions,
         useExplicitAgent: true,
+        destinationHostname: target.hostname,
         forwardProxyOrigin: proxy && target.protocol === 'http:' && !proxy.protocol.startsWith('socks') ? target.origin : undefined,
         proxyEndpoint: proxy ? {
           host: proxy.hostname,
@@ -260,7 +262,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
       if (!requestConfig.transport || timeline || managedTransports.has(requestConfig.transport.request)) {
         const transport = makeTransport({
           log,
-          timeout: requestConfig.timeout,
+          timeout: requestedTimeout,
           deadline,
           timeoutPolicy,
           signal: requestConfig.signal,
@@ -270,6 +272,12 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
         });
         requestConfig.transport = transport;
       }
+    }
+
+    // Axios also arms a native socket inactivity timer. Its delay must not
+    // overflow even though our managed transport supports longer deadlines.
+    if (requestedTimeout != null && requestedTimeout > MAX_TIMER_DELAY_MS) {
+      requestConfig.timeout = MAX_TIMER_DELAY_MS;
     }
 
     if (!timeline) {
@@ -475,8 +483,8 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
           const timeoutPolicy = { timeoutErrorMessage: config.timeoutErrorMessage, transitional: config.transitional };
           config.transport = makeTransport({
             ...transportOptions,
-            timeout: config.timeout,
-            deadline: createRequestDeadline(config.timeout, timeoutPolicy),
+            timeout: (config as TimedRequestConfig).metadata?.requestedTimeout ?? config.timeout,
+            deadline: createRequestDeadline((config as TimedRequestConfig).metadata?.requestedTimeout ?? config.timeout, timeoutPolicy),
             timeoutPolicy,
             signal: config.signal
           });

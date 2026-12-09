@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback } from 'react';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
-import { proxyPortSchema } from './proxy-port-schema';
+import { proxyPortSchema, normalizeInactiveProxyPort } from './proxy-port-schema';
 import debounce from 'lodash/debounce';
 import toast from 'react-hot-toast';
 import { savePreferences } from 'providers/ReduxStore/slices/app';
@@ -54,7 +54,7 @@ const ProxySettings = ({
       }).optional(),
       bypassProxy: Yup.string().optional().max(1024)
     }).required()
-  });
+  }).transform((values) => normalizeInactiveProxyPort(values, preferences.proxy.config?.port));
 
   const formik = useFormik({
     initialValues: {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
 import { ClientRequest } from 'http';
 import { EventEmitter } from 'events';
-import { createRequestDeadline, observeOutgoingRequest, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
+import { createRequestDeadline, MAX_TIMER_DELAY_MS, UNTIMED_UPLOAD_GRACE_MS, observeOutgoingRequest, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
 import type { NetworkLogEntry } from '@bruno-types';
 
 describe('waitForProxyResolution', () => {
@@ -69,6 +69,21 @@ describe('waitForProxyResolution', () => {
       const waiting = waitForProxyResolution(() => new Promise<never>(() => undefined), undefined, deadline);
       const failure = expect(waiting).rejects.toMatchObject({ code: AxiosError.ETIMEDOUT, message: 'custom timeout' });
       await Promise.all([failure, vi.advanceTimersByTimeAsync(50)]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('schedules large discovery deadlines in Node-safe intervals', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const deadline = createRequestDeadline(MAX_TIMER_DELAY_MS + 100);
+      const waiting = waitForProxyResolution(() => new Promise<never>(() => undefined), undefined, deadline);
+      const failure = expect(waiting).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      await vi.advanceTimersByTimeAsync(MAX_TIMER_DELAY_MS);
+      expect(vi.getTimerCount()).toBe(1);
+      await Promise.all([failure, vi.advanceTimersByTimeAsync(100)]);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -155,6 +170,25 @@ describe('waitForOutgoingRequest', () => {
     expect(timeline).toContainEqual(expect.objectContaining({
       type: 'info', message: 'Request upload: Request cancelled'
     }));
+  });
+
+  it('bounds untimed upload cleanup without discarding a complete response', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request, destroy } = pendingRequest();
+      const timeline: NetworkLogEntry[] = [];
+      observeOutgoingRequest(request);
+      const waiting = waitForResponseUpload(request, undefined, timeline);
+      await vi.advanceTimersByTimeAsync(UNTIMED_UPLOAD_GRACE_MS - 1);
+      expect(destroy).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(waiting).resolves.toBeUndefined();
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(timeline).toContainEqual(expect.objectContaining({ type: 'error', message: expect.stringContaining('timeout') }));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
 });

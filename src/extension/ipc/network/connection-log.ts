@@ -4,10 +4,10 @@ import { CanceledError, type AxiosRequestConfig } from 'axios';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { observeOutgoingRequest, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
+import { createRequestDeadline, observeOutgoingRequest, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeoutError, scheduleRequestDeadline, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
-import type { Socket } from 'net';
+import { isIP, type Socket } from 'net';
 import type { NetworkLogEntry } from '@bruno-types';
 import type { CACertificatesCount } from './cert-utils';
 
@@ -24,6 +24,8 @@ export interface ConnectionLogOptions {
   /** Destination TLS options, applied per HTTPS request even when VS Code owns the agent. */
   tlsOptions?: https.AgentOptions;
   useExplicitAgent?: boolean;
+  /** URL destination hostname, independent of the HTTP Host header. */
+  destinationHostname?: string;
   /** Origin from the request URL, not the potentially overridden Host header. */
   forwardProxyOrigin?: string;
   proxyEndpoint?: { host: string; port: number; secure?: boolean };
@@ -185,10 +187,10 @@ export const logConnection = (
  * response arrives before the request finishes sending.
  */
 const armRequestTimeout = (
-  request: ClientRequest, timeout: number, delay: number, pendingConnection?: AbortController, policy?: TimeoutPolicy
+  request: ClientRequest, deadline: RequestDeadline, pendingConnection?: AbortController
 ): (() => void) => {
   const expire = () => {
-    const error = requestTimeoutError(timeout, policy);
+    const error = requestTimeoutError(deadline.timeout, deadline.policy);
     // Before socket assignment the agent owns the connection. Its rejection is delivered
     // through agent-base's createSocket callback; destroy() alone cannot close that socket.
     if (pendingConnection && pendingProxyConnections.has(request)) {
@@ -199,13 +201,11 @@ const armRequestTimeout = (
   };
   // Construction may have consumed the budget. Deliver the error through
   // the request/agent rather than throwing with an orphaned request.
-  if (delay <= 0) {
-    expire();
-
-    return () => undefined;
-  }
-  const timer = setTimeout(expire, delay);
-  const clear = () => clearTimeout(timer);
+  const cancel = scheduleRequestDeadline(deadline, expire);
+  const clear = () => {
+    cancel();
+    request.off('close', clear);
+  };
   request.once('close', clear);
 
   return clear;
@@ -225,7 +225,11 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     let clearRequestTimeout: (() => void) | undefined;
     // HttpProxyAgent resolves relative paths against the Host header. Give it an
     // absolute request-target instead, preserving the user-supplied Host header.
-    const sendOptions = isHttps ? { ...requestOptions, ...options.tlsOptions } : {
+    const hostname = options.destinationHostname?.replace(/^\[|\]$/g, '');
+    const sendOptions = isHttps ? {
+      ...requestOptions, ...options.tlsOptions,
+      ...(options.useExplicitAgent && hostname && { servername: isIP(hostname) ? '' : hostname })
+    } : {
       ...requestOptions,
       ...(options.forwardProxyOrigin && { path: options.forwardProxyOrigin + (requestOptions.path || '/') })
     };
@@ -245,7 +249,8 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const request = options.useExplicitAgent && sendOptions.agent
       ? new http.ClientRequest(sendOptions, onResponse)
       : transport.request(sendOptions, onResponse);
-    observeOutgoingRequest(request);
+    const deadline = options.deadline || createRequestDeadline(options.timeout, options.timeoutPolicy);
+    observeOutgoingRequest(request, deadline);
     // Every explicit proxy agent can hold a socket before ClientRequest owns it.
     const pendingConnection = options.useExplicitAgent && (
       sendOptions.agent instanceof HttpProxyAgent || sendOptions.agent instanceof HttpsProxyAgent || sendOptions.agent instanceof SocksProxyAgent
@@ -277,9 +282,8 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       request.once('socket', clearPending);
       request.once('close', onClose);
     }
-    if (options.timeout && options.timeout > 0) {
-      const delay = options.deadline ? requestTimeLeft(options.deadline) : options.timeout;
-      clearRequestTimeout = armRequestTimeout(request, options.timeout, delay, pendingConnection, options.deadline?.policy || options.timeoutPolicy);
+    if (deadline) {
+      clearRequestTimeout = armRequestTimeout(request, deadline, pendingConnection);
     }
 
     logRequestHeaders(request, options.log);

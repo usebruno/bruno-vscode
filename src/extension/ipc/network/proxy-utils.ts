@@ -3,10 +3,11 @@ import https from 'https';
 import net from 'net';
 import { join } from 'path';
 import { Worker } from 'worker_threads';
+import { createHash } from 'crypto';
 import type { AxiosRequestConfig } from 'axios';
 import type { ProxyConfigInput as ProxyConfig } from '@bruno-types/app/preferences';
 import { getPacScript } from './pac-script-cache';
-import { waitForProxyResolution, type RequestDeadline } from './request-lifecycle';
+import { monotonicNow, waitForProxyResolution, type RequestDeadline } from './request-lifecycle';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
@@ -48,16 +49,42 @@ const { getSystemProxy, getHttpHttpsAgents } = require('@usebruno/requests') as 
  * environment values. Shared discovery otherwise owns precedence and OS
  * endpoints, which default to HTTP when their transport is unspecified.
  */
-export const getSystemProxyConfig = async (): Promise<SystemProxyConfig> => {
-  // Snapshot before the asynchronous OS lookup, matching the shared resolver.
-  const { https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY } = process.env;
-  const raw = https_proxy || HTTPS_PROXY || all_proxy || ALL_PROXY;
-  const system = await getSystemProxy();
-  if (raw && !/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) && system.https_proxy === 'http://' + raw) {
-    return { ...system, https_proxy: 'https://' + raw };
+const SYSTEM_PROXY_TTL_MS = 30_000;
+type SystemProxyEntry = { key: string; expiresAt: number; result: Promise<SystemProxyConfig> };
+let discovery: SystemProxyEntry | undefined;
+
+export const getSystemProxyConfig = (): Promise<SystemProxyConfig> => {
+  // The public shared API returns merged OS/environment settings, not raw OS
+  // discovery. Cache that snapshot only for unchanged environment values.
+  // Hash the key so credentials are not duplicated in a cache identifier.
+  const { http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY } = process.env;
+  const key = createHash('sha256').update(JSON.stringify([
+    http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY
+  ])).digest('hex');
+  if (discovery?.key === key && discovery.expiresAt > monotonicNow()) {
+    return discovery.result;
   }
 
-  return system;
+  const raw = https_proxy || HTTPS_PROXY || all_proxy || ALL_PROXY;
+  const entry: SystemProxyEntry = {
+    key, expiresAt: Infinity,
+    result: getSystemProxy().then((system) => {
+      entry.expiresAt = monotonicNow() + SYSTEM_PROXY_TTL_MS;
+      if (raw && !/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) && system.https_proxy === 'http://' + raw) {
+        return { ...system, https_proxy: 'https://' + raw };
+      }
+
+      return system;
+    }, (error) => {
+      if (discovery === entry) {
+        discovery = undefined;
+      }
+      throw error;
+    })
+  };
+  discovery = entry;
+
+  return entry.result;
 };
 
 const normalizeBypass = (value?: string | string[]): string =>
@@ -106,6 +133,9 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
 const fromSystemUrl = (value: string): ProxyConfig => {
   // getSystemProxy normalizes omitted schemes. Keep this boundary defensive for OS values.
   const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'http://' + value);
+  if ((url.pathname !== '' && url.pathname !== '/') || url.search || url.hash) {
+    throw new Error('Invalid proxy endpoint');
+  }
 
   return {
     protocol: url.protocol.slice(0, -1),

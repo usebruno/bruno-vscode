@@ -37,6 +37,26 @@ export const remainingRequestTime = (deadline: RequestDeadline): number => {
   return remaining;
 };
 
+// Node coerces delays above the signed 32-bit maximum to 1ms.
+export const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/** Schedule against a monotonic deadline, including budgets longer than one Node timer. */
+export const scheduleRequestDeadline = (deadline: RequestDeadline, expire: () => void): (() => void) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    const remaining = requestTimeLeft(deadline);
+    if (remaining <= 0) {
+      expire();
+
+      return;
+    }
+    timer = setTimeout(schedule, Math.min(MAX_TIMER_DELAY_MS, Math.ceil(remaining)));
+  };
+  schedule();
+
+  return () => clearTimeout(timer);
+};
+
 // Agent-base calls connect asynchronously, before ClientRequest receives its socket.
 // Keep the signal request-scoped even when the agent is shared by several requests.
 export const pendingProxyConnections = new WeakMap<ClientRequest, { signal: AbortSignal; onStart: () => void }>();
@@ -54,10 +74,10 @@ export const waitForProxyResolution = <T>(
 
   return new Promise<T>((resolve, reject) => {
     let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let clearDeadline: (() => void) | undefined;
     const cleanup = () => {
       settled = true;
-      clearTimeout(timer);
+      clearDeadline?.();
       signal?.removeEventListener?.('abort', onAbort);
     };
     const onAbort = () => {
@@ -65,11 +85,14 @@ export const waitForProxyResolution = <T>(
       reject(new CanceledError());
     };
     if (deadline) {
-      const remaining = remainingRequestTime(deadline);
-      timer = setTimeout(() => {
+      remainingRequestTime(deadline);
+      clearDeadline = scheduleRequestDeadline(deadline, () => {
         cleanup();
         reject(requestTimeoutError(deadline.timeout, deadline.policy));
-      }, remaining);
+      });
+      if (settled) {
+        return;
+      }
     }
     signal?.addEventListener?.('abort', onAbort, { once: true });
     if (signal?.aborted) {
@@ -108,8 +131,13 @@ export const waitForProxyResolution = <T>(
 // Observe the writable side at dispatch so even a failure before the response
 // consumer starts waiting is retained. Resolve (rather than reject) until awaited.
 const outgoingRequests = new WeakMap<ClientRequest, Promise<Error | undefined>>();
+const outgoingDeadlines = new WeakMap<ClientRequest, RequestDeadline>();
+export const UNTIMED_UPLOAD_GRACE_MS = 5000;
 
-export const observeOutgoingRequest = (request: ClientRequest): Promise<Error | undefined> => {
+export const observeOutgoingRequest = (request: ClientRequest, deadline?: RequestDeadline): Promise<Error | undefined> => {
+  if (deadline) {
+    outgoingDeadlines.set(request, deadline);
+  }
   const existing = outgoingRequests.get(request);
   if (existing) {
     return existing;
@@ -173,7 +201,11 @@ export const waitForOutgoingRequest = async (
  */
 export const waitForResponseUpload = async (request: unknown, signal: RequestSignal, timeline?: NetworkLogEntry[]): Promise<void> => {
   try {
-    await waitForOutgoingRequest(request, signal);
+    // An untimed request still needs bounded cleanup after a complete final
+    // response. Do not keep that response hostage to a peer that stopped reading.
+    const deadline = request instanceof ClientRequest
+      ? outgoingDeadlines.get(request) || createRequestDeadline(UNTIMED_UPLOAD_GRACE_MS) : undefined;
+    await waitForOutgoingRequest(request, signal, deadline);
   } catch (error) {
     const failure = error as AxiosError;
     const cancelled = failure?.name === 'AbortError' || failure?.name === 'CanceledError' || failure?.code === AxiosError.ERR_CANCELED;
