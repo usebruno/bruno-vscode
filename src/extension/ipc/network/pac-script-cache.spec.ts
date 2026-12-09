@@ -15,6 +15,12 @@ import { gzipSync } from 'zlib';
 import { execFileSync } from 'child_process';
 import { closeSync, constants, openSync } from 'fs';
 
+vi.mock('fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+
+  return { ...actual, open: vi.fn(actual.open) };
+});
+
 describe('PAC download cache', () => {
   it('deduplicates concurrent downloads, expires using monotonic time and retries failures', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
@@ -175,7 +181,7 @@ describe('PAC download cache', () => {
       finishRead = resolve;
     }));
     const close = vi.fn(async () => undefined);
-    const open = vi.spyOn(fsPromises, 'open').mockResolvedValue({
+    const open = vi.mocked(fsPromises.open).mockResolvedValueOnce({
       stat: async () => ({ isFile: () => true, size: 0 }), read, close
     } as unknown as Awaited<ReturnType<typeof fsPromises.open>>);
     try {
@@ -190,7 +196,7 @@ describe('PAC download cache', () => {
       expect(close).toHaveBeenCalledTimes(1);
     } finally {
       finishRead?.({ bytesRead: 0, buffer: Buffer.alloc(0) });
-      open.mockRestore();
+      open.mockReset();
       vi.useRealTimers();
     }
   });

@@ -229,7 +229,9 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
           requestConfig.signal, deadline
         )
       : undefined;
-    const previousRoute = managedTransports.get(requestConfig.transport?.request);
+    // The instance's default transport is not a previously selected route.
+    const previousTransport = requestConfig.transport?.request;
+    const previousRoute = previousTransport === defaultTransport.request ? undefined : managedTransports.get(previousTransport);
     if (target && route && route.kind !== 'vscode-managed') {
       const proxy = route.kind === 'proxy' ? route.url : undefined;
       const forwardProxy = proxy && target.protocol === 'http:' && !proxy.protocol.startsWith('socks');
