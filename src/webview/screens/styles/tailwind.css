@@ -4,7 +4,7 @@
  */
 
 /* The screens' own Tailwind config, in place of the full app's that postcss.config.js would use */
-@config "../../../tailwind.screens.config.mjs";
+@config "../../../../tailwind.screens.config.mjs";
 
 @tailwind base;
 @tailwind components;

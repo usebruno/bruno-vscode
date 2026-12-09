@@ -312,6 +312,11 @@
         "icon": "$(globe)"
       },
       {
+        "command": "bruno.saveGlobalEnvironment",
+        "title": "Save Global Environment",
+        "category": "Bruno"
+      },
+      {
         "command": "bruno.openPreferences",
         "title": "Open Preferences",
         "category": "Bruno",
@@ -677,6 +682,10 @@
       ],
       "commandPalette": [
         {
+          "command": "bruno.saveGlobalEnvironment",
+          "when": "activeWebviewPanelId == 'bruno.globalEnvironments'"
+        },
+        {
           "command": "bruno.sidebar.createCollection"
         },
         {
@@ -820,6 +829,12 @@
         "when": "activeCustomEditorId == 'bruno.requestEditor'"
       },
       {
+        "command": "bruno.saveGlobalEnvironment",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "activeWebviewPanelId == 'bruno.globalEnvironments'"
+      },
+      {
         "command": "bruno.sidebar.rename",
         "key": "f2",
         "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
@@ -887,6 +902,7 @@
     "@rsbuild/plugin-react": "^1.0.7",
     "@rsbuild/plugin-sass": "^1.1.0",
     "@rsbuild/plugin-styled-components": "^1.6.0",
+    "@types/codemirror": "^5.60.18",
     "@types/cors": "^2.8.19",
     "@types/decomment": "^0.9.5",
     "@types/express": "^5.0.6",

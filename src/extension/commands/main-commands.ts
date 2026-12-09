@@ -5,7 +5,7 @@ import { BrunoEditorProvider, setPendingVariablesMode } from '../editors/bruno-e
 import { resolveCollectionRoot } from '../utils/path';
 import { openRunnerPanel } from '../panels/runner-panel';
 import { openGlobalEnvironmentsPanel } from '../panels/global-environments-panel';
-import { openGlobalEnvironmentsScreen } from '../panels/global-environments-screen';
+import { openGlobalEnvironmentsScreen, saveGlobalEnvironmentOnScreen } from '../panels/global-environments-screen';
 import { openPreferencesPanel } from '../panels/preferences-panel';
 import { openEnvironmentSettingsPanel } from '../panels/environment-settings-panel';
 import { openExportCollectionPanel } from '../panels/export-collection-panel';
@@ -221,6 +221,10 @@ export function registerMainCommands(context: vscode.ExtensionContext): void {
 
       await openGlobalEnvironmentsPanel(context);
     })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('bruno.saveGlobalEnvironment', saveGlobalEnvironmentOnScreen)
   );
 
   context.subscriptions.push(

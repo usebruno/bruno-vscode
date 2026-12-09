@@ -128,12 +128,10 @@ class GlobalEnvironmentsStore {
   }
 
   saveGlobalEnvironment({ environmentUid, variables }: { environmentUid: string; variables: EnvironmentVariable[] }): void {
-    let globalEnvironments = this.getGlobalEnvironments();
+    const globalEnvironments = this.getGlobalEnvironments();
     const environment = globalEnvironments.find((env) => env?.uid === environmentUid);
-    globalEnvironments = globalEnvironments.filter((env) => env?.uid !== environmentUid);
     if (environment) {
       environment.variables = variables;
-      globalEnvironments.push(environment);
     }
     this.setGlobalEnvironments(globalEnvironments);
   }

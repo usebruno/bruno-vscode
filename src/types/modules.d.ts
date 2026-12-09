@@ -60,11 +60,6 @@ declare module 'file-saver' {
   export function saveAs(data: Blob | File | string, filename?: string, options?: object): void;
 }
 
-declare module 'codemirror' {
-  const CodeMirror: unknown;
-  export default CodeMirror;
-}
-
 declare module 'codemirror-graphql/*' {
   const content: unknown;
   export default content;
@@ -149,6 +144,7 @@ declare module '@usebruno/common' {
 declare module '@usebruno/common/utils' {
   export function parseQueryParams(url: string): Array<{ name: string; value?: string }>;
   export function extractPromptVariables(value: unknown): string[];
+  export const PROMPT_VARIABLE_TEXT_PATTERN: RegExp;
   export function parsePathParams(url: string): Record<string, string>;
   export function getSubdirectoriesFromRoot(collection: unknown, item: unknown): string[];
   export function getContentType(headers: unknown[]): string;

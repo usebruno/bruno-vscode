@@ -16,6 +16,8 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
 - **A new screen is native first**: a tree view, quick pick, input box, VS Code dialog, status bar
   item, or a custom editor over a `TextDocument`. The native sidebar
   (`views/NativeSidebarViewProvider.ts` + `commands/sidebar-commands.ts`) is the reference.
+- **Native UI is accessible**: a tree row and a status bar item carry `accessibilityInformation`,
+  a quick pick or input box a title or placeholder.
 - **Otherwise a light webview** (`src/webview/screens`, `.claude/rules/screens.md`): the host sends the
   data it renders, the webview posts user actions back, and the panel is created without
   `retainContextWhenHidden`. VS Code destroys the webview when its tab is hidden and loads it
@@ -87,7 +89,8 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   menu.
 - Keybindings scope on `activeCustomEditorId`, `activeWebviewPanelId` or
   `focusedView == bruno.nativeSidebarView && !inputFocus`. The save shortcut routes through
-  `stateManager.lastActiveEditorWebview`, so a new panel kind registers itself there.
+  `stateManager.lastActiveEditorWebview`, so a new panel kind registers itself there; a
+  light screen has its own save command (`bruno.saveGlobalEnvironment`).
 - `showOpenDialog` / `showSaveDialog` take a full `defaultUri`; a bare file name opens the dialog
   at the filesystem root.
 - VS Code focuses a webview after showing it, which closes a quick pick the host just opened:

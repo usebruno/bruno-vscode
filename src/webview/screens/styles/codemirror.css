@@ -1,0 +1,89 @@
+/* CodeMirror builds its own elements, so they are themed here, from the screens' palette */
+@import 'codemirror/lib/codemirror.css';
+@import 'codemirror/addon/hint/show-hint.css';
+
+@config "../../../../tailwind.screens.config.mjs";
+
+.CodeMirror {
+  height: auto;
+  background: transparent;
+  color: inherit;
+  font-family: theme('fontFamily.mono');
+  font-size: inherit;
+  line-height: theme('lineHeight.normal');
+}
+
+.CodeMirror-scroll {
+  max-height: theme('spacing.52');
+}
+
+.CodeMirror-lines,
+.CodeMirror pre.CodeMirror-line,
+.CodeMirror pre.CodeMirror-line-like {
+  padding: 0;
+}
+
+.CodeMirror pre.CodeMirror-placeholder {
+  color: theme('colors.input-placeholderForeground');
+}
+
+.CodeMirror-cursor {
+  border-left-color: theme('colors.editorCursor-foreground');
+}
+
+.CodeMirror-line::selection,
+.CodeMirror-line > span::selection,
+.CodeMirror-line > span > span::selection {
+  background: theme('colors.editor-selectionBackground');
+  /* Only high contrast themes set it; elsewhere the text keeps its colour */
+  color: theme('colors.editor-selectionForeground');
+}
+
+.CodeMirror-selected {
+  background: theme('colors.editor-inactiveSelectionBackground');
+}
+
+.CodeMirror-focused .CodeMirror-selected {
+  background: theme('colors.editor-selectionBackground');
+}
+
+.cm-variable-valid {
+  color: theme('colors.testing-iconPassed');
+}
+
+/* Underlined too, so an unknown variable does not depend on telling red from green */
+.cm-variable-invalid {
+  color: theme('colors.editorError-foreground');
+  text-decoration: underline wavy;
+}
+
+.cm-variable-prompt {
+  color: theme('colors.editorInfo-foreground');
+}
+
+/* A masked text shows only its length */
+[class*='cm-variable-']:has(.cm-masked) {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The list of hints is added to the body, outside the editor */
+.CodeMirror-hints {
+  border: 1px solid theme('borderColor.editorSuggestWidget-border');
+  border-radius: theme('borderRadius.DEFAULT');
+  background: theme('colors.editorSuggestWidget-background');
+  box-shadow: 0 2px 8px theme('colors.widget-shadow');
+  font-family: theme('fontFamily.mono');
+  font-size: theme('fontSize.sm');
+}
+
+.CodeMirror-hint {
+  border-radius: theme('borderRadius.sm');
+  padding: theme('spacing.px') theme('spacing.2');
+  color: theme('colors.editorSuggestWidget-foreground');
+}
+
+li.CodeMirror-hint-active {
+  background: theme('colors.editorSuggestWidget-selectedBackground');
+  color: theme('colors.editorSuggestWidget-selectedForeground');
+}

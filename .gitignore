@@ -13,7 +13,7 @@ out/
 Thumbs.db
 
 # Editor
-.vscode/
+.vscode/*
 .vscode-test/
 !.vscode/extensions.json
 !.vscode/launch.json

@@ -74,6 +74,22 @@ describe('GlobalEnvironmentsStore', () => {
     });
   });
 
+  describe('saveGlobalEnvironment', () => {
+    test('keeps the saved environment where it is in the list', () => {
+      globalEnvironmentsStore.addGlobalEnvironment({ uid: uid('dev'), name: 'Dev', variables: [] });
+      globalEnvironmentsStore.addGlobalEnvironment({ uid: uid('prod'), name: 'Prod', variables: [] });
+
+      globalEnvironmentsStore.saveGlobalEnvironment({
+        environmentUid: uid('dev'),
+        variables: [{ uid: uid('v1'), name: 'host', value: 'localhost', type: 'text', enabled: true, secret: false }]
+      });
+
+      const environments = globalEnvironmentsStore.getGlobalEnvironments();
+      expect(environments.map(({ name }) => name)).toEqual(['Dev', 'Prod']);
+      expect(environments[0].variables[0].name).toBe('host');
+    });
+  });
+
   describe('onDidChange', () => {
     let changes: number;
 

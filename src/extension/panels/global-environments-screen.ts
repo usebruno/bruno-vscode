@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import type { GlobalEnvironmentsHostMessage, GlobalEnvironmentsScreenMessage, GlobalEnvironmentsScreenState, UID } from '@bruno-types';
+import type { EnvironmentVariable, GlobalEnvironmentsHostMessage, GlobalEnvironmentsScreenMessage, GlobalEnvironmentsScreenState, UID } from '@bruno-types';
 import { globalEnvironmentsStore } from '../store/global-environments';
-import { resolveSelectedEnvironment } from '../utils/environment-draft';
+import { prepareDraftSave, resolveSelectedEnvironment } from '../utils/environment-draft';
 import { WebviewHelper } from '../webview/helper';
 
 /**
@@ -14,17 +14,64 @@ let screen: vscode.WebviewPanel | undefined;
 /** The environment picked in the list, kept here so it outlives a rebuilt webview. */
 let selectedEnvironmentUid: UID | null = null;
 
+const FEEDBACK_DURATION_MS = 3000;
+
+/** Unsaved edits of each environment's variables. They outlive a rebuilt webview, not the panel. */
+const drafts = new Map<UID, EnvironmentVariable[]>();
+
+const getSelectedEnvironment = () => {
+  return resolveSelectedEnvironment(
+    globalEnvironmentsStore.getGlobalEnvironments(),
+    selectedEnvironmentUid,
+    globalEnvironmentsStore.getActiveGlobalEnvironmentUid()
+  );
+};
+
 const readState = (): GlobalEnvironmentsScreenState => {
-  const environments = globalEnvironmentsStore.getGlobalEnvironments();
-  const activeEnvironmentUid = globalEnvironmentsStore.getActiveGlobalEnvironmentUid();
-  const selectedEnvironment = resolveSelectedEnvironment(environments, selectedEnvironmentUid, activeEnvironmentUid);
+  const selectedEnvironment = getSelectedEnvironment();
 
   return {
-    environments,
-    activeEnvironmentUid,
-    selectedEnvironmentUid: selectedEnvironment ? selectedEnvironment.uid : null
+    environments: globalEnvironmentsStore.getGlobalEnvironments(),
+    activeEnvironmentUid: globalEnvironmentsStore.getActiveGlobalEnvironmentUid(),
+    selectedEnvironmentUid: selectedEnvironment ? selectedEnvironment.uid : null,
+    draft: selectedEnvironment ? drafts.get(selectedEnvironment.uid) ?? null : null
   };
 };
+
+/** Saves the edit of the environment on screen: the Save button and the save shortcut. */
+export function saveGlobalEnvironmentOnScreen(): void {
+  const environment = screen && getSelectedEnvironment();
+
+  if (!environment) {
+    return;
+  }
+
+  const draft = prepareDraftSave(
+    drafts.get(environment.uid) ?? environment.variables,
+    environment
+  );
+
+  if (draft.status === 'unchanged') {
+    vscode.window.setStatusBarMessage('No changes to save', FEEDBACK_DURATION_MS);
+
+    return;
+  }
+
+  if (draft.status === 'invalid') {
+    vscode.window.showErrorMessage('Please fix validation errors before saving');
+
+    return;
+  }
+
+  // The draft goes first: the store's change event sends the state
+  drafts.delete(environment.uid);
+  globalEnvironmentsStore.saveGlobalEnvironment({
+    environmentUid: environment.uid,
+    variables: draft.variables
+  });
+
+  vscode.window.setStatusBarMessage('Changes saved successfully', FEEDBACK_DURATION_MS);
+}
 
 export function openGlobalEnvironmentsScreen(context: vscode.ExtensionContext): void {
   if (screen) {
@@ -56,11 +103,32 @@ export function openGlobalEnvironmentsScreen(context: vscode.ExtensionContext): 
         case 'global-environments:ready':
           sendState();
           break;
+
         // An unknown uid is harmless: the state sent back names an environment that exists.
         case 'global-environments:select-environment':
           selectedEnvironmentUid = message.environmentUid;
           sendState();
           break;
+
+        // The screen already shows what it sent, so nothing goes back
+        case 'global-environments:edit-variables':
+          drafts.set(message.environmentUid, message.variables);
+          break;
+
+        case 'global-environments:save':
+          saveGlobalEnvironmentOnScreen();
+          break;
+
+        case 'global-environments:reset': {
+          const environment = getSelectedEnvironment();
+
+          if (environment) {
+            drafts.delete(environment.uid);
+            sendState();
+          }
+
+          break;
+        }
       }
     })
   ];
@@ -68,6 +136,7 @@ export function openGlobalEnvironmentsScreen(context: vscode.ExtensionContext): 
   panel.onDidDispose(() => {
     screen = undefined;
     selectedEnvironmentUid = null;
+    drafts.clear();
     listeners.forEach((listener) => listener.dispose());
   });
 }

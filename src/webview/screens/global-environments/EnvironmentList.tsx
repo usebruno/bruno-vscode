@@ -62,7 +62,7 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
             </button>
 
             {uid === activeEnvironmentUid && (
-              <span className="flex px-1.5 text-testing-iconPassed" title="Active environment" data-testid="environment-active-checkmark">
+              <span className="flex px-1.5 text-testing-iconPassed" role="img" aria-label="Active environment" title="Active environment" data-testid="environment-active-checkmark">
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                   <path d="M3 8.5l3.5 3.5 6.5-7.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -72,11 +72,13 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
         ))}
       </ul>
 
-      {filteredEnvironments.length <= 0 && (
-        <div className="p-2 text-sm italic text-descriptionForeground">
-          No environments
-        </div>
-      )}
+      <div role="status">
+        {filteredEnvironments.length <= 0 && (
+          <div className="p-2 text-sm italic text-descriptionForeground">
+            No environments
+          </div>
+        )}
+      </div>
     </nav>
   );
 };

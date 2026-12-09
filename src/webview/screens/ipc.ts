@@ -10,6 +10,10 @@ export const postToHost = <Message>(message: Message): void => {
   vscode.postMessage(message);
 };
 
-export const onHostMessage = <Message>(listener: (message: Message) => void): void => {
-  window.addEventListener('message', (event: MessageEvent<Message>) => listener(event.data));
+export const onHostMessage = <Message>(listener: (message: Message) => void): (() => void) => {
+  const onMessage = (event: MessageEvent<Message>) => listener(event.data);
+
+  window.addEventListener('message', onMessage);
+
+  return () => window.removeEventListener('message', onMessage);
 };

@@ -294,7 +294,20 @@ export class NativeSidebar {
     // move is done only completes it, leaving the dialog open. So the answer is repeated until the
     // dialog is gone: hidden, or taken over by the next prompt, whose box no longer holds the path.
     // The dialog may rewrite the case of what was typed (a Windows drive letter), so case is ignored.
+    const isDialogGone = (typed: string) => {
+      const input = document.querySelector<HTMLInputElement>('.quick-input-widget .quick-input-box input');
+
+      return !input?.offsetParent || input.value.toLowerCase() !== typed.toLowerCase();
+    };
+
+    let pressed = false;
+
     await expect(async () => {
+      // An Enter can be taken after the wait below gave up, and the box then belongs to the next prompt.
+      if (pressed && await this.page.evaluate(isDialogGone, value)) {
+        return;
+      }
+
       await box.fill(value, { timeout: 5_000 });
       await expect(box).toHaveValue(value);
 
@@ -306,11 +319,8 @@ export class NativeSidebar {
       }
 
       await this.page.keyboard.press('Enter');
-      await this.page.waitForFunction((typed) => {
-        const input = document.querySelector<HTMLInputElement>('.quick-input-widget .quick-input-box input');
-
-        return !input?.offsetParent || input.value.toLowerCase() !== typed.toLowerCase();
-      }, value, { timeout: 2_000 });
+      pressed = true;
+      await this.page.waitForFunction(isDialogGone, value, { timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
   }
 

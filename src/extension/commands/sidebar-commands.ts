@@ -30,7 +30,8 @@ import logsStore from '../store/logs';
 import type { OpenedCollections } from '../store/opened-collections';
 
 import { writeCollectionConfig } from '../utils/collection-v2';
-import { stringifyJson, uuid } from '../utils/common';
+import { stringifyJson } from '../utils/common';
+import { uuid } from '../../utils/uuid';
 import { closeBrunoEditorsUnder, closeTabsUnder, moveWithEditors, writeThroughEditor } from '../utils/editor';
 import { basename, dirname, doesItExist, getNextSequenceNumber, isInside, isSameDir, readText, writeText, META_FILES } from '../utils/file';
 import { posixifyPath } from '../utils/filesystem';
