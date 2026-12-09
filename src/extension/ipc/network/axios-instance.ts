@@ -200,8 +200,15 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
 
     // Resolve against the final URL, not the original collection item. The same interceptor
     // also runs on redirects, OAuth token requests and digest authentication retries.
-    const target = options.proxyMode !== undefined && requestConfig.url
-      ? new URL(instance.getUri(requestConfig)) : undefined;
+    let target: URL | undefined;
+    if (options.proxyMode !== undefined && requestConfig.url) {
+      try {
+        target = new URL(instance.getUri(requestConfig));
+      } catch {
+        // Without an absolute target we cannot make an explicit routing decision.
+        throw new AxiosError('An absolute request URL or a valid baseURL is required', AxiosError.ERR_INVALID_URL, requestConfig);
+      }
+    }
     const isNetworkTarget = target && (target.protocol === 'http:' || target.protocol === 'https:');
     // Discover the system configuration once for this request chain, then resolve each hop.
     const system = isNetworkTarget && proxyMode === 'system'
@@ -274,10 +281,11 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
       }
     }
 
-    // Axios also arms a native socket inactivity timer. Its delay must not
-    // overflow even though our managed transport supports longer deadlines.
+    // For long budgets the managed transport owns the full monotonic timer.
+    // Disable the adapter's shorter inactivity timer; custom transports still
+    // receive a Node-safe timeout because they do not own our deadline.
     if (requestedTimeout != null && requestedTimeout > MAX_TIMER_DELAY_MS) {
-      requestConfig.timeout = MAX_TIMER_DELAY_MS;
+      requestConfig.timeout = managedTransports.has(requestConfig.transport?.request) ? 0 : MAX_TIMER_DELAY_MS;
     }
 
     if (!timeline) {

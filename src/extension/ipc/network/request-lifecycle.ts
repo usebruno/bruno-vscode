@@ -122,7 +122,13 @@ export const waitForProxyResolution = <T>(
         return;
       }
       cleanup();
-      reject(error);
+      if (signal?.aborted) {
+        reject(new CanceledError());
+      } else if (deadline && requestTimeLeft(deadline) <= 0) {
+        reject(requestTimeoutError(deadline.timeout, deadline.policy));
+      } else {
+        reject(error);
+      }
     });
   });
 };

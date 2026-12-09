@@ -13,7 +13,7 @@ import { proxyTestTls, destinationTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance, makeRequest } from './axios-instance';
-import { waitForOutgoingRequest, waitForResponseUpload } from './request-lifecycle';
+import { MAX_TIMER_DELAY_MS, waitForOutgoingRequest, waitForResponseUpload } from './request-lifecycle';
 import * as proxyUtils from './proxy-utils';
 import { prepareRequest } from './prepare-request';
 import { createFormData, releaseFormData } from '../../utils/form-data';
@@ -550,23 +550,88 @@ describe('axios-instance connection log', () => {
   });
 
   it('restores explicit routing when a host-managed redirect matches a bypass', async () => {
-    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({ no_proxy: 'direct.test' });
+    const target = new URL(baseUrl + '/ping');
+    const redirect = http.createServer((_req, res) => {
+      res.writeHead(302, { Location: target.href });
+      res.end();
+    });
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({ no_proxy: target.host });
+    const hostRequest = vi.spyOn(http, 'request');
     const instance = createAxiosInstance({ proxyMode: 'system' });
-    const configs: InternalAxiosRequestConfig[] = [];
-    const stub = createStubAdapter([{ status: 302, headers: { location: 'http://direct.test/next' } }, { status: 200 }]);
     try {
-      await instance.request({ url: 'http://managed.test/start', adapter: (config) => {
-        configs.push(config);
-
-        return stub(config);
-      } });
-      expect(configs).toHaveLength(2);
-      expect(configs[0].httpAgent).toBeUndefined();
-      expect(configs[1].httpAgent).toBeInstanceOf(http.Agent);
-      expect(configs[1].httpsAgent).toBeUndefined();
+      await new Promise<void>((resolve) => redirect.listen(0, '127.0.0.1', resolve));
+      const start = 'http://127.0.0.1:' + (redirect.address() as net.AddressInfo).port + '/start';
+      const response = await instance.get(start);
+      for await (const _chunk of response.data as Readable) {
+        // Consume the final response before disposing the direct agent.
+      }
+      expect(response.status).toBe(200);
+      expect(response.config.httpAgent).toBeInstanceOf(http.Agent);
+      expect(response.config.httpsAgent).toBeUndefined();
+      expect(hostRequest).toHaveBeenCalledTimes(1);
+      expect(hostRequest.mock.calls[0][0]).toMatchObject({ path: '/start' });
     } finally {
       instance.dispose();
+      hostRequest.mockRestore();
       discovery.mockRestore();
+      redirect.closeAllConnections();
+      await new Promise<void>((resolve) => redirect.close(() => resolve()));
+    }
+  });
+
+  it.each(['off', 'on', 'system'] as const)('rejects unresolved relative URLs explicitly in %s mode', async (proxyMode) => {
+    const instance = createAxiosInstance({ proxyMode });
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await expect(instance.get('/health', { adapter })).rejects.toMatchObject({
+        code: AxiosError.ERR_INVALID_URL,
+        message: 'An absolute request URL or a valid baseURL is required'
+      });
+      expect(adapter).not.toHaveBeenCalled();
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  it('resolves relative URLs with an absolute baseURL', async () => {
+    const instance = createAxiosInstance({ proxyMode: 'off' });
+    try {
+      const response = await instance.get('/ping', { baseURL: baseUrl });
+      for await (const _chunk of response.data as Readable) {
+        // Consume the response before agent disposal.
+      }
+      expect(response.status).toBe(200);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  it('preserves long managed timeouts across redirect hops without a shorter adapter timer', async () => {
+    const timeout = MAX_TIMER_DELAY_MS + 100;
+    const instance = createAxiosInstance({ proxyMode: 'off', timeout });
+    const adapter = vi.fn(createStubAdapter([{ status: 302, headers: { location: '/next' } }, { status: 200 }]));
+    try {
+      await instance.get(baseUrl + '/start', { adapter });
+      expect(adapter).toHaveBeenCalledTimes(2);
+      for (const [config] of adapter.mock.calls) {
+        expect(config.timeout).toBe(0);
+        expect(config).toMatchObject({ metadata: { requestedTimeout: timeout } });
+      }
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  it('retains a Node-safe adapter timeout for a caller-owned transport', async () => {
+    const instance = createAxiosInstance({ timeout: MAX_TIMER_DELAY_MS + 100 });
+    const transport = { request: vi.fn() };
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await instance.get(baseUrl, { transport, adapter });
+      expect(adapter.mock.calls[0][0].timeout).toBe(MAX_TIMER_DELAY_MS);
+      expect(adapter.mock.calls[0][0].transport.request).toBe(transport.request);
+    } finally {
+      instance.dispose();
     }
   });
 

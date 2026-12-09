@@ -9,7 +9,9 @@ import {
   generateCodeChallenge,
   placeOAuth2Token,
   getOAuth2TokenUsingClientCredentials,
-  getOAuth2TokenUsingPasswordCredentials
+  getOAuth2TokenUsingPasswordCredentials,
+  refreshOauth2Token,
+  oauth2Store
 } from './oauth2';
 
 /**
@@ -692,6 +694,7 @@ describe('OAuth2 token upload lifecycle', () => {
     const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1000);
     let interval: ReturnType<typeof setInterval> | undefined;
     let sent = 0;
+    let clientDisconnected = false;
     const local = http.createServer((req, res) => {
       req.resume();
       req.once('end', () => {
@@ -701,8 +704,13 @@ describe('OAuth2 token upload lifecycle', () => {
           sent++;
           res.write('a');
         }, 50);
-        res.once('close', () => clearInterval(interval));
+        res.once('close', () => {
+          clearInterval(interval);
+        });
       });
+    });
+    local.on('connection', (socket) => {
+      socket.once('close', () => { clientDisconnected = true; });
     });
     try {
       await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
@@ -715,6 +723,7 @@ describe('OAuth2 token upload lifecycle', () => {
       expect(sent).toBeGreaterThan(0);
       expect(result.credentials).toBeNull();
       expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+      await vi.waitFor(() => expect(clientDisconnected).toBe(true), { timeout: 2000 });
     } finally {
       clearInterval(interval);
       configuredTimeout.mockRestore();
@@ -784,4 +793,60 @@ describe('OAuth2 token upload lifecycle', () => {
       await new Promise<void>((resolve) => local.close(() => resolve()));
     }
   }, 10000);
+});
+
+describe('OAuth2 refresh credential lifecycle', () => {
+  test.each(['timeout', 'temporarily_unavailable', 'invalid_grant', 'success'] as const)(
+    'handles refresh outcome %s without discarding credentials on transient failure', async (outcome) => {
+      const previous = { access_token: 'old-access', refresh_token: 'old-refresh' };
+      const replacement = { access_token: 'new-access', refresh_token: 'new-refresh' };
+      const originalAdapter = axios.defaults.adapter;
+      const timeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1000);
+      const read = vi.spyOn(oauth2Store, 'getCredentialsForCollection').mockReturnValue(previous);
+      const clear = vi.spyOn(oauth2Store, 'clearCredentialsForCollection').mockReturnValue(undefined);
+      const update = vi.spyOn(oauth2Store, 'updateCredentialsForCollection').mockReturnValue(undefined);
+      try {
+        axios.defaults.adapter = async (config) => {
+          if (outcome === 'timeout') {
+            throw new AxiosError('token timeout', AxiosError.ECONNABORTED, config);
+          }
+          const response = {
+            status: outcome === 'success' ? 200 : 400,
+            statusText: outcome === 'success' ? 'OK' : 'Bad Request',
+            headers: { 'content-type': 'application/json' },
+            config,
+            data: Buffer.from(JSON.stringify(outcome === 'success' ? replacement : { error: outcome }))
+          };
+          if (outcome !== 'success') {
+            throw new AxiosError('token request failed', AxiosError.ERR_BAD_REQUEST, config, undefined, response);
+          }
+
+          return response;
+        };
+        const result = await refreshOauth2Token({
+          requestCopy: { oauth2: { accessTokenUrl: 'https://auth.example.com/token', clientId: 'id' } },
+          collectionUid: 'refresh-lifecycle'
+        });
+        if (outcome === 'success') {
+          expect(result.credentials).toEqual(replacement);
+          expect(update).toHaveBeenCalledWith(expect.objectContaining({
+            credentials: expect.objectContaining(replacement)
+          }));
+        } else {
+          expect(result.credentials).toBeNull();
+          expect(update).not.toHaveBeenCalled();
+        }
+        expect(clear).toHaveBeenCalledTimes(outcome === 'invalid_grant' ? 1 : 0);
+        if (outcome === 'timeout') {
+          expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+        }
+      } finally {
+        axios.defaults.adapter = originalAdapter;
+        timeout.mockRestore();
+        read.mockRestore();
+        clear.mockRestore();
+        update.mockRestore();
+      }
+    }
+  );
 });

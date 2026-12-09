@@ -90,6 +90,29 @@ describe('waitForProxyResolution', () => {
     }
   });
 
+  it.each([50, 101])('uses the monotonic deadline when discovery rejects at %dms before the timer runs', async (elapsed) => {
+    // Freeze the timer queue but advance the monotonic clock independently.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const error = new Error('lookup failed');
+      const deadline = createRequestDeadline(100);
+      const waiting = waitForProxyResolution(async () => {
+        clock.mockReturnValue(elapsed);
+        throw error;
+      }, undefined, deadline);
+      if (elapsed > 100) {
+        await expect(waiting).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      } else {
+        await expect(waiting).rejects.toBe(error);
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('handles a late rejection after cancellation without an unhandled rejection', async () => {
     const controller = new AbortController();
     let rejectWork!: (error: Error) => void;

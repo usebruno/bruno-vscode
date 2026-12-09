@@ -40,7 +40,6 @@ interface TokenRequestConfig {
   headers: Record<string, string>;
   data: string;
   responseType: ResponseType;
-  signal?: AbortSignal;
 }
 
 
@@ -165,8 +164,7 @@ const fetchTokenFromUrl = async (
     const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0
       ? Math.min(Math.ceil(configuredTimeout), MAX_TOKEN_REQUEST_TIMEOUT_MS) : DEFAULT_TOKEN_REQUEST_TIMEOUT_MS;
     const deadline = createRequestDeadline(timeout)!;
-    const signal = requestConfig.signal
-      ? AbortSignal.any([requestConfig.signal, timeoutController.signal]) : timeoutController.signal;
+    const signal = timeoutController.signal;
     timer = setTimeout(() => timeoutController.abort(requestTimeoutError(timeout)), timeout);
     const certsAndProxyConfig = resolveCertsAndProxyConfig && await waitForProxyResolution(
       () => resolveCertsAndProxyConfig(requestConfig.url), signal, deadline
@@ -719,8 +717,13 @@ export const refreshOauth2Token = async ({ requestCopy, collectionUid, resolveCe
   const { credentials: newCredentials, requestDetails } = await fetchTokenFromUrl(requestConfig, resolveCertsAndProxyConfig);
   debugInfo.data.push(requestDetails);
 
-  if (!newCredentials || newCredentials.error) {
-    clearOauth2Credentials({ collectionUid, url, credentialsId: credentialsId || 'default' });
+  if (!newCredentials?.access_token || newCredentials.error) {
+    // A failed exchange (including timeout) does not establish that the
+    // stored refresh token is invalid. Only invalid_grant confirms that.
+    if (newCredentials?.error === 'invalid_grant') {
+      clearOauth2Credentials({ collectionUid, url, credentialsId: credentialsId || 'default' });
+    }
+
     return { collectionUid, url, credentials: null, credentialsId: credentialsId || 'default', debugInfo };
   }
 
