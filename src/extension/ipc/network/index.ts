@@ -25,6 +25,7 @@ import { getPreferences, preferencesUtil } from '../../store/preferences';
 import { getProcessEnvVars } from '../../store/process-env';
 import { getRuntimeVariables, setRuntimeVariables } from '../../store/runtime-variables';
 import { getCertsAndProxyConfig } from './cert-utils';
+import { waitForOutgoingRequest } from './request-lifecycle';
 import {
   getEnvVars,
   getTreePathFromCollectionToItem,
@@ -540,6 +541,14 @@ const executeRequest = async (
 
     // Node's http module automatically decompresses gzip/deflate/brotli
     const rawBuffer = await promisifyStream(response.data as Readable);
+    try {
+      await waitForOutgoingRequest(response.request, abortController.signal);
+    } catch (error) {
+      if ((error as Error).name === 'AbortError' || (error as Error).name === 'CanceledError') {
+        throw new RequestCancelledError(error);
+      }
+      throw error;
+    }
     const responseSize = rawBuffer.length;
 
     const responseContentType = responseHeaders['content-type'] || '';

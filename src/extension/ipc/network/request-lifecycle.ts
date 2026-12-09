@@ -1,5 +1,5 @@
 import { AxiosError, CanceledError, type AxiosRequestConfig } from 'axios';
-import type { ClientRequest } from 'http';
+import { ClientRequest, type IncomingMessage } from 'http';
 
 type RequestSignal = AxiosRequestConfig['signal'];
 
@@ -83,4 +83,85 @@ export const waitForProxyResolution = <T>(
       reject(error);
     });
   });
+};
+
+// HTTP can finish receiving the response before it finishes sending the request.
+// Observe the writable side at dispatch so even a failure before the response
+// consumer starts waiting is retained. Resolve (rather than reject) until awaited.
+const outgoingRequests = new WeakMap<ClientRequest, Promise<Error | undefined>>();
+
+export const observeOutgoingRequest = (request: ClientRequest): Promise<Error | undefined> => {
+  const existing = outgoingRequests.get(request);
+  if (existing) return existing;
+  const completion = new Promise<Error | undefined>(resolve => {
+    const settle = (error?: Error) => {
+      request.off('finish', onFinish);
+      request.off('error', onError);
+      request.off('close', onClose);
+      resolve(error);
+    };
+    const onFinish = () => settle();
+    const onError = (error: Error) => settle(error);
+    // If close wins before the observed finish event, buffered bytes may
+    // have been discarded even if writableFinished later reads as true.
+    const onClose = () => settle(new AxiosError('Request upload ended before completion', AxiosError.ERR_NETWORK));
+    if (request.writableFinished) {
+      onFinish();
+    } else if (request.destroyed || request.closed) {
+      onClose();
+    } else {
+      request.once('finish', onFinish);
+      request.once('error', onError);
+      request.once('close', onClose);
+    }
+  });
+  outgoingRequests.set(request, completion);
+  return completion;
+};
+
+/** Wait only after consuming the response, so a full-duplex exchange cannot deadlock. */
+export const waitForOutgoingRequest = async (request: unknown, signal?: RequestSignal): Promise<void> => {
+  if (!(request instanceof ClientRequest)) return; // Custom adapters need not expose a Node request.
+  const completion = observeOutgoingRequest(request);
+  try {
+    // Axios may detach its cancellation listener at response end.
+    const error = request.writableFinished ? await completion :
+      await waitForProxyResolution(() => completion, signal);
+    if (error) throw error;
+  } catch (error) {
+    if (!request.writableFinished && !request.destroyed) request.destroy();
+    throw error;
+  }
+};
+
+/**
+ * Node removes its socket-to-request drain listener when the final response
+ * parser completes, even if the request is still uploading. Preserve public
+ * stream backpressure for that remaining writable lifetime only. The native
+ * listener runs first on versions that retain it; writableNeedDrain then
+ * prevents a duplicate notification.
+ */
+export const preserveOutgoingBackpressure = (request: ClientRequest, response: IncomingMessage): void => {
+  const socket = request.socket;
+  if (!socket || request.writableFinished || request.destroyed) return;
+  const forwardDrain = () => {
+    if (response.complete && request.socket === socket && !request.destroyed &&
+        !request.writableFinished && request.writableNeedDrain && !socket.writableNeedDrain) {
+      request.emit('drain');
+    }
+  };
+  const cleanup = () => {
+    socket.off('drain', forwardDrain);
+    response.off('end', forwardDrain);
+    request.off('finish', cleanup);
+    request.off('close', cleanup);
+    request.off('error', cleanup);
+  };
+  socket.on('drain', forwardDrain);
+  // Also handle a drained socket when the response parser finishes before
+  // the consumer starts reading; neither event should resume a blocked socket.
+  response.once('end', forwardDrain);
+  request.once('finish', cleanup);
+  request.once('close', cleanup);
+  request.once('error', cleanup);
 };

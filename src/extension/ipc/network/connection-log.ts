@@ -4,7 +4,7 @@ import { CanceledError, type AxiosRequestConfig } from 'axios';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
+import { observeOutgoingRequest, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
 import type { Socket } from 'net';
@@ -178,9 +178,9 @@ export const logConnection = (
 };
 
 /**
- * axios arms this timer only for its own transport and, like the desktop app's `timeout`, lets it run
- * until the response starts rather than stopping it at connect. Substituting the transport has to bring
- * the same timer along, or `timeout` would stop covering a request that hangs before any data arrives.
+ * Axios arms its own transport timer until the response starts. Keep that
+ * deadline for connection setup, and for the remaining upload when a final
+ * response arrives before the request finishes sending.
  */
 const armRequestTimeout = (
   request: ClientRequest, timeout: number, delay: number, pendingConnection?: AbortController, policy?: TimeoutPolicy
@@ -224,7 +224,13 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       ...(options.forwardProxyOrigin && { path: options.forwardProxyOrigin + (requestOptions.path || '/') })
     };
     const onResponse = (response: http.IncomingMessage) => {
-      clearRequestTimeout?.();
+      // A response can arrive while an upload is still blocked on backpressure.
+      // Keep the existing deadline until both sending and response headers finish.
+      if (request.writableFinished) clearRequestTimeout?.();
+      else {
+        request.once('finish', () => clearRequestTimeout?.());
+        preserveOutgoingBackpressure(request, response);
+      }
       callback?.(response);
     };
     // VS Code may replace the supplied agent in its patched http(s).request. Bypass that
@@ -232,6 +238,7 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const request = options.useExplicitAgent && sendOptions.agent
       ? new http.ClientRequest(sendOptions, onResponse)
       : transport.request(sendOptions, onResponse);
+    observeOutgoingRequest(request);
     // Every explicit proxy agent can hold a socket before ClientRequest owns it.
     const pendingConnection = options.useExplicitAgent && (
       sendOptions.agent instanceof HttpProxyAgent || sendOptions.agent instanceof HttpsProxyAgent || sendOptions.agent instanceof SocksProxyAgent

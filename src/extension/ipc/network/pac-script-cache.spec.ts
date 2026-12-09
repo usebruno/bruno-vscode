@@ -87,6 +87,52 @@ describe('PAC download cache', () => {
     }
   });
 
+
+  it('retains PAC URL credentials across same-origin redirects but not cross-origin redirects', async () => {
+    const script = 'function FindProxyForURL() { return "DIRECT"; }';
+    const authorization = 'Basic ' + Buffer.from('pac-user:pac-pass').toString('base64');
+    const observed: Array<string | undefined> = [];
+    const crossOrigin = http.createServer((req, res) => {
+      observed.push(req.headers.authorization);
+      res.end(script);
+    });
+    const sameOrigin = http.createServer((req, res) => {
+      observed.push(req.headers.authorization);
+      if (req.headers.authorization !== authorization) {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
+      const base = 'http://127.0.0.1:' + (sameOrigin.address() as AddressInfo).port;
+      if (req.url === '/start.pac') {
+        res.writeHead(302, { Location: base + '/next.pac' });
+        res.end();
+      } else if (req.url === '/next.pac') {
+        res.writeHead(302, { Location: '/final.pac' });
+        res.end();
+      } else if (req.url === '/cross.pac') {
+        res.writeHead(302, { Location: 'http://127.0.0.1:' + (crossOrigin.address() as AddressInfo).port + '/final.pac' });
+        res.end();
+      } else {
+        res.end(script);
+      }
+    });
+    try {
+      await new Promise<void>(resolve => crossOrigin.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>(resolve => sameOrigin.listen(0, '127.0.0.1', resolve));
+      const source = 'http://pac-user:pac-pass@127.0.0.1:' + (sameOrigin.address() as AddressInfo).port;
+      expect(await getPacScript(source + '/start.pac', {})).toBe(script);
+      expect(observed).toEqual([authorization, authorization, authorization]);
+      observed.length = 0;
+      expect(await getPacScript(source + '/cross.pac', {})).toBe(script);
+      expect(observed).toEqual([authorization, undefined]);
+    } finally {
+      for (const server of [sameOrigin, crossOrigin]) server.closeAllConnections?.();
+      await Promise.all([sameOrigin, crossOrigin].map(server =>
+        new Promise<void>(resolve => server.close(() => resolve()))));
+    }
+  });
+
   it('separates TLS trust policies', async () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: 'script' });
     const source = 'https://cache-tls.example.test/proxy.pac';

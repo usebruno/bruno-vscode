@@ -13,6 +13,7 @@ import { proxyTestTls, destinationTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance, makeRequest } from './axios-instance';
+import { waitForOutgoingRequest } from './request-lifecycle';
 import * as proxyUtils from './proxy-utils';
 import { prepareRequest } from './prepare-request';
 import { createFormData, releaseFormData } from '../../utils/form-data';
@@ -1357,6 +1358,72 @@ describe('multipart file stream lifecycle', () => {
     });
   });
 
+
+  it.each(['complete', 'cancel', 'timeout', 'one-shot'] as const)('handles an early response while multipart upload is pending (%s)', async mode => {
+    await withFile(async (directory, file) => {
+      // Larger than the TCP buffering limit, so pausing the server guarantees
+      // backpressure while the small response travels in the opposite direction.
+      const payloadSize = 16 * 1024 * 1024;
+      await writeFile(file, Buffer.alloc(payloadSize, 97));
+      let incoming: http.IncomingMessage | undefined;
+      let received = 0;
+      let complete = false;
+      const local = http.createServer((req, res) => {
+        incoming = req;
+        req.once('data', chunk => {
+          received += chunk.length;
+          req.pause();
+          req.on('data', chunk => { received += chunk.length; });
+          req.on('end', () => { complete = true; });
+          res.writeHead(200, { 'Content-Length': 2, Connection: 'keep-alive' });
+          res.end('ok');
+        });
+      });
+      await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+      const controller = new AbortController();
+      let instance: ReturnType<typeof createAxiosInstance> | undefined;
+      let form: ReturnType<typeof createFormData> | undefined;
+      try {
+        form = createFormData([{ name: 'upload', type: 'file', value: [file] }], directory);
+        const config = {
+          url: 'http://127.0.0.1:' + (local.address() as { port: number }).port,
+          method: 'post', data: form, headers: form.getHeaders(), signal: controller.signal
+        };
+        const options = { proxyMode: 'off' as const, timeout: mode === 'timeout' ? 2000 : 10000 };
+        if (mode !== 'one-shot') instance = createAxiosInstance(options);
+        const response = instance ? await instance.request(config) : await makeRequest(config, options);
+        const chunks: Buffer[] = [];
+        for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks).toString()).toBe('ok');
+        expect(response.request.writableFinished).toBe(false);
+        expect(complete).toBe(false);
+
+        const outgoing = waitForOutgoingRequest(response.request, controller.signal);
+        if (mode === 'complete' || mode === 'one-shot') {
+          incoming!.resume();
+          await outgoing;
+          await vi.waitFor(() => expect(complete).toBe(true), { timeout: 5000 });
+          expect(received).toBe(Number(incoming!.headers['content-length']));
+          expect(received).toBeGreaterThan(payloadSize);
+          expect(response.request.writableFinished).toBe(true);
+        } else if (mode === 'cancel') {
+          const assertion = expect(outgoing).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+          controller.abort();
+          await assertion;
+        } else {
+          await expect(outgoing).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+        }
+      } finally {
+        controller.abort();
+        instance?.dispose();
+        releaseFormData(form);
+        incoming?.destroy();
+        local.closeAllConnections?.();
+        await new Promise<void>(resolve => local.close(() => resolve()));
+      }
+    });
+  }, 15000);
+
   it.each([false, true])('releases original and recreated parts after a 307 redirect (fails=%s)', async fails => {
     await withFile(async (directory, file) => {
       const bodies: string[] = [];
@@ -1372,11 +1439,13 @@ describe('multipart file stream lifecycle', () => {
       await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
       const open = vi.spyOn(fs, 'createReadStream');
       const route = vi.spyOn(proxyUtils, 'resolveProxyRoute');
-      if (fails) route.mockResolvedValueOnce({ kind: 'direct' }).mockRejectedValueOnce(new Error('redirect routing failed'));
-      const fields = [{ name: 'upload', type: 'file', value: [file] }];
-      const form = createFormData(fields, directory);
-      const instance = createAxiosInstance({ proxyMode: 'off', collectionPath: directory });
+      let form: ReturnType<typeof createFormData> | undefined;
+      let instance: ReturnType<typeof createAxiosInstance> | undefined;
       try {
+        if (fails) route.mockResolvedValueOnce({ kind: 'direct' }).mockRejectedValueOnce(new Error('redirect routing failed'));
+        const fields = [{ name: 'upload', type: 'file', value: [file] }];
+        form = createFormData(fields, directory);
+        instance = createAxiosInstance({ proxyMode: 'off', collectionPath: directory });
         const config = {
           url: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/start',
           method: 'post', data: form, headers: form.getHeaders(),
@@ -1397,7 +1466,7 @@ describe('multipart file stream lifecycle', () => {
         const streams = open.mock.results.map(result => result.value as fs.ReadStream);
         await vi.waitFor(() => expect(streams.every(stream => stream.closed)).toBe(true));
       } finally {
-        instance.dispose();
+        instance?.dispose();
         releaseFormData(form);
         open.mockRestore();
         route.mockRestore();

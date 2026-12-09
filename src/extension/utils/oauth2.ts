@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import qs from 'qs';
 import Oauth2Store from '../store/oauth2';
 import { createAxiosInstance, axiosOptionsFromCertsAndProxyConfig } from '../ipc/network/axios-instance';
+import { waitForOutgoingRequest } from '../ipc/network/request-lifecycle';
 import type { CertsAndProxyConfigResult } from '../ipc/network/cert-utils';
 import type { OAuth2, OAuthAdditionalParameter } from '@bruno-types/common/auth';
 import {
@@ -158,6 +159,7 @@ const fetchTokenFromUrl = async (
       disableCookies: true
     });
     const response = await instance(requestConfig as AxiosRequestConfig);
+    await waitForOutgoingRequest(response.request, (requestConfig as AxiosRequestConfig).signal);
     parsedResponseData = safeParseJSONBuffer(response.data);
     requestDetails = {
       request: {

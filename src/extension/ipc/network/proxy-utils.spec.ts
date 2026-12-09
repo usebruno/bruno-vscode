@@ -85,6 +85,12 @@ describe('proxy routing using the shared requests package', () => {
 
   it('preserves system fully qualified hostnames, IDNs, wildcards and ports without changing the requested URL', async () => {
     const cases: Array<[string, string, boolean]> = [
+      ['http://printer/', '<local>', true],
+      ['https://PRINTER:8443/', 'other.example;<LOCAL>', true],
+      ['http://printer.example/', '<local>', false],
+      ['http://printer./', '<local>', false],
+      ['http://192.0.2.1/', '<local>', false],
+      ['http://[2001:db8::1]/', '<local>', false],
       ['http://internal.example/', 'internal.example', true],
       ['http://internal.example./', 'internal.example', true],
       ['http://internal.example/', 'internal.example.', true],

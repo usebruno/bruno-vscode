@@ -87,6 +87,8 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null): boolea
   return (bypass || '').split(/[,;\s]+/).some(entry => {
     if (!entry) return false;
     if (entry === '*') return true;
+    // Windows/OS simple-hostname exclusion: do not bypass IP literals or FQDNs.
+    if (entry.toLowerCase() === '<local>') return !net.isIP(host) && !target.hostname.includes('.');
     // Invalid CIDR entries must not fall through to hostname matching.
     if (entry.includes('/')) return matchesCidr(host, entry);
     const parsed = splitHostPort(entry);

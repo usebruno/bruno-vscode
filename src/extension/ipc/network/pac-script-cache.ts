@@ -64,7 +64,14 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
           if (response.status >= 300 && response.status < 400) {
             const location = response.headers?.location;
             if (redirects >= MAX_REDIRECTS || typeof location !== 'string' || !location) return undefined;
-            url = new URL(location, url);
+            const next = new URL(location, url);
+            // Absolute same-origin redirects do not inherit URL userinfo.
+            // Never carry credentials to a different origin, including a scheme/port change.
+            if (next.origin === url.origin && !next.username && !next.password) {
+              next.username = url.username;
+              next.password = url.password;
+            }
+            url = next;
             continue;
           }
           return typeof response.data === 'string' ? response.data : undefined;

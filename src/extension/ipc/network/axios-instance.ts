@@ -18,7 +18,7 @@ import { preferencesUtil } from '../../store/preferences';
 import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData, releaseFormData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage, type ConnectionLogOptions } from './connection-log';
-import { createRequestDeadline, waitForProxyResolution } from './request-lifecycle';
+import { createRequestDeadline, waitForOutgoingRequest, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
 
@@ -534,7 +534,16 @@ const makeRequest = async (
   };
   try {
     const response = await instance.request(config);
-    disposeAfterBody(response.data);
+    if (response.data instanceof Readable) {
+      // The caller must be able to read the response while the upload is in progress.
+      // Do not dispose its request-owned resources until both sides have settled.
+      void finished(response.data, { cleanup: true })
+        .then(() => waitForOutgoingRequest(response.request, config.signal))
+        .then(dispose, dispose);
+    } else {
+      await waitForOutgoingRequest(response.request, config.signal);
+      dispose();
+    }
     return response;
   } catch (error) {
     disposeAfterBody(axios.isAxiosError(error) ? error.response?.data : undefined);
