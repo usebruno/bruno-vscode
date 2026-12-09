@@ -33,7 +33,9 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
       let agent: https.Agent | undefined;
       try {
         if (source.startsWith('file://')) return await readFile(fileURLToPath(source), 'utf8');
-        if (source.startsWith('https://')) agent = new https.Agent(trust);
+        // An HTTP PAC source can redirect to HTTPS. Configure trust before
+        // the first request so every HTTPS hop uses the same policy.
+        agent = new https.Agent(trust);
         const response = await axios.get<string>(source, {
           timeout: DOWNLOAD_TIMEOUT_MS, proxy: false, responseType: 'text',
           maxRedirects: 3, httpsAgent: agent

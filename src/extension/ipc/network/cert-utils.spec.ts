@@ -4,7 +4,9 @@ import { getCertsAndProxyConfig } from './cert-utils';
 const preferences = vi.hoisted(() => ({
   verifyTls: true,
   useCustomCa: false,
-  customCaPath: null as string | null
+  customCaPath: null as string | null,
+  collectionProxy: undefined as unknown,
+  globalProxy: { disabled: true } as { disabled?: boolean; inherit?: boolean }
 }));
 
 vi.mock('../../store/preferences', () => ({
@@ -13,12 +15,12 @@ vi.mock('../../store/preferences', () => ({
     shouldUseCustomCaCertificate: () => preferences.useCustomCa,
     getCustomCaCertificateFilePath: () => preferences.customCaPath,
     shouldKeepDefaultCaCertificates: () => true,
-    getGlobalProxyConfig: () => ({ disabled: true })
+    getGlobalProxyConfig: () => preferences.globalProxy
   }
 }));
 
 vi.mock('../../store/bruno-config', () => ({
-  getBrunoConfig: () => ({})
+  getBrunoConfig: () => ({ proxy: preferences.collectionProxy })
 }));
 
 const certsAndProxyConfig = () => getCertsAndProxyConfig({
@@ -37,6 +39,8 @@ describe('getCertsAndProxyConfig TLS settings', () => {
     preferences.verifyTls = true;
     preferences.useCustomCa = false;
     preferences.customCaPath = null;
+    preferences.collectionProxy = undefined;
+    preferences.globalProxy = { disabled: true };
   });
 
   it('loads CA certificates when verification is on', async () => {
@@ -62,5 +66,48 @@ describe('getCertsAndProxyConfig TLS settings', () => {
 
     expect(httpsAgentRequestFields.rejectUnauthorized).toBe(false);
     expect(httpsAgentRequestFields.ca).toBeUndefined();
+  });
+});
+
+describe('getCertsAndProxyConfig proxy settings', () => {
+  beforeEach(() => {
+    preferences.verifyTls = false;
+    preferences.useCustomCa = false;
+    preferences.customCaPath = null;
+    preferences.collectionProxy = undefined;
+    preferences.globalProxy = { disabled: false, inherit: true };
+  });
+
+  it.each([false, null, 'shadowed'])('ignores a collection hasOwnProperty field (%s) when proxy is disabled', async shadow => {
+    preferences.collectionProxy = { disabled: true, hasOwnProperty: shadow };
+    const result = await certsAndProxyConfig();
+    expect(result.proxyMode).toBe('off');
+  });
+
+  it('preserves the shared legacy converter and disabled authentication', async () => {
+    preferences.collectionProxy = {
+      enabled: true, protocol: 'http', hostname: 'proxy.example.test', port: 8080,
+      auth: { enabled: false, username: 'user', password: 'secret' }, hasOwnProperty: false
+    };
+    const result = await certsAndProxyConfig();
+    expect(result.proxyMode).toBe('on');
+    expect(result.proxyConfig).toMatchObject({
+      protocol: 'http', hostname: 'proxy.example.test', port: 8080, auth: { disabled: true }
+    });
+  });
+
+  it.each([{ inherit: true }, { enabled: 'global' }, { inherit: true, hasOwnProperty: false }])(
+    'inherits global system settings for %j', async proxy => {
+      preferences.collectionProxy = proxy;
+      expect((await certsAndProxyConfig()).proxyMode).toBe('system');
+    }
+  );
+
+  it('preserves the modern custom proxy config', async () => {
+    const config = { protocol: 'https', hostname: 'proxy.example.test', port: 8443, bypassProxy: 'localhost' };
+    preferences.collectionProxy = { inherit: false, config, hasOwnProperty: false };
+    const result = await certsAndProxyConfig();
+    expect(result.proxyMode).toBe('on');
+    expect(result.proxyConfig).toEqual(config);
   });
 });

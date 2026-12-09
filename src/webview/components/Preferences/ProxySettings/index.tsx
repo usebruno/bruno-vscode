@@ -189,8 +189,8 @@ const ProxySettings = ({
         {formik.values.disabled === false && formik.values.inherit === true ? (
           <div className="mb-3 pt-1 text-muted system-proxy-settings">
             <small>
-              Below values are sourced from your system environment variables and cannot be directly updated in Bruno.<br />
-              Please refer to your OS documentation to change these values.
+              Below values are discovered from your operating system proxy settings and environment variables and cannot be directly updated in Bruno.<br />
+              Please refer to your OS documentation to change these settings.
             </small>
             <div className="flex flex-col justify-start items-start pt-2">
               <div className="mb-1 flex items-center">
@@ -301,7 +301,9 @@ const ProxySettings = ({
                 autoCapitalize="off"
                 spellCheck="false"
                 onChange={formik.handleChange}
-                value={formik.values.config.port}
+                value={formik.values.config.port || ''}
+                placeholder={formik.values.config.protocol === 'https' ? '443' : formik.values.config.protocol.startsWith('socks') ? '1080' : '80'}
+                title="Leave blank to use the protocol default. Enter 8080 explicitly if required by your proxy."
               />
               {formik.touched.config?.port && formik.errors.config?.port ? (
                 <div className="ml-3 text-red-500">{formik.errors.config.port}</div>

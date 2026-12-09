@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
 import https from 'https';
+import http from 'http';
+import type { AddressInfo } from 'net';
+import { proxyTestTls } from './proxy-test-tls.fixture';
 import { getPacScript } from './pac-script-cache';
 
 describe('PAC download cache', () => {
@@ -25,6 +28,30 @@ describe('PAC download cache', () => {
       vi.useRealTimers();
     }
   });
+
+  it('applies the configured TLS trust after an HTTP-to-HTTPS redirect', async () => {
+    const script = 'function FindProxyForURL() { return "DIRECT"; }';
+    const secure = https.createServer(proxyTestTls, (_req, res) => res.end(script));
+    const plain = http.createServer((_req, res) => {
+      res.writeHead(302, { Location: 'https://127.0.0.1:' + (secure.address() as AddressInfo).port + '/proxy.pac' });
+      res.end();
+    });
+    await new Promise<void>(resolve => secure.listen(0, '127.0.0.1', resolve));
+    try {
+      await new Promise<void>(resolve => plain.listen(0, '127.0.0.1', resolve));
+      const source = 'http://127.0.0.1:' + (plain.address() as AddressInfo).port + '/proxy.pac';
+      expect(await getPacScript(source, { rejectUnauthorized: true })).toBeUndefined();
+      expect(await getPacScript(source, { rejectUnauthorized: true, ca: proxyTestTls.cert })).toBe(script);
+      expect(await getPacScript(source, { rejectUnauthorized: false })).toBe(script);
+    } finally {
+      plain.closeAllConnections();
+      secure.closeAllConnections();
+      await Promise.all([
+        new Promise<void>(resolve => plain.close(() => resolve())),
+        new Promise<void>(resolve => secure.close(() => resolve()))
+      ]);
+    }
+  }, 10000);
 
   it('separates TLS trust policies', async () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: 'script' });

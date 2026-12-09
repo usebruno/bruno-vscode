@@ -285,9 +285,14 @@ const getCertsAndProxyConfig = async ({
   let proxyConfig: ProxyConfig = {};
 
   const collectionProxy = get(brunoConfig, 'proxy', {});
-  const collectionProxyConfig = transformProxyConfig(
-    collectionProxy && typeof collectionProxy === 'object' ? collectionProxy : {}
-  ) as {
+  // The shared legacy converter calls proxy.hasOwnProperty('enabled').
+  // Forward only supported own fields so arbitrary JSON properties cannot
+  // shadow that method. Keep legacy enabled separate from modern disabled.
+  const collectionProxyFields = ['enabled', 'disabled', 'inherit', 'config', 'protocol', 'hostname', 'port', 'auth', 'bypassProxy'];
+  const supportedProxy = collectionProxy && typeof collectionProxy === 'object'
+    ? Object.fromEntries(Object.entries(collectionProxy).filter(([name]) => collectionProxyFields.includes(name)))
+    : {};
+  const collectionProxyConfig = transformProxyConfig(supportedProxy) as {
     disabled?: boolean;
     inherit?: boolean;
     config?: ProxyConfig;

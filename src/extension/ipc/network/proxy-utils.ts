@@ -61,8 +61,10 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
   if (parsed.port || parsed.username || parsed.password || !parsed.hostname || parsed.pathname !== '/') {
     throw new Error('Invalid proxy hostname');
   }
-  // The collection editor serializes an empty port as ''. Legacy settings may
-  // also contain a decimal string. Preserve omission rather than inventing a port.
+  // A blank port intentionally uses the proxy protocol's default, as in
+  // Bruno Desktop (HTTP 80, HTTPS 443, SOCKS 1080). To retain the old VS Code
+  // 8080 fallback, users must configure 8080 explicitly. Never invent a host.
+  // Legacy collection settings may serialize the port as a decimal string.
   const rawPort = config.port;
   const port = rawPort == null || rawPort === '' ? null
     : typeof rawPort === 'number' ? rawPort

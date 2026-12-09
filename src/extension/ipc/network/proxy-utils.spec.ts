@@ -11,7 +11,7 @@ import type { AddressInfo } from 'net';
 import { createRequestDeadline } from './request-lifecycle';
 
 describe('proxy routing using the shared requests package', () => {
-  it('does not invent a proxy endpoint or port', async () => {
+  it('rejects missing hosts and uses protocol defaults rather than the old 8080 fallback', async () => {
     await expect(resolveProxyUrl(new URL('https://example.com'), 'on', {})).rejects.toThrow('Invalid proxy configuration');
     await expect(resolveProxyUrl(new URL('https://example.com'), 'on')).rejects.toThrow('Invalid proxy configuration');
     expect((await resolveProxyUrl(new URL('https://example.com'), 'on', { hostname: 'proxy.example.com' }))?.href)
@@ -20,6 +20,28 @@ describe('proxy routing using the shared requests package', () => {
       .toBe('http://proxy.example.com/');
     expect((await resolveProxyUrl(new URL('https://example.com'), 'on', { hostname: 'proxy.example.com', port: '8080' }))?.href)
       .toBe('http://proxy.example.com:8080/');
+  });
+
+  it.each([
+    ['http', 80],
+    ['https', 443],
+    ['socks4', 1080],
+    ['socks5', 1080]
+  ] as const)('uses %s default port %d for a blank port and preserves explicit ports', async (protocol, expectedPort) => {
+    const target = new URL('https://example.test');
+    for (const port of [undefined, null, '', 8080, '8443']) {
+      const proxy = await resolveProxyUrl(target, 'on', { protocol, hostname: 'proxy.example.com', port });
+      expect(proxy?.hostname).toBe('proxy.example.com');
+      const agent = createRequestAgent(target, proxy, {});
+      try {
+        const connectionPort = agent instanceof SocksProxyAgent
+          ? agent.proxy.port
+          : (agent as unknown as { connectOpts: { port: number } }).connectOpts.port;
+        expect(connectionPort).toBe(port == null || port === '' ? expectedPort : Number(port));
+      } finally {
+        agent.destroy();
+      }
+    }
   });
 
   it('encodes credentials and respects disabled auth', async () => {
