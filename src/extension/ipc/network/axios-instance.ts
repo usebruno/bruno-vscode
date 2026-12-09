@@ -19,7 +19,7 @@ import { MultipartField, createFormData, formatMultipartData } from '../../utils
 import { createConnectionLoggingTransport, sslValidationMessage, type ConnectionLogOptions } from './connection-log';
 import { createRequestDeadline, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
-import { createRequestAgent, getSystemProxyConfig, resolveProxyUrl, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
+import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
 
 // Import digest auth helper using require due to type declaration issues in @usebruno/requests
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -193,16 +193,19 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     // also runs on redirects, OAuth token requests and digest authentication retries.
     const target = options.proxyMode !== undefined && requestConfig.url
       ? new URL(instance.getUri(requestConfig)) : undefined;
-    const usesNetworkProxy = target && (target.protocol === 'http:' || target.protocol === 'https:');
-    if (usesNetworkProxy) {
-      // Discover the system configuration once for this request chain, then resolve each hop.
-      const system = proxyMode === 'system'
-        ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(), requestConfig.signal, deadline)
-        : undefined;
-      const proxy = await waitForProxyResolution(
-        () => resolveProxyUrl(target, proxyMode, proxyConfig, system, tlsOptions, requestConfig.signal, deadline),
-        requestConfig.signal, deadline
-      );
+    const isNetworkTarget = target && (target.protocol === 'http:' || target.protocol === 'https:');
+    // Discover the system configuration once for this request chain, then resolve each hop.
+    const system = isNetworkTarget && proxyMode === 'system'
+      ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(), requestConfig.signal, deadline)
+      : undefined;
+    const route = target && isNetworkTarget
+      ? await waitForProxyResolution(
+          () => resolveProxyRoute(target, proxyMode, proxyConfig, system, tlsOptions, requestConfig.signal, deadline),
+          requestConfig.signal, deadline
+        )
+      : undefined;
+    if (target && route && route.kind !== 'vscode-managed') {
+      const proxy = route.kind === 'proxy' ? route.url : undefined;
       const cacheKey = target.protocol + '|' + (proxy?.href || '');
       let agent = agents.get(cacheKey);
       if (!agent) {
@@ -235,18 +238,28 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
 
     // Refresh the per-hop timeout for the VS Code-managed route as well. A caller's
     // custom transport still takes precedence when no timeline was requested.
-    if (!usesNetworkProxy && (!requestConfig.transport || timeline || managedTransports.has(requestConfig.transport.request))) {
-      const transport = makeTransport({
-        log,
-        timeout: requestConfig.timeout,
-        deadline,
-        timeoutPolicy,
-        signal: requestConfig.signal,
-        caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
-        proxyModeMessage,
-        tlsOptions
-      });
-      requestConfig.transport = transport;
+    if (!route || route.kind === 'vscode-managed') {
+      // Redirects and auth retries copy the previous Axios config. An explicit
+      // agent from an earlier hop must not escape into the VS Code-managed path.
+      const previousTransport = requestConfig.transport?.request;
+      if (previousTransport && managedTransports.get(previousTransport)?.useExplicitAgent) {
+        requestConfig.httpAgent = undefined;
+        requestConfig.httpsAgent = defaultHttpsAgent;
+      }
+      if (route?.kind === 'vscode-managed') requestConfig.proxy = false;
+      if (!requestConfig.transport || timeline || managedTransports.has(requestConfig.transport.request)) {
+        const transport = makeTransport({
+          log,
+          timeout: requestConfig.timeout,
+          deadline,
+          timeoutPolicy,
+          signal: requestConfig.signal,
+          caCertificatesCount: caCertificatesCount as Partial<CACertificatesCount> | undefined,
+          proxyModeMessage: route?.kind === 'vscode-managed' ? proxyModeMessage + ' | VS Code-managed' : proxyModeMessage,
+          tlsOptions
+        });
+        requestConfig.transport = transport;
+      }
     }
 
     if (!timeline) {

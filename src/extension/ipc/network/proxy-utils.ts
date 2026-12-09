@@ -163,23 +163,32 @@ const resolvePacProxy = async (
  * routing-only; our real agent keeps proxy TLS and destination TLS separate.
  * System bypass uses the Axios-compatible matcher; PAC returns a directive.
  */
-export const resolveProxyUrl = async (
+export type ProxyRoute =
+  | { kind: 'direct' }
+  | { kind: 'proxy'; url: URL }
+  | { kind: 'vscode-managed' };
+
+export const resolveProxyRoute = async (
   target: URL, mode: 'off' | 'on' | 'system', config?: ProxyConfig,
   system?: SystemProxyConfig, tlsOptions: https.AgentOptions = {},
   signal?: AxiosRequestConfig['signal'], deadline?: RequestDeadline
-): Promise<URL | undefined> => {
-  if (mode === 'off') return undefined;
+): Promise<ProxyRoute> => {
+  if (mode === 'off') return { kind: 'direct' };
   if (mode === 'system' && system?.pac_url) {
-    return resolvePacProxy(target, system.pac_url, tlsOptions, signal, deadline);
+    const proxy = await resolvePacProxy(target, system.pac_url, tlsOptions, signal, deadline);
+    // Preserve PAC DIRECT and the existing PAC failure fallback.
+    return proxy ? { kind: 'proxy', url: proxy } : { kind: 'direct' };
   }
-  if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy)) return undefined;
+  if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy)) return { kind: 'direct' };
 
   let agents: SharedAgents | undefined;
   try {
     const systemUrl = target.protocol === 'https:' ? system?.https_proxy : system?.http_proxy;
     const selected = mode === 'on' ? (config || {}) : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim()) : undefined;
     const normalized = selected && normalizeConfig(selected);
-    if (!normalized) return undefined;
+    // No route for this scheme is not an explicit DIRECT decision. Retain
+    // the extension host's proxy settings, including VS Code's http.proxy.
+    if (!normalized) return { kind: 'vscode-managed' };
 
     // The shared factory handles manual bypass and SOCKS routing. Never pass
     // credentials into routing-only agent constructors (DEBUG can log URLs).
@@ -202,7 +211,7 @@ export const resolveProxyUrl = async (
       proxy.username = encodeURIComponent(auth.username || '');
       proxy.password = encodeURIComponent(auth.password || '');
     }
-    return proxy;
+    return proxy ? { kind: 'proxy', url: proxy } : { kind: 'direct' };
   } catch {
     throw new Error('Invalid proxy configuration');
   } finally {

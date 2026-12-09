@@ -10,6 +10,7 @@ import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance, makeRequest } from './axios-instance';
 import * as proxyUtils from './proxy-utils';
+import { prepareRequest } from './prepare-request';
 import { setExtensionContext as setPreferencesContext } from '../../store/preferences';
 import { addCookieToJar, cookieJar } from '../../utils/cookies';
 
@@ -469,6 +470,95 @@ describe('axios-instance connection log', () => {
     }
   });
 
+  it('inherits the instance timeout for a prepared GraphQL introspection request', async () => {
+    const instance = createAxiosInstance({ timeout: 100, proxyMode: 'off' });
+    try {
+      const prepared = prepareRequest({ url: baseUrl + '/never-responds', method: 'POST',
+        body: { mode: 'graphql', graphql: { query: '{ __schema { types { name } } }', variables: '{}' } } });
+      expect(prepared).not.toHaveProperty('timeout');
+      await expect(instance.request(prepared)).rejects.toMatchObject({
+        code: AxiosError.ECONNABORTED, message: 'timeout of 100ms exceeded'
+      });
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  it.each([0, 250])('keeps a prepared request timeout override of %d', async timeout => {
+    const instance = createAxiosInstance({ timeout: 100, proxyMode: 'off' });
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await instance.request({ ...prepareRequest({ url: baseUrl, method: 'GET', timeout }), adapter });
+      expect(adapter.mock.calls[0][0].timeout).toBe(timeout);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  it.each([
+    { mode: 'system' as const, system: {}, managed: true },
+    { mode: 'system' as const, system: { no_proxy: '127.0.0.1' }, managed: false },
+    { mode: 'off' as const, system: {}, managed: false }
+  ])('delegates only an unresolved system route to the host ($mode, managed=$managed)', async ({ mode, system, managed }) => {
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue(system);
+    const hostRequest = vi.spyOn(http, 'request');
+    const instance = createAxiosInstance({ proxyMode: mode });
+    try {
+      const response = await instance.get(baseUrl + '/ping');
+      (response.data as Readable).resume();
+      expect(response.status).toBe(200);
+      expect(hostRequest).toHaveBeenCalledTimes(managed ? 1 : 0);
+    } finally {
+      instance.dispose();
+      hostRequest.mockRestore();
+      discovery.mockRestore();
+    }
+  });
+
+  it('restores the host transport and default agent when a redirect has no system route', async () => {
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({ http_proxy: 'http://proxy.test:8080' });
+    const instance = createAxiosInstance({ proxyMode: 'system' });
+    const configs: InternalAxiosRequestConfig[] = [];
+    const stub = createStubAdapter([{ status: 302, headers: { location: 'https://managed.test/next' } }, { status: 200 }]);
+    const hostRequest = vi.spyOn(https, 'request').mockImplementation(() => { throw new Error('host transport reached'); });
+    try {
+      await instance.request({ url: 'http://example.test/start', adapter: config => {
+        configs.push(config);
+        return stub(config);
+      } });
+      expect(configs).toHaveLength(2);
+      expect(configs[0].httpAgent).toBeDefined();
+      expect(configs[1].httpAgent).toBeUndefined();
+      expect(configs[1].httpsAgent).toBe(instance.defaults.httpsAgent);
+      expect(() => configs[1].transport.request({ protocol: 'https:', hostname: 'managed.test' })).toThrow('host transport reached');
+      expect(hostRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      instance.dispose();
+      hostRequest.mockRestore();
+      discovery.mockRestore();
+    }
+  });
+
+  it('restores explicit routing when a host-managed redirect matches a bypass', async () => {
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({ no_proxy: 'direct.test' });
+    const instance = createAxiosInstance({ proxyMode: 'system' });
+    const configs: InternalAxiosRequestConfig[] = [];
+    const stub = createStubAdapter([{ status: 302, headers: { location: 'http://direct.test/next' } }, { status: 200 }]);
+    try {
+      await instance.request({ url: 'http://managed.test/start', adapter: config => {
+        configs.push(config);
+        return stub(config);
+      } });
+      expect(configs).toHaveLength(2);
+      expect(configs[0].httpAgent).toBeUndefined();
+      expect(configs[1].httpAgent).toBeInstanceOf(http.Agent);
+      expect(configs[1].httpsAgent).toBeUndefined();
+    } finally {
+      instance.dispose();
+      discovery.mockRestore();
+    }
+  });
+
   it('still honours the request timeout while logging the connection', async () => {
     const timeline: NetworkLogEntry[] = [];
     const instance = createAxiosInstance({ timeline, timeout: 250 });
@@ -650,9 +740,9 @@ describe('axios-instance connection log', () => {
   });
 
   it('cancels while PAC resolution is pending and ignores its late result', async () => {
-    let finishResolution!: (proxy: URL | undefined) => void;
+    let finishResolution!: (route: proxyUtils.ProxyRoute) => void;
     const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({ pac_url: 'http://pac.example.com/proxy.pac' });
-    const resolution = vi.spyOn(proxyUtils, 'resolveProxyUrl').mockImplementation(() =>
+    const resolution = vi.spyOn(proxyUtils, 'resolveProxyRoute').mockImplementation(() =>
       new Promise((resolve) => { finishResolution = resolve; }));
     const controller = new AbortController();
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
@@ -663,12 +753,12 @@ describe('axios-instance connection log', () => {
         cancellation,
         vi.waitFor(() => expect(resolution).toHaveBeenCalledTimes(1)).then(() => controller.abort())
       ]);
-      finishResolution(undefined);
+      finishResolution({ kind: 'direct' });
       await new Promise(resolve => setImmediate(resolve));
       expect(adapter).not.toHaveBeenCalled();
     } finally {
       controller.abort();
-      finishResolution?.(undefined);
+      finishResolution?.({ kind: 'direct' });
       resolution.mockRestore();
       discovery.mockRestore();
     }
@@ -915,7 +1005,7 @@ describe('axios-instance connection log', () => {
 
   it.each(['on', 'system'] as const)('leaves data URLs on the normal Axios path in %s mode', async proxyMode => {
     const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig');
-    const resolution = vi.spyOn(proxyUtils, 'resolveProxyUrl');
+    const resolution = vi.spyOn(proxyUtils, 'resolveProxyRoute');
     try {
       const response = await createAxiosInstance({ proxyMode, proxyConfig: {} }).request({
         url: 'data:text/plain,hello', method: 'get', responseType: 'text'
@@ -981,9 +1071,9 @@ describe('axios-instance connection log', () => {
   }, 6000);
 
   it('counts pending PAC resolution against the request deadline', async () => {
-    let finishResolution!: (proxy: URL | undefined) => void;
+    let finishResolution!: (route: proxyUtils.ProxyRoute) => void;
     const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockResolvedValue({ pac_url: 'http://pac.example.com/proxy.pac' });
-    const resolution = vi.spyOn(proxyUtils, 'resolveProxyUrl').mockImplementation(() =>
+    const resolution = vi.spyOn(proxyUtils, 'resolveProxyRoute').mockImplementation(() =>
       new Promise((resolve) => { finishResolution = resolve; }));
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
     try {
@@ -992,7 +1082,7 @@ describe('axios-instance connection log', () => {
       expect(resolution).toHaveBeenCalledTimes(1);
       expect(adapter).not.toHaveBeenCalled();
     } finally {
-      finishResolution?.(undefined);
+      finishResolution?.({ kind: 'direct' });
       resolution.mockRestore();
       discovery.mockRestore();
     }

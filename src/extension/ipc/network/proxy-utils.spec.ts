@@ -4,13 +4,31 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { createRequestAgent, resolveProxyUrl } from './proxy-utils';
+import { createRequestAgent, resolveProxyRoute } from './proxy-utils';
 import { AxiosError } from 'axios';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { createRequestDeadline } from './request-lifecycle';
 
+// Existing URL assertions exercise endpoint parsing and bypass behavior. Route
+// policy assertions below also distinguish an explicit DIRECT from delegation.
+const resolveProxyUrl = async (...args: Parameters<typeof resolveProxyRoute>): Promise<URL | undefined> => {
+  const route = await resolveProxyRoute(...args);
+  return route.kind === 'proxy' ? route.url : undefined;
+};
+
 describe('proxy routing using the shared requests package', () => {
+  it('distinguishes no system route from explicit direct routing', async () => {
+    const target = new URL('https://example.test');
+    expect(await resolveProxyRoute(target, 'system', undefined, {})).toEqual({ kind: 'vscode-managed' });
+    expect(await resolveProxyRoute(target, 'system', undefined, { http_proxy: 'http://proxy.test' })).toEqual({ kind: 'vscode-managed' });
+    expect(await resolveProxyRoute(target, 'system', undefined, { https_proxy: ' ' })).toEqual({ kind: 'vscode-managed' });
+    expect(await resolveProxyRoute(target, 'off')).toEqual({ kind: 'direct' });
+    expect(await resolveProxyRoute(target, 'system', undefined, { no_proxy: 'example.test' })).toEqual({ kind: 'direct' });
+    expect(await resolveProxyRoute(target, 'on', { hostname: 'proxy.test', bypassProxy: 'example.test' })).toEqual({ kind: 'direct' });
+    expect(await resolveProxyRoute(target, 'system', undefined, { https_proxy: 'http://proxy.test' }))
+      .toEqual({ kind: 'proxy', url: new URL('http://proxy.test') });
+  });
   it('rejects missing hosts and uses protocol defaults rather than the old 8080 fallback', async () => {
     await expect(resolveProxyUrl(new URL('https://example.com'), 'on', {})).rejects.toThrow('Invalid proxy configuration');
     await expect(resolveProxyUrl(new URL('https://example.com'), 'on')).rejects.toThrow('Invalid proxy configuration');
@@ -199,7 +217,7 @@ describe('proxy routing using the shared requests package', () => {
       const system = { pac_url: pathToFileURL(pacPath).href };
       expect((await resolveProxyUrl(new URL('https://example.com'), 'system', undefined, system))?.href)
         .toBe('http://proxy.example.com:8080/');
-      expect(await resolveProxyUrl(new URL('http://direct.example.com'), 'system', undefined, system)).toBeUndefined();
+      expect(await resolveProxyRoute(new URL('http://direct.example.com'), 'system', undefined, system)).toEqual({ kind: 'direct' });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

@@ -1,5 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { prepareBody } from './prepare-request';
+import { prepareBody, prepareRequest } from './prepare-request';
+
+describe('prepareRequest timeout inheritance', () => {
+  const request = { url: 'https://example.test/graphql', method: 'POST', body: { mode: 'graphql' as const, graphql: { query: '{}', variables: '{}' } } };
+
+  it('does not override the instance timeout when omitted', () => {
+    expect(prepareRequest(request)).not.toHaveProperty('timeout');
+  });
+
+  it.each([0, 250])('preserves an explicitly configured timeout of %d', timeout => {
+    expect(prepareRequest({ ...request, timeout }).timeout).toBe(timeout);
+  });
+});
 
 describe('prepareBody strips comments from a json body', () => {
   it('sends plain JSON as written, whitespace included', () => {

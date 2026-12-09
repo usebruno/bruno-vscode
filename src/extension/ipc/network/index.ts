@@ -455,7 +455,7 @@ const executeRequest = async (
     }
 
     const axiosOptions: AxiosInstanceOptions = {
-      timeout: request.timeout || request.settings?.timeout || preferences?.request?.timeout || 0,
+      timeout: preparedRequest.timeout ?? request.settings?.timeout ?? preferences?.request?.timeout ?? 0,
       ...axiosOptionsFromCertsAndProxyConfig(certsAndProxyConfig),
       requestMaxRedirects,
       digestConfig: request.digestConfig,
