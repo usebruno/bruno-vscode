@@ -525,30 +525,48 @@ const makeRequest = async (
     // Cover an Axios configuration error before the request interceptor runs.
     releaseFormData(config.data);
   };
-  const disposeAfterBody = (data: unknown): void => {
-    if (data instanceof Readable) {
-      void finished(data, { cleanup: true }).then(dispose, dispose);
-    } else {
-      dispose();
-    }
+  const logCompletionFailure = (error: unknown): void => {
+    instanceOptions.timeline?.push({
+      timestamp: new Date(), type: 'error',
+      message: `Request completion: ${describeError(error) || 'Failed before completion'}`
+    });
   };
-  try {
-    const response = await instance.request(config);
+  const finishResponse = async (response: AxiosResponse): Promise<void> => {
     if (response.data instanceof Readable) {
-      // The caller must be able to read the response while the upload is in progress.
-      // Do not dispose its request-owned resources until both sides have settled.
+      // Both successful and rejected HTTP responses remain readable while
+      // sending continues. The caller consumes the stream before disposal.
       void finished(response.data, { cleanup: true })
         .then(() => waitForOutgoingRequest(response.request, config.signal))
-        .then(dispose, dispose);
+        .then(dispose, error => {
+          logCompletionFailure(error);
+          dispose();
+        });
     } else {
-      await waitForOutgoingRequest(response.request, config.signal);
+      try {
+        await waitForOutgoingRequest(response.request, config.signal);
+      } finally {
+        dispose();
+      }
+    }
+  };
+  let response: AxiosResponse;
+  try {
+    response = await instance.request(config);
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response) {
+      try {
+        await finishResponse(error.response);
+      } catch (uploadError) {
+        // Preserve the original status/body for callers of the Axios API.
+        logCompletionFailure(uploadError);
+      }
+    } else {
       dispose();
     }
-    return response;
-  } catch (error) {
-    disposeAfterBody(axios.isAxiosError(error) ? error.response?.data : undefined);
     throw error;
   }
+  await finishResponse(response);
+  return response;
 };
 
 export default createAxiosInstance;

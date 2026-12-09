@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
-import { createRequestDeadline, waitForProxyResolution } from './request-lifecycle';
+import { ClientRequest } from 'http';
+import { EventEmitter } from 'events';
+import { createRequestDeadline, observeOutgoingRequest, waitForOutgoingRequest, waitForProxyResolution } from './request-lifecycle';
 
 describe('waitForProxyResolution', () => {
   it('does not start work for an already-canceled request', async () => {
@@ -81,5 +83,61 @@ describe('waitForProxyResolution', () => {
     await Promise.all([result, Promise.resolve().then(() => controller.abort())]);
     rejectWork(new Error('late failure'));
     await new Promise((resolve) => setImmediate(resolve));
+  });
+});
+
+describe('waitForOutgoingRequest', () => {
+  // Model only the public writable lifecycle of a Node ClientRequest. The
+  // integration tests exercise real sockets, while these cover timer races.
+  const pendingRequest = () => {
+    const request = Object.setPrototypeOf(new EventEmitter(), ClientRequest.prototype) as ClientRequest;
+    Object.defineProperties(request, {
+      writableFinished: { value: false, writable: true },
+      destroyed: { value: false, writable: true },
+      closed: { value: false, writable: true }
+    });
+    const destroy = vi.fn(() => {
+      Object.defineProperty(request, 'destroyed', { value: true });
+      request.emit('close');
+      return request;
+    });
+    Object.defineProperty(request, 'destroy', { value: destroy });
+    return { request, destroy };
+  };
+
+  it('bounds an outstanding upload independently of the transport timer', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request, destroy } = pendingRequest();
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request);
+      await vi.advanceTimersByTimeAsync(40);
+      const pending = waitForOutgoingRequest(request, undefined, deadline);
+      const failure = expect(pending).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      await Promise.all([failure, vi.advanceTimersByTimeAsync(60)]);
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(request.listenerCount('finish')).toBe(0);
+      expect(request.listenerCount('error')).toBe(0);
+      expect(request.listenerCount('close')).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not reject an already completed upload after the deadline', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request, destroy } = pendingRequest();
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request);
+      Object.defineProperty(request, 'writableFinished', { value: true });
+      request.emit('finish');
+      await vi.advanceTimersByTimeAsync(101);
+      await expect(waitForOutgoingRequest(request, undefined, deadline)).resolves.toBeUndefined();
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

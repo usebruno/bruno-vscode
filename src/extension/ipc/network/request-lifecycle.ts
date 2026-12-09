@@ -120,13 +120,15 @@ export const observeOutgoingRequest = (request: ClientRequest): Promise<Error | 
 };
 
 /** Wait only after consuming the response, so a full-duplex exchange cannot deadlock. */
-export const waitForOutgoingRequest = async (request: unknown, signal?: RequestSignal): Promise<void> => {
+export const waitForOutgoingRequest = async (
+  request: unknown, signal?: RequestSignal, deadline?: RequestDeadline
+): Promise<void> => {
   if (!(request instanceof ClientRequest)) return; // Custom adapters need not expose a Node request.
   const completion = observeOutgoingRequest(request);
   try {
     // Axios may detach its cancellation listener at response end.
     const error = request.writableFinished ? await completion :
-      await waitForProxyResolution(() => completion, signal);
+      await waitForProxyResolution(() => completion, signal, deadline);
     if (error) throw error;
   } catch (error) {
     if (!request.writableFinished && !request.destroyed) request.destroy();

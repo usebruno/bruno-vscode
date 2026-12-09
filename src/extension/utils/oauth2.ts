@@ -1,9 +1,10 @@
-import { AxiosError, AxiosRequestConfig, ResponseType } from 'axios';
+import { AxiosError, AxiosRequestConfig, AxiosResponse, ResponseType } from 'axios';
 import crypto from 'crypto';
 import qs from 'qs';
 import Oauth2Store from '../store/oauth2';
 import { createAxiosInstance, axiosOptionsFromCertsAndProxyConfig } from '../ipc/network/axios-instance';
-import { waitForOutgoingRequest } from '../ipc/network/request-lifecycle';
+import { createRequestDeadline, waitForOutgoingRequest } from '../ipc/network/request-lifecycle';
+import { preferencesUtil } from '../store/preferences';
 import type { CertsAndProxyConfigResult } from '../ipc/network/cert-utils';
 import type { OAuth2, OAuthAdditionalParameter } from '@bruno-types/common/auth';
 import {
@@ -13,6 +14,8 @@ import {
 } from '../ipc/network/authorize-user-in-system-browser';
 
 const BRUNO_OAUTH2_CALLBACK_URL = 'https://oauth.usebruno.com/vscode/callback';
+// Token acquisition is a prerequisite for other requests; never wait forever.
+const DEFAULT_TOKEN_REQUEST_TIMEOUT_MS = 30_000;
 
 const oauth2Store = new Oauth2Store();
 
@@ -154,12 +157,30 @@ const fetchTokenFromUrl = async (
 
   try {
     const certsAndProxyConfig = resolveCertsAndProxyConfig && await resolveCertsAndProxyConfig(requestConfig.url);
+    const configuredTimeout = preferencesUtil.getRequestTimeout();
+    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0
+      ? configuredTimeout : DEFAULT_TOKEN_REQUEST_TIMEOUT_MS;
     instance = createAxiosInstance({
       ...(certsAndProxyConfig && axiosOptionsFromCertsAndProxyConfig(certsAndProxyConfig)),
+      timeout,
       disableCookies: true
     });
-    const response = await instance(requestConfig as AxiosRequestConfig);
-    await waitForOutgoingRequest(response.request, (requestConfig as AxiosRequestConfig).signal);
+    const config: AxiosRequestConfig = { ...requestConfig, timeout };
+    const deadline = createRequestDeadline(timeout);
+    let response: AxiosResponse;
+    let httpError: AxiosError | undefined;
+    try {
+      response = await instance(config);
+    } catch (error) {
+      httpError = error as AxiosError;
+      if (!httpError.response) throw error;
+      response = httpError.response;
+    }
+    // Buffered responses are already consumed, but the request can still be
+    // sending. Bound that remaining wait even if a custom transport detached
+    // its timer on response headers, and do not persist a token on upload failure.
+    await waitForOutgoingRequest(response.request, config.signal, deadline);
+    if (httpError) throw httpError;
     parsedResponseData = safeParseJSONBuffer(response.data);
     requestDetails = {
       request: {

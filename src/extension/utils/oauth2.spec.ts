@@ -1,5 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
+import http from 'http';
+import { preferencesUtil } from '../store/preferences';
 import {
   isTokenExpired,
   applyAdditionalParameters,
@@ -662,4 +664,66 @@ describe('OAuth2 Helper - TLS and proxy settings', () => {
 
     expect(getCapturedConfig().httpsAgent.options.rejectUnauthorized).toBe(true);
   });
+});
+
+describe('OAuth2 token upload lifecycle', () => {
+  test('uses a finite token timeout even when the global timeout is disabled', async () => {
+    const originalAdapter = axios.defaults.adapter;
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(0);
+    const { adapter, getCapturedConfig } = createMockAdapter();
+    axios.defaults.adapter = adapter;
+    try {
+      const result = await getOAuth2TokenUsingClientCredentials({
+        request: { oauth2: { grantType: 'client_credentials',
+          accessTokenUrl: 'https://auth.example.com/token', clientId: 'id' } },
+        collectionUid: 'timeout-default', forceFetch: true
+      });
+      expect(result.credentials?.access_token).toBe('test-token');
+      expect(getCapturedConfig().timeout).toBeGreaterThan(0);
+    } finally {
+      axios.defaults.adapter = originalAdapter;
+      configuredTimeout.mockRestore();
+    }
+  });
+
+  test.each([200, 400])('times out a pending token upload after an early %i response', async status => {
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1500);
+    const sockets = new Set<import('net').Socket>();
+    let responded = false;
+    let incoming: http.IncomingMessage | undefined;
+    const local = http.createServer((req, res) => {
+      incoming = req;
+      req.once('data', () => {
+        req.pause();
+        responded = true;
+        const body = JSON.stringify(status === 200 ? { access_token: 'must-not-persist' } : { error: 'invalid_request' });
+        res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Connection: 'keep-alive' });
+        res.end(body);
+      });
+    });
+    local.on('connection', socket => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    try {
+      await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+      const result = await getOAuth2TokenUsingClientCredentials({
+        request: { oauth2: { grantType: 'client_credentials',
+          accessTokenUrl: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/token',
+          clientId: 'id', scope: 'a'.repeat(16 * 1024 * 1024) } },
+        collectionUid: 'early-token-' + status, forceFetch: true
+      });
+      expect(responded).toBe(true);
+      expect(result.credentials).toBeNull();
+      expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+      // Allow the peer to consume buffered TCP data and observe the client's
+      // close; do not destroy server-side sockets before checking client cleanup.
+      incoming?.resume();
+      await vi.waitFor(() => expect(sockets.size).toBe(0), { timeout: 3000 });
+    } finally {
+      configuredTimeout.mockRestore();
+      sockets.forEach(socket => socket.destroy());
+      await new Promise<void>(resolve => local.close(() => resolve()));
+    }
+  }, 10000);
 });

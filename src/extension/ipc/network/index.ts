@@ -319,6 +319,13 @@ interface RunFolderContext {
 
 const runningFolders = new Map<string, RunFolderContext>();
 
+const normalizeRequestFailure = (error: unknown): unknown => {
+  if ((error as Error)?.name === 'AbortError' || (error as Error)?.name === 'CanceledError') {
+    return new RequestCancelledError(error);
+  }
+  return error;
+};
+
 const executeRequest = async (
   request: BrunoRequest,
   context: RequestContext,
@@ -520,15 +527,7 @@ const executeRequest = async (
 
     preparedRequest.signal = abortController.signal;
 
-    let response: AxiosResponse;
-    try {
-      response = await axiosInstance.request(preparedRequest);
-    } catch (error) {
-      if ((error as Error).name === 'AbortError' || (error as Error).name === 'CanceledError') {
-        throw new RequestCancelledError(error);
-      }
-      throw error;
-    }
+    const response: AxiosResponse = await axiosInstance.request(preparedRequest);
 
     const responseHeaders: Record<string, string> = {};
     Object.entries(response.headers).forEach(([key, value]) => {
@@ -541,14 +540,7 @@ const executeRequest = async (
 
     // Node's http module automatically decompresses gzip/deflate/brotli
     const rawBuffer = await promisifyStream(response.data as Readable);
-    try {
-      await waitForOutgoingRequest(response.request, abortController.signal);
-    } catch (error) {
-      if ((error as Error).name === 'AbortError' || (error as Error).name === 'CanceledError') {
-        throw new RequestCancelledError(error);
-      }
-      throw error;
-    }
+    await waitForOutgoingRequest(response.request, abortController.signal);
     const responseSize = rawBuffer.length;
 
     const responseContentType = responseHeaders['content-type'] || '';
@@ -581,9 +573,9 @@ const executeRequest = async (
     };
 
     return result;
-  } catch (error) {
+  } catch (caught) {
+    const error = normalizeRequestFailure(caught);
     const axiosError = error as AxiosError;
-    const duration = Date.now() - startTime;
 
     // If we have a response (4xx, 5xx), return it as a valid response
     // This matches bruno-electron behavior - error responses are shown as data, not as errors
@@ -599,6 +591,7 @@ const executeRequest = async (
       let errorDataString = '';
       let errorRawBuffer: Buffer = Buffer.alloc(0);
       let errorSize = 0;
+      let responseBodyRead = true;
       if (axiosError.response.data) {
         try {
           errorRawBuffer = await promisifyStream(axiosError.response.data as Readable);
@@ -613,9 +606,26 @@ const executeRequest = async (
           errorDataString = parsed.dataBuffer;
         } catch {
           // Stream already consumed or not available
+          responseBodyRead = false;
           errorData = null;
           errorDataString = '';
           errorRawBuffer = Buffer.alloc(0);
+        }
+      }
+
+      // A non-2xx response is still a real HTTP response. Allow the upload
+      // to finish before disposal, just as for 2xx. If sending fails after
+      // receiving the response, retain the HTTP result and record the failure.
+      if (responseBodyRead) {
+        try {
+          await waitForOutgoingRequest(axiosError.response.request, abortController.signal);
+        } catch (uploadError) {
+          const failure = normalizeRequestFailure(uploadError);
+          timeline.push({
+            timestamp: new Date(),
+            type: failure instanceof RequestCancelledError ? 'info' : 'error',
+            message: `Request upload: ${(failure as Error).message || 'Failed before completion'}`
+          });
         }
       }
 
@@ -635,7 +645,7 @@ const executeRequest = async (
         dataBuffer: errorDataString,
         rawBuffer: errorRawBuffer,
         size: errorSize,
-        duration,
+        duration: Date.now() - startTime,
         timeline,
         requestSent
       };
@@ -652,7 +662,7 @@ const executeRequest = async (
       dataBuffer: '',
       rawBuffer: Buffer.alloc(0),
       size: 0,
-      duration,
+      duration: Date.now() - startTime,
       timeline,
       requestSent,
       error: errorMessage

@@ -1359,7 +1359,7 @@ describe('multipart file stream lifecycle', () => {
   });
 
 
-  it.each(['complete', 'cancel', 'timeout', 'one-shot'] as const)('handles an early response while multipart upload is pending (%s)', async mode => {
+  it.each(['complete', 'cancel', 'timeout', 'one-shot', 'http-error', 'one-shot-error', 'http-error-cancel', 'http-error-timeout'] as const)('handles an early response while multipart upload is pending (%s)', async mode => {
     await withFile(async (directory, file) => {
       // Larger than the TCP buffering limit, so pausing the server guarantees
       // backpressure while the small response travels in the opposite direction.
@@ -1375,7 +1375,8 @@ describe('multipart file stream lifecycle', () => {
           req.pause();
           req.on('data', chunk => { received += chunk.length; });
           req.on('end', () => { complete = true; });
-          res.writeHead(200, { 'Content-Length': 2, Connection: 'keep-alive' });
+          res.writeHead(mode.startsWith('http-error') || mode === 'one-shot-error' ? 400 : 200,
+            { 'Content-Length': 2, Connection: 'keep-alive' });
           res.end('ok');
         });
       });
@@ -1389,9 +1390,14 @@ describe('multipart file stream lifecycle', () => {
           url: 'http://127.0.0.1:' + (local.address() as { port: number }).port,
           method: 'post', data: form, headers: form.getHeaders(), signal: controller.signal
         };
-        const options = { proxyMode: 'off' as const, timeout: mode === 'timeout' ? 2000 : 10000 };
-        if (mode !== 'one-shot') instance = createAxiosInstance(options);
-        const response = instance ? await instance.request(config) : await makeRequest(config, options);
+        const options = { proxyMode: 'off' as const, timeout: mode.endsWith('timeout') ? 2000 : 10000 };
+        if (mode !== 'one-shot' && mode !== 'one-shot-error') instance = createAxiosInstance(options);
+        const response = await (instance ? instance.request(config) : makeRequest(config, options))
+          .catch((error: AxiosError) => {
+            if (!error.response) throw error;
+            return error.response;
+          });
+        expect(response.status).toBe(mode.startsWith('http-error') || mode === 'one-shot-error' ? 400 : 200);
         const chunks: Buffer[] = [];
         for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
         expect(Buffer.concat(chunks).toString()).toBe('ok');
@@ -1399,14 +1405,14 @@ describe('multipart file stream lifecycle', () => {
         expect(complete).toBe(false);
 
         const outgoing = waitForOutgoingRequest(response.request, controller.signal);
-        if (mode === 'complete' || mode === 'one-shot') {
+        if (mode === 'complete' || mode === 'one-shot' || mode === 'http-error' || mode === 'one-shot-error') {
           incoming!.resume();
           await outgoing;
           await vi.waitFor(() => expect(complete).toBe(true), { timeout: 5000 });
           expect(received).toBe(Number(incoming!.headers['content-length']));
           expect(received).toBeGreaterThan(payloadSize);
           expect(response.request.writableFinished).toBe(true);
-        } else if (mode === 'cancel') {
+        } else if (mode.endsWith('cancel')) {
           const assertion = expect(outgoing).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
           controller.abort();
           await assertion;
