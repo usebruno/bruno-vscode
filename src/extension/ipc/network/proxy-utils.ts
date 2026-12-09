@@ -43,8 +43,22 @@ const { getSystemProxy, getHttpHttpsAgents } = require('@usebruno/requests') as 
   }) => Promise<SharedAgents>;
 };
 
-/** Resolve OS settings and environment variables together, including ALL_PROXY fallback. */
-export const getSystemProxyConfig = (): Promise<SystemProxyConfig> => getSystemProxy();
+/**
+ * Restore the Axios destination-scheme default only for scheme-less HTTPS
+ * environment values. Shared discovery otherwise owns precedence and OS
+ * endpoints, which default to HTTP when their transport is unspecified.
+ */
+export const getSystemProxyConfig = async (): Promise<SystemProxyConfig> => {
+  // Snapshot before the asynchronous OS lookup, matching the shared resolver.
+  const { https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY } = process.env;
+  const raw = https_proxy || HTTPS_PROXY || all_proxy || ALL_PROXY;
+  const system = await getSystemProxy();
+  if (raw && !/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) && system.https_proxy === 'http://' + raw) {
+    return { ...system, https_proxy: 'https://' + raw };
+  }
+
+  return system;
+};
 
 const normalizeBypass = (value?: string | string[]): string =>
   (Array.isArray(value) ? value.join(',') : value || '').trim().toLowerCase();
@@ -164,7 +178,16 @@ const resolvePacProxy = async (
       return undefined;
     }
     try {
-      return new URL(protocol + '://' + endpoint);
+      const url = new URL(protocol + '://' + endpoint);
+      // The agent decodes userinfo; malformed escapes must use the same
+      // DIRECT fallback as other invalid PAC directives.
+      decodeURIComponent(url.username);
+      decodeURIComponent(url.password);
+      if (url.port === '0' || !url.hostname || (url.pathname !== '' && url.pathname !== '/') || url.search || url.hash) {
+        return undefined;
+      }
+
+      return url;
     } catch {
       return undefined;
     }

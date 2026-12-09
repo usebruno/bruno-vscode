@@ -667,9 +667,9 @@ describe('OAuth2 Helper - TLS and proxy settings', () => {
 });
 
 describe('OAuth2 token upload lifecycle', () => {
-  test('uses a finite token timeout even when the global timeout is disabled', async () => {
+  test.each([0, 3_000_000_000])('uses a Node-safe finite token timeout for preference %d', async (preference) => {
     const originalAdapter = axios.defaults.adapter;
-    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(0);
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(preference);
     const { adapter, getCapturedConfig } = createMockAdapter();
     axios.defaults.adapter = adapter;
     try {
@@ -679,7 +679,65 @@ describe('OAuth2 token upload lifecycle', () => {
         collectionUid: 'timeout-default', forceFetch: true
       });
       expect(result.credentials?.access_token).toBe('test-token');
-      expect(getCapturedConfig().timeout).toBeGreaterThan(0);
+      const limit = preference === 0 ? 30_000 : 2_147_483_647;
+      expect(getCapturedConfig().timeout).toBeLessThanOrEqual(limit);
+      expect(getCapturedConfig().timeout).toBeGreaterThan(limit - 1000);
+    } finally {
+      axios.defaults.adapter = originalAdapter;
+      configuredTimeout.mockRestore();
+    }
+  });
+
+  test('bounds the complete response even when the token server keeps sending bytes', async () => {
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1000);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    let sent = 0;
+    const local = http.createServer((req, res) => {
+      req.resume();
+      req.once('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.write('{"access_token":"');
+        interval = setInterval(() => {
+          sent++;
+          res.write('a');
+        }, 50);
+        res.once('close', () => clearInterval(interval));
+      });
+    });
+    try {
+      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+      const result = await getOAuth2TokenUsingClientCredentials({
+        request: { oauth2: { grantType: 'client_credentials',
+          accessTokenUrl: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/token',
+          clientId: 'id' } },
+        collectionUid: 'trickled-token', forceFetch: true
+      });
+      expect(sent).toBeGreaterThan(0);
+      expect(result.credentials).toBeNull();
+      expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+    } finally {
+      clearInterval(interval);
+      configuredTimeout.mockRestore();
+      local.closeAllConnections();
+      await new Promise<void>((resolve) => local.close(() => resolve()));
+    }
+  }, 5000);
+
+  test('bounds certificate and proxy discovery before token dispatch', async () => {
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(100);
+    const originalAdapter = axios.defaults.adapter;
+    const adapter = vi.fn(createMockAdapter().adapter);
+    axios.defaults.adapter = adapter;
+    try {
+      const result = await getOAuth2TokenUsingClientCredentials({
+        request: { oauth2: { grantType: 'client_credentials',
+          accessTokenUrl: 'https://auth.example.com/token', clientId: 'id' } },
+        collectionUid: 'stalled-token-discovery', forceFetch: true,
+        resolveCertsAndProxyConfig: () => new Promise(() => {})
+      });
+      expect(result.credentials).toBeNull();
+      expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+      expect(adapter).not.toHaveBeenCalled();
     } finally {
       axios.defaults.adapter = originalAdapter;
       configuredTimeout.mockRestore();

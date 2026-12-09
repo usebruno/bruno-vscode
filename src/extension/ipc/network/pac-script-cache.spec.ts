@@ -4,7 +4,12 @@ import https from 'https';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { proxyTestTls } from './proxy-test-tls.fixture';
-import { getPacScript } from './pac-script-cache';
+import { getPacScript, MAX_PAC_SCRIPT_BYTES } from './pac-script-cache';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
+import { gzipSync } from 'zlib';
 
 describe('PAC download cache', () => {
   it('deduplicates concurrent downloads, expires using monotonic time and retries failures', async () => {
@@ -131,6 +136,52 @@ describe('PAC download cache', () => {
       for (const server of [sameOrigin, crossOrigin]) server.closeAllConnections?.();
       await Promise.all([sameOrigin, crossOrigin].map((server) =>
         new Promise<void>((resolve) => server.close(() => resolve()))));
+    }
+  });
+
+  it('bounds local PAC bytes and retries an oversized file after correction', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-size-'));
+    try {
+      const file = join(directory, 'proxy.pac');
+      const source = pathToFileURL(file).href;
+      await writeFile(file, Buffer.alloc(MAX_PAC_SCRIPT_BYTES + 1, 97));
+      expect(await getPacScript(source, {})).toBeUndefined();
+      const script = 'function FindProxyForURL() { return "DIRECT"; }\n//';
+      const valid = script + 'a'.repeat(MAX_PAC_SCRIPT_BYTES - Buffer.byteLength(script));
+      await writeFile(file, valid);
+      expect(await getPacScript(source, {})).toBe(valid);
+    } finally {
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+
+  it.each(['chunked', 'gzip'] as const)('rejects oversized %s PAC responses before caching', async (encoding) => {
+    let requests = 0;
+    const server = http.createServer((_req, res) => {
+      requests++;
+      if (requests === 1) {
+        const oversized = Buffer.alloc(MAX_PAC_SCRIPT_BYTES + 1, 97);
+        if (encoding === 'gzip') {
+          res.writeHead(200, { 'Content-Encoding': 'gzip' });
+          res.end(gzipSync(oversized));
+        } else {
+          res.writeHead(200);
+          res.write(oversized.subarray(0, MAX_PAC_SCRIPT_BYTES));
+          res.end(oversized.subarray(MAX_PAC_SCRIPT_BYTES));
+        }
+      } else {
+        res.end('function FindProxyForURL() { return "DIRECT"; }');
+      }
+    });
+    try {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const source = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/proxy.pac';
+      expect(await getPacScript(source, {})).toBeUndefined();
+      expect(await getPacScript(source, {})).toBe('function FindProxyForURL() { return "DIRECT"; }');
+      expect(requests).toBe(2);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 

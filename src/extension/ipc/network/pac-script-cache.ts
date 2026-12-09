@@ -2,7 +2,7 @@ import axios from 'axios';
 import https from 'https';
 import http from 'http';
 import { createHash } from 'crypto';
-import { readFile } from 'fs/promises';
+import { createReadStream } from 'fs';
 import { fileURLToPath } from 'url';
 import { monotonicNow } from './request-lifecycle';
 
@@ -12,8 +12,32 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 5000;
 const MAX_REDIRECTS = 3;
 const MAX_CACHE_ENTRIES = 32;
+// Limit each decoded script before caching or transferring it to a worker.
+export const MAX_PAC_SCRIPT_BYTES = 1024 * 1024;
 type Entry = { expiresAt: number; script: Promise<string | undefined> };
 const cache = new Map<string, Entry>();
+
+const readLocalPac = async (source: string, signal: AbortSignal): Promise<string | undefined> => {
+  const stream = createReadStream(fileURLToPath(source), { signal });
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of stream) {
+      const bytes = chunk as Buffer;
+      size += bytes.length;
+      if (size > MAX_PAC_SCRIPT_BYTES) {
+        return undefined;
+      }
+      chunks.push(bytes);
+    }
+
+    const script = Buffer.concat(chunks, size).toString('utf8');
+
+    return Buffer.byteLength(script, 'utf8') <= MAX_PAC_SCRIPT_BYTES ? script : undefined;
+  } finally {
+    stream.destroy();
+  }
+};
 
 export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Promise<string | undefined> => {
   const ca = tlsOptions.ca;
@@ -36,8 +60,11 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
     script: (async (): Promise<string | undefined> => {
       let agent: https.Agent | undefined;
       try {
+        const deadline = monotonicNow() + DOWNLOAD_TIMEOUT_MS;
+        // Bound file reads, DNS, connection establishment, response body and redirects.
+        const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
         if (source.startsWith('file://')) {
-          return await readFile(fileURLToPath(source), 'utf8');
+          return await readLocalPac(source, signal);
         }
         // An HTTP PAC source can redirect to HTTPS. Configure trust before
         // the first request so every HTTPS hop uses the same policy.
@@ -52,9 +79,6 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
               ? https.request({ ...options, ...trust }, callback)
               : http.request(options, callback)
         };
-        const deadline = monotonicNow() + DOWNLOAD_TIMEOUT_MS;
-        // Bound DNS, connection establishment and response body as well as redirects.
-        const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
         let url = new URL(source);
         for (let redirects = 0; ; redirects++) {
           if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -66,6 +90,7 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
           }
           const response = await axios.get<string>(url.href, {
             timeout: remaining, signal, proxy: false, responseType: 'text',
+            maxContentLength: MAX_PAC_SCRIPT_BYTES,
             maxRedirects: 0, httpsAgent: agent, transport,
             validateStatus: (status) => status >= 200 && status < 400
           });
@@ -85,7 +110,8 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
             continue;
           }
 
-          return typeof response.data === 'string' ? response.data : undefined;
+          return typeof response.data === 'string' && Buffer.byteLength(response.data, 'utf8') <= MAX_PAC_SCRIPT_BYTES
+            ? response.data : undefined;
         }
       } catch {
         // Ordinary PAC download failure retains the desktop DIRECT fallback.

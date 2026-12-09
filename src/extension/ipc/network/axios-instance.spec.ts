@@ -1339,13 +1339,16 @@ describe('multipart file stream lifecycle', () => {
       const open = vi.spyOn(fs, 'createReadStream');
       const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockImplementation(() => new Promise(() => {}));
       const controller = new AbortController();
-      const form = createFormData([{ name: 'upload', type: 'file', value: [file] }], directory);
-      const stream = open.mock.results[0].value as fs.ReadStream;
-      const instance = createAxiosInstance(mode === 'invalid'
-        ? { proxyMode: 'on', proxyConfig: {} }
-        : { proxyMode: 'system', timeout: mode === 'timeout' ? 100 : 0 });
-      const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+      let form: ReturnType<typeof createFormData> | undefined;
+      let instance: ReturnType<typeof createAxiosInstance> | undefined;
       try {
+        form = createFormData([{ name: 'upload', type: 'file', value: [file] }], directory);
+        expect(open).toHaveBeenCalledTimes(1);
+        const stream = open.mock.results[0].value as fs.ReadStream;
+        instance = createAxiosInstance(mode === 'invalid'
+          ? { proxyMode: 'on', proxyConfig: {} }
+          : { proxyMode: 'system', timeout: mode === 'timeout' ? 100 : 0 });
+        const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
         const pending = instance.request({
           url: 'http://example.test/upload', method: 'post', data: form,
           headers: form.getHeaders(), signal: controller.signal, adapter
@@ -1369,7 +1372,7 @@ describe('multipart file stream lifecycle', () => {
         expect(stream.destroyed).toBe(true);
       } finally {
         controller.abort();
-        instance.dispose();
+        instance?.dispose();
         releaseFormData(form);
         open.mockRestore();
         discovery.mockRestore();

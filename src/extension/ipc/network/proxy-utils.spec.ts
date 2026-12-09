@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { createRequestAgent, resolveProxyRoute } from './proxy-utils';
+import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute } from './proxy-utils';
 import { AxiosError } from 'axios';
 import http from 'http';
 import type { AddressInfo } from 'net';
@@ -19,6 +19,41 @@ const resolveProxyUrl = async (...args: Parameters<typeof resolveProxyRoute>): P
 };
 
 describe('proxy routing using the shared requests package', () => {
+  it('preserves scheme-less environment routing without rewriting explicit schemes', async () => {
+    const names = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'];
+    const clearNames = process.platform === 'win32' ? names : [...names, ...names.map((name) => name.toUpperCase())];
+    for (const name of clearNames) {
+      vi.stubEnv(name, '');
+    }
+    try {
+      const httpsKey = process.platform === 'win32' ? 'https_proxy' : 'HTTPS_PROXY';
+      const allKey = process.platform === 'win32' ? 'all_proxy' : 'ALL_PROXY';
+      vi.stubEnv('http_proxy', 'plain.example:8080');
+      vi.stubEnv(httpsKey, 'secure.example:8443');
+      vi.stubEnv(allKey, 'fallback.example:8888');
+      let system = await getSystemProxyConfig();
+      expect(system.http_proxy).toBe('http://plain.example:8080');
+      expect(system.https_proxy).toBe('https://secure.example:8443');
+
+      vi.stubEnv(httpsKey, 'http://secure.example:8443');
+      system = await getSystemProxyConfig();
+      expect(system.https_proxy).toBe('http://secure.example:8443');
+
+      vi.stubEnv('http_proxy', '');
+      vi.stubEnv(httpsKey, '');
+      system = await getSystemProxyConfig();
+      expect(system.http_proxy).toBe('http://fallback.example:8888');
+      expect(system.https_proxy).toBe('https://fallback.example:8888');
+
+      vi.stubEnv(allKey, 'socks5h://fallback.example:1080');
+      system = await getSystemProxyConfig();
+      expect(system.http_proxy).toBe('socks5h://fallback.example:1080');
+      expect(system.https_proxy).toBe('socks5h://fallback.example:1080');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 60_000);
+
   it('distinguishes no system route from explicit direct routing', async () => {
     const target = new URL('https://example.test');
     expect(await resolveProxyRoute(target, 'system', undefined, {})).toEqual({ kind: 'vscode-managed' });
@@ -307,6 +342,21 @@ describe('proxy routing using the shared requests package', () => {
     }
   }, 12000);
 
+  it.each(['PROXY user%zz:pw@proxy.example:8080', 'PROXY user:pw%zz@proxy.example:8080', 'PROXY proxy.example:0', 'PROXY proxy.example:8080/path'])(
+    'uses explicit DIRECT for an invalid PAC directive %s', async (directive) => {
+      const directory = await mkdtemp(join(tmpdir(), 'bruno-invalid-pac-'));
+      try {
+        const pacPath = join(directory, 'proxy.pac');
+        await writeFile(pacPath, 'function FindProxyForURL() { return ' + JSON.stringify(directive) + '; }');
+        const route = await resolveProxyRoute(new URL('https://example.test'), 'system', undefined,
+          { pac_url: pathToFileURL(pacPath).href }, {}, undefined, createRequestDeadline(8000));
+        expect(route).toEqual({ kind: 'direct' });
+      } finally {
+        await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      }
+    }, 10000
+  );
+
   it('falls back to direct routing when an OS PAC file is unavailable', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-proxy-'));
     try {
@@ -316,7 +366,7 @@ describe('proxy routing using the shared requests package', () => {
         https_proxy: 'http://proxy.example.com:8080'
       };
       for (const target of ['http://example.com', 'https://example.com']) {
-        expect(await resolveProxyUrl(new URL(target), 'system', undefined, system)).toBeUndefined();
+        expect(await resolveProxyRoute(new URL(target), 'system', undefined, system)).toEqual({ kind: 'direct' });
       }
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -385,9 +435,9 @@ describe('proxy routing using the shared requests package', () => {
   it('rejects malformed proxies without including credentials in the error', async () => {
     await expect(resolveProxyUrl(new URL('https://example.com'), 'system', undefined, {
       https_proxy: 'ftp://user:secret@proxy'
-    })).rejects.toThrow('Invalid proxy configuration');
+    })).rejects.toMatchObject({ message: 'Invalid proxy configuration' });
     await expect(resolveProxyUrl(new URL('https://example.com'), 'on', {
       protocol: 'socks5', hostname: 'proxy.example.com', port: -1
-    })).rejects.toThrow('Invalid proxy configuration');
+    })).rejects.toMatchObject({ message: 'Invalid proxy configuration' });
   });
 });

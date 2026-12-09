@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import qs from 'qs';
 import Oauth2Store from '../store/oauth2';
 import { createAxiosInstance, axiosOptionsFromCertsAndProxyConfig } from '../ipc/network/axios-instance';
-import { createRequestDeadline, waitForOutgoingRequest } from '../ipc/network/request-lifecycle';
+import { createRequestDeadline, remainingRequestTime, requestTimeoutError, waitForOutgoingRequest, waitForProxyResolution } from '../ipc/network/request-lifecycle';
 import { preferencesUtil } from '../store/preferences';
 import type { CertsAndProxyConfigResult } from '../ipc/network/cert-utils';
 import type { OAuth2, OAuthAdditionalParameter } from '@bruno-types/common/auth';
@@ -16,6 +16,8 @@ import {
 const BRUNO_OAUTH2_CALLBACK_URL = 'https://oauth.usebruno.com/vscode/callback';
 // Token acquisition is a prerequisite for other requests; never wait forever.
 const DEFAULT_TOKEN_REQUEST_TIMEOUT_MS = 30_000;
+// Node timers above this signed 32-bit limit fire after 1ms instead.
+const MAX_TOKEN_REQUEST_TIMEOUT_MS = 2_147_483_647;
 
 const oauth2Store = new Oauth2Store();
 
@@ -38,6 +40,7 @@ interface TokenRequestConfig {
   headers: Record<string, string>;
   data: string;
   responseType: ResponseType;
+  signal?: AbortSignal;
 }
 
 
@@ -154,23 +157,30 @@ const fetchTokenFromUrl = async (
   let requestDetails: Record<string, unknown> = { request: {}, response: {} };
   let parsedResponseData: Record<string, unknown> | null = null;
   let instance: ReturnType<typeof createAxiosInstance> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutController = new AbortController();
 
   try {
-    const certsAndProxyConfig = resolveCertsAndProxyConfig && await resolveCertsAndProxyConfig(requestConfig.url);
     const configuredTimeout = preferencesUtil.getRequestTimeout();
     const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0
-      ? configuredTimeout : DEFAULT_TOKEN_REQUEST_TIMEOUT_MS;
+      ? Math.min(Math.ceil(configuredTimeout), MAX_TOKEN_REQUEST_TIMEOUT_MS) : DEFAULT_TOKEN_REQUEST_TIMEOUT_MS;
+    const deadline = createRequestDeadline(timeout)!;
+    const signal = requestConfig.signal
+      ? AbortSignal.any([requestConfig.signal, timeoutController.signal]) : timeoutController.signal;
+    timer = setTimeout(() => timeoutController.abort(requestTimeoutError(timeout)), timeout);
+    const certsAndProxyConfig = resolveCertsAndProxyConfig && await waitForProxyResolution(
+      () => resolveCertsAndProxyConfig(requestConfig.url), signal, deadline
+    );
     instance = createAxiosInstance({
       ...(certsAndProxyConfig && axiosOptionsFromCertsAndProxyConfig(certsAndProxyConfig)),
       timeout,
       disableCookies: true
     });
-    const config: AxiosRequestConfig = { ...requestConfig, timeout };
-    const deadline = createRequestDeadline(timeout);
+    const config: AxiosRequestConfig = { ...requestConfig, timeout: Math.ceil(remainingRequestTime(deadline)), signal };
     let response: AxiosResponse;
     let httpError: AxiosError | undefined;
     try {
-      response = await instance(config);
+      response = await waitForProxyResolution(() => instance!(config), signal, deadline);
     } catch (error) {
       httpError = error as AxiosError;
       if (!httpError.response) {
@@ -181,7 +191,9 @@ const fetchTokenFromUrl = async (
     // Buffered responses are already consumed, but the request can still be
     // sending. Bound that remaining wait even if a custom transport detached
     // its timer on response headers, and do not persist a token on upload failure.
-    await waitForOutgoingRequest(response.request, config.signal, deadline);
+    await waitForOutgoingRequest(response.request, signal, deadline);
+    remainingRequestTime(deadline);
+    signal.throwIfAborted();
     if (httpError) {
       throw httpError;
     }
@@ -205,7 +217,13 @@ const fetchTokenFromUrl = async (
       completed: true
     };
   } catch (error: unknown) {
-    const axiosError = error as AxiosError;
+    const axiosError = (timeoutController.signal.aborted ? timeoutController.signal.reason : error) as AxiosError;
+    // The monotonic wait may expire just before the abort timer runs. Stop
+    // the underlying Axios request in that case as well, before disposal.
+    if (!timeoutController.signal.aborted &&
+        (axiosError?.code === AxiosError.ECONNABORTED || axiosError?.code === AxiosError.ETIMEDOUT)) {
+      timeoutController.abort(axiosError);
+    }
     if (axiosError.response) {
       const errorData = safeParseJSONBuffer(axiosError.response.data);
       requestDetails = {
@@ -247,6 +265,7 @@ const fetchTokenFromUrl = async (
       };
     }
   } finally {
+    clearTimeout(timer);
     instance?.dispose();
   }
 
