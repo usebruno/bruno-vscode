@@ -149,7 +149,7 @@ describe('logConnection', () => {
     ]);
     // For explicit routes, Trying is emitted by the agent before socket assignment.
     expect(recorder.messages()).not.toContain('Trying proxy.local:8080...');
-    expect(recorder.messages().some(message => message.startsWith('ALPN: offers'))).toBe(false);
+    expect(recorder.messages().some((message) => message.startsWith('ALPN: offers'))).toBe(false);
     expect(recorder.messages()).toContain('CA Certificates: 0 root, 0 system, 0 extra, 0 custom');
     expect(socket.listenerCount('secureConnect')).toBe(1);
     socket.emit('secureConnect');
@@ -260,7 +260,7 @@ describe('logConnection', () => {
     });
     let agent: http.Agent | undefined;
     try {
-      await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
       const port = (proxy.address() as { port: number }).port;
       agent = createRequestAgent(new URL('http://api.example.com/x'),
         new URL('https://127.0.0.1:' + port), { rejectUnauthorized: false });
@@ -273,7 +273,7 @@ describe('logConnection', () => {
           forwardProxyOrigin: 'http://api.example.com'
         });
         await new Promise<void>((resolve, reject) => {
-          const request = transport.request({ protocol: 'http:', host: 'api.example.com', path: '/x', agent }, response => {
+          const request = transport.request({ protocol: 'http:', host: 'api.example.com', path: '/x', agent }, (response) => {
             response.on('error', reject);
             response.on('end', resolve);
             response.resume();
@@ -284,17 +284,17 @@ describe('logConnection', () => {
         expect(hostRequest).not.toHaveBeenCalled();
         expect(recorder.messages()).toContain('TLS peer: HTTPS proxy');
         expect(recorder.messages()).toContain('Trying 127.0.0.1:' + port + '...');
-        expect(recorder.messages().some(message => message.startsWith('ALPN: offers'))).toBe(false);
+        expect(recorder.messages().some((message) => message.startsWith('ALPN: offers'))).toBe(false);
         expect(recorder.messages()).toContain('ALPN: server accepted None');
         expect(recorder.messages()).toContain('SSL validation: disabled');
-        expect(recorder.messages().some(message => /^SSL connection using TLS/.test(message))).toBe(true);
+        expect(recorder.messages().some((message) => /^SSL connection using TLS/.test(message))).toBe(true);
       } finally {
         hostRequest.mockRestore();
       }
     } finally {
       agent?.destroy();
       proxy.closeAllConnections?.();
-      await new Promise<void>(resolve => proxy.close(() => resolve()));
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
     }
   });
 
@@ -393,6 +393,7 @@ describe('logConnection', () => {
     const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
     const httpSpy = vi.spyOn(http, 'request').mockImplementation((() => {
       vi.advanceTimersByTime(75);
+
       return stalled;
     }) as never);
     try {
@@ -418,6 +419,7 @@ describe('logConnection', () => {
     const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
     const httpSpy = vi.spyOn(http, 'request').mockImplementation((() => {
       vi.advanceTimersByTime(101);
+
       return stalled;
     }) as never);
     try {

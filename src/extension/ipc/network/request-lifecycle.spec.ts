@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
 import { ClientRequest } from 'http';
 import { EventEmitter } from 'events';
-import { createRequestDeadline, observeOutgoingRequest, waitForOutgoingRequest, waitForProxyResolution } from './request-lifecycle';
+import { createRequestDeadline, observeOutgoingRequest, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
+import type { NetworkLogEntry } from '@bruno-types';
 
 describe('waitForProxyResolution', () => {
   it('does not start work for an already-canceled request', async () => {
@@ -41,12 +42,12 @@ describe('waitForProxyResolution', () => {
     }
   });
 
-  it.each([-60_000, 60_000])('does not expire discovery when the wall clock jumps by %dms', async jump => {
+  it.each([-60_000, 60_000])('does not expire discovery when the wall clock jumps by %dms', async (jump) => {
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     try {
       const deadline = createRequestDeadline(100);
       let finish!: (value: number) => void;
-      const work = new Promise<number>(resolve => { finish = resolve; });
+      const work = new Promise<number>((resolve) => { finish = resolve; });
       const waiting = waitForProxyResolution(() => work, undefined, deadline);
       const result = expect(waiting).resolves.toBe(42);
       vi.setSystemTime(Date.now() + jump);
@@ -99,9 +100,11 @@ describe('waitForOutgoingRequest', () => {
     const destroy = vi.fn(() => {
       Object.defineProperty(request, 'destroyed', { value: true });
       request.emit('close');
+
       return request;
     });
     Object.defineProperty(request, 'destroy', { value: destroy });
+
     return { request, destroy };
   };
 
@@ -140,4 +143,18 @@ describe('waitForOutgoingRequest', () => {
       vi.useRealTimers();
     }
   });
+  it('records a cancelled upload without rejecting a fully received response', async () => {
+    const { request, destroy } = pendingRequest();
+    const controller = new AbortController();
+    const timeline: NetworkLogEntry[] = [];
+    observeOutgoingRequest(request);
+    const waiting = waitForResponseUpload(request, controller.signal, timeline);
+    controller.abort();
+    await expect(waiting).resolves.toBeUndefined();
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(timeline).toContainEqual(expect.objectContaining({
+      type: 'info', message: 'Request upload: Request cancelled'
+    }));
+  });
+
 });

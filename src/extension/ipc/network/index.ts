@@ -25,7 +25,7 @@ import { getPreferences, preferencesUtil } from '../../store/preferences';
 import { getProcessEnvVars } from '../../store/process-env';
 import { getRuntimeVariables, setRuntimeVariables } from '../../store/runtime-variables';
 import { getCertsAndProxyConfig } from './cert-utils';
-import { waitForOutgoingRequest } from './request-lifecycle';
+import { waitForResponseUpload } from './request-lifecycle';
 import {
   getEnvVars,
   getTreePathFromCollectionToItem,
@@ -323,6 +323,7 @@ const normalizeRequestFailure = (error: unknown): unknown => {
   if ((error as Error)?.name === 'AbortError' || (error as Error)?.name === 'CanceledError') {
     return new RequestCancelledError(error);
   }
+
   return error;
 };
 
@@ -540,7 +541,7 @@ const executeRequest = async (
 
     // Node's http module automatically decompresses gzip/deflate/brotli
     const rawBuffer = await promisifyStream(response.data as Readable);
-    await waitForOutgoingRequest(response.request, abortController.signal);
+    await waitForResponseUpload(response.request, abortController.signal, timeline);
     const responseSize = rawBuffer.length;
 
     const responseContentType = responseHeaders['content-type'] || '';
@@ -617,16 +618,7 @@ const executeRequest = async (
       // to finish before disposal, just as for 2xx. If sending fails after
       // receiving the response, retain the HTTP result and record the failure.
       if (responseBodyRead) {
-        try {
-          await waitForOutgoingRequest(axiosError.response.request, abortController.signal);
-        } catch (uploadError) {
-          const failure = normalizeRequestFailure(uploadError);
-          timeline.push({
-            timestamp: new Date(),
-            type: failure instanceof RequestCancelledError ? 'info' : 'error',
-            message: `Request upload: ${(failure as Error).message || 'Failed before completion'}`
-          });
-        }
+        await waitForResponseUpload(axiosError.response.request, abortController.signal, timeline);
       }
 
       // The interceptor logs the status line and headers, but cannot read the body without consuming

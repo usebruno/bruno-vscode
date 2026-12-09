@@ -3,7 +3,9 @@
 // or interrupt another request.
 const { parentPort, workerData } = require('worker_threads');
 const { getPacResolver } = require('@usebruno/requests');
-if (typeof getPacResolver !== 'function') throw new Error('PAC resolver API is unavailable');
+if (typeof getPacResolver !== 'function') {
+  throw new Error('PAC resolver API is unavailable');
+}
 
 async function resolve() {
   try {

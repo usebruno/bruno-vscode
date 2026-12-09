@@ -78,7 +78,7 @@ describe('getCertsAndProxyConfig proxy settings', () => {
     preferences.globalProxy = { disabled: false, inherit: true };
   });
 
-  it.each([false, null, 'shadowed'])('ignores a collection hasOwnProperty field (%s) when proxy is disabled', async shadow => {
+  it.each([false, null, 'shadowed'])('ignores a collection hasOwnProperty field (%s) when proxy is disabled', async (shadow) => {
     preferences.collectionProxy = { disabled: true, hasOwnProperty: shadow };
     const result = await certsAndProxyConfig();
     expect(result.proxyMode).toBe('off');
@@ -97,7 +97,7 @@ describe('getCertsAndProxyConfig proxy settings', () => {
   });
 
   it.each([{ inherit: true }, { enabled: 'global' }, { inherit: true, hasOwnProperty: false }])(
-    'inherits global system settings for %j', async proxy => {
+    'inherits global system settings for %j', async (proxy) => {
       preferences.collectionProxy = proxy;
       expect((await certsAndProxyConfig()).proxyMode).toBe('system');
     }

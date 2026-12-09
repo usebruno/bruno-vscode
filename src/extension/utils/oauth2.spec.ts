@@ -686,7 +686,7 @@ describe('OAuth2 token upload lifecycle', () => {
     }
   });
 
-  test.each([200, 400])('times out a pending token upload after an early %i response', async status => {
+  test.each([200, 400])('times out a pending token upload after an early %i response', async (status) => {
     const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1500);
     const sockets = new Set<import('net').Socket>();
     let responded = false;
@@ -701,12 +701,12 @@ describe('OAuth2 token upload lifecycle', () => {
         res.end(body);
       });
     });
-    local.on('connection', socket => {
+    local.on('connection', (socket) => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
     try {
-      await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
       const result = await getOAuth2TokenUsingClientCredentials({
         request: { oauth2: { grantType: 'client_credentials',
           accessTokenUrl: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/token',
@@ -722,8 +722,8 @@ describe('OAuth2 token upload lifecycle', () => {
       await vi.waitFor(() => expect(sockets.size).toBe(0), { timeout: 3000 });
     } finally {
       configuredTimeout.mockRestore();
-      sockets.forEach(socket => socket.destroy());
-      await new Promise<void>(resolve => local.close(() => resolve()));
+      sockets.forEach((socket) => socket.destroy());
+      await new Promise<void>((resolve) => local.close(() => resolve()));
     }
   }, 10000);
 });

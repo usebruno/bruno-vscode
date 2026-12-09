@@ -13,7 +13,7 @@ import { proxyTestTls, destinationTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance, makeRequest } from './axios-instance';
-import { waitForOutgoingRequest } from './request-lifecycle';
+import { waitForOutgoingRequest, waitForResponseUpload } from './request-lifecycle';
 import * as proxyUtils from './proxy-utils';
 import { prepareRequest } from './prepare-request';
 import { createFormData, releaseFormData } from '../../utils/form-data';
@@ -418,11 +418,11 @@ describe('axios-instance connection log', () => {
         res.end('body');
       }
     });
-    local.on('connection', socket => {
+    local.on('connection', (socket) => {
       connections.add(socket);
       socket.once('close', () => connections.delete(socket));
     });
-    await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
     const instance = createAxiosInstance({ proxyMode: 'off' });
     const defaultAgent = instance.defaults.httpsAgent as https.Agent;
     const destroyDefault = vi.spyOn(defaultAgent, 'destroy');
@@ -444,7 +444,7 @@ describe('axios-instance connection log', () => {
       instance.dispose();
       destroyDefault.mockRestore();
       local.closeAllConnections();
-      await new Promise<void>(resolve => local.close(() => resolve()));
+      await new Promise<void>((resolve) => local.close(() => resolve()));
     }
   });
 
@@ -454,15 +454,18 @@ describe('axios-instance connection log', () => {
       res.writeHead(status);
       res.end('body');
     });
-    local.on('connection', socket => {
+    local.on('connection', (socket) => {
       connections.add(socket);
       socket.once('close', () => connections.delete(socket));
     });
-    await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
     try {
       const url = 'http://127.0.0.1:' + (local.address() as { port: number }).port;
       const response = await makeRequest({ url }, { proxyMode: 'off' }).catch((error: AxiosError) => {
-        if (!error.response) throw error;
+        if (!error.response) {
+          throw error;
+        }
+
         return error.response;
       });
       expect(response.status).toBe(status);
@@ -472,7 +475,7 @@ describe('axios-instance connection log', () => {
       await vi.waitFor(() => expect(connections.size).toBe(0));
     } finally {
       local.closeAllConnections();
-      await new Promise<void>(resolve => local.close(() => resolve()));
+      await new Promise<void>((resolve) => local.close(() => resolve()));
     }
   });
 
@@ -490,7 +493,7 @@ describe('axios-instance connection log', () => {
     }
   });
 
-  it.each([0, 250])('keeps a prepared request timeout override of %d', async timeout => {
+  it.each([0, 250])('keeps a prepared request timeout override of %d', async (timeout) => {
     const instance = createAxiosInstance({ timeout: 100, proxyMode: 'off' });
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
     try {
@@ -528,8 +531,9 @@ describe('axios-instance connection log', () => {
     const stub = createStubAdapter([{ status: 302, headers: { location: 'https://managed.test/next' } }, { status: 200 }]);
     const hostRequest = vi.spyOn(https, 'request').mockImplementation(() => { throw new Error('host transport reached'); });
     try {
-      await instance.request({ url: 'http://example.test/start', adapter: config => {
+      await instance.request({ url: 'http://example.test/start', adapter: (config) => {
         configs.push(config);
+
         return stub(config);
       } });
       expect(configs).toHaveLength(2);
@@ -551,8 +555,9 @@ describe('axios-instance connection log', () => {
     const configs: InternalAxiosRequestConfig[] = [];
     const stub = createStubAdapter([{ status: 302, headers: { location: 'http://direct.test/next' } }, { status: 200 }]);
     try {
-      await instance.request({ url: 'http://managed.test/start', adapter: config => {
+      await instance.request({ url: 'http://managed.test/start', adapter: (config) => {
         configs.push(config);
+
         return stub(config);
       } });
       expect(configs).toHaveLength(2);
@@ -686,6 +691,7 @@ describe('axios-instance connection log', () => {
     const discover = proxyUtils.getSystemProxyConfig;
     const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockImplementation(async () => {
       const { http_proxy, https_proxy, no_proxy } = await discover();
+
       return { http_proxy, https_proxy, no_proxy, pac_url: null };
     });
     try {
@@ -760,7 +766,7 @@ describe('axios-instance connection log', () => {
         vi.waitFor(() => expect(resolution).toHaveBeenCalledTimes(1)).then(() => controller.abort())
       ]);
       finishResolution({ kind: 'direct' });
-      await new Promise(resolve => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
       expect(adapter).not.toHaveBeenCalled();
     } finally {
       controller.abort();
@@ -773,7 +779,7 @@ describe('axios-instance connection log', () => {
   it.each(['http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h', 'socks'].flatMap((protocol) =>
     ['http', 'https'].flatMap((scheme) =>
       ['timeout', 'cancel'].flatMap((mode) => (protocol === 'https' ? [false, true] : [false])
-        .map(stallTls => ({ protocol, scheme, mode, stallTls }))))))(
+        .map((stallTls) => ({ protocol, scheme, mode, stallTls }))))))(
     'closes a stalled $protocol proxy connection for a $scheme target on $mode (TLS stall: $stallTls)', async ({ protocol, scheme, mode, stallTls }) => {
     const sockets = new Set<net.Socket>();
     let receivedConnect!: () => void;
@@ -790,7 +796,7 @@ describe('axios-instance connection log', () => {
     // HTTPS cases complete TLS and then stall the actual HTTP/CONNECT request.
     const proxy = protocol === 'https' && !stallTls ? tls.createServer(proxyTestTls, accept) : net.createServer(accept);
     // Also track the underlying TCP socket before a TLS handshake completes.
-    proxy.on('connection', socket => {
+    proxy.on('connection', (socket) => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
@@ -823,7 +829,7 @@ describe('axios-instance connection log', () => {
         ]),
         guard
       ]);
-      expect(timeline.filter(entry => entry.message?.startsWith('Trying '))).toHaveLength(1);
+      expect(timeline.filter((entry) => entry.message?.startsWith('Trying '))).toHaveLength(1);
     } finally {
       clearTimeout(watchdog);
       controller.abort();
@@ -845,6 +851,7 @@ describe('axios-instance connection log', () => {
       if (++connections === 1) {
         socket.on('data', () => { stalled = true; });
         socket.on('close', () => { stalledClosed = true; });
+
         return;
       }
 
@@ -855,31 +862,45 @@ describe('axios-instance connection log', () => {
         // Consume complete SOCKS frames, including when TCP fragments them.
         while (true) {
           if (stage === 0) {
-            if (buffered.length < 2 || buffered.length < 2 + buffered[1]) return;
+            if (buffered.length < 2 || buffered.length < 2 + buffered[1]) {
+              return;
+            }
             messages.push('greeting:' + buffered.subarray(2, 2 + buffered[1]).includes(2));
             buffered = buffered.subarray(2 + buffered[1]);
             socket.write(Buffer.from([5, 2]));
           } else if (stage === 1) {
-            if (buffered.length < 2 || buffered.length < 3 + buffered[1]) return;
+            if (buffered.length < 2 || buffered.length < 3 + buffered[1]) {
+              return;
+            }
             const userLength = buffered[1];
-            if (buffered.length < 3 + userLength) return;
+            if (buffered.length < 3 + userLength) {
+              return;
+            }
             const passwordLength = buffered[2 + userLength];
             const frameLength = 3 + userLength + passwordLength;
-            if (buffered.length < frameLength) return;
+            if (buffered.length < frameLength) {
+              return;
+            }
             messages.push('auth:' + buffered.subarray(2, 2 + userLength).toString() + ':' +
               buffered.subarray(3 + userLength, frameLength).toString());
             buffered = buffered.subarray(frameLength);
             socket.write(Buffer.from([1, 0]));
           } else if (stage === 2) {
-            if (buffered.length < 5) return;
+            if (buffered.length < 5) {
+              return;
+            }
             const length = buffered[4];
-            if (buffered.length < 7 + length) return;
+            if (buffered.length < 7 + length) {
+              return;
+            }
             messages.push('destination:' + buffered[3] + ':' + buffered.subarray(5, 5 + length).toString());
             buffered = buffered.subarray(7 + length);
             socket.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]));
           } else {
             const end = buffered.indexOf('\r\n\r\n');
-            if (end < 0) return;
+            if (end < 0) {
+              return;
+            }
             buffered = buffered.subarray(end + 4);
             socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok');
             continue;
@@ -908,6 +929,7 @@ describe('axios-instance connection log', () => {
           controller.signal.throwIfAborted();
           const other = instance.request({ url, timeout: 3000 });
           controller.abort();
+
           return other;
         })
       ]);
@@ -929,7 +951,7 @@ describe('axios-instance connection log', () => {
     }
   }, 6000);
 
-  it.each(['http', 'socks5h'])('verifies the TLS destination rather than the %s proxy identity', async protocol => {
+  it.each(['http', 'socks5h'])('verifies the TLS destination rather than the %s proxy identity', async (protocol) => {
     const sockets = new Set<net.Socket>();
     const sni: Array<string | false> = [];
     const track = (socket: net.Socket) => {
@@ -939,8 +961,8 @@ describe('axios-instance connection log', () => {
     };
     const origin = https.createServer(destinationTestTls, (_req, res) => res.end('ok'));
     origin.on('connection', track);
-    origin.on('secureConnection', socket => sni.push(socket.servername));
-    await new Promise<void>(resolve => origin.listen(0, '127.0.0.1', resolve));
+    origin.on('secureConnection', (socket) => sni.push(socket.servername));
+    await new Promise<void>((resolve) => origin.listen(0, '127.0.0.1', resolve));
     const originPort = (origin.address() as net.AddressInfo).port;
 
     // Relay only to the local test server; no external DNS or connections.
@@ -951,26 +973,38 @@ describe('axios-instance connection log', () => {
       upstream.once('close', () => client.destroy());
       upstream.once('connect', () => {
         client.write(reply);
-        if (head.length) upstream.write(head);
+        if (head.length) {
+          upstream.write(head);
+        }
         client.pipe(upstream).pipe(client);
         client.resume();
       });
     };
-    const proxy = protocol === 'http' ? http.createServer() : net.createServer(socket => {
+    const proxy = protocol === 'http' ? http.createServer() : net.createServer((socket) => {
       let stage = 0;
       let buffered = Buffer.alloc(0);
       const onData = (chunk: Buffer) => {
         buffered = Buffer.concat([buffered, chunk]);
         if (stage === 0) {
-          if (buffered.length < 2 || buffered.length < 2 + buffered[1]) return;
+          if (buffered.length < 2 || buffered.length < 2 + buffered[1]) {
+            return;
+          }
           buffered = buffered.subarray(2 + buffered[1]);
           socket.write(Buffer.from([5, 0]));
           stage = 1;
         }
-        if (buffered.length < 5) return;
+        if (buffered.length < 5) {
+          return;
+        }
         const length = buffered[3] === 1 ? 4 : buffered[3] === 4 ? 16 : buffered[3] === 3 ? 1 + buffered[4] : 0;
-        if (!length) { socket.destroy(); return; }
-        if (buffered.length < 6 + length) return;
+        if (!length) {
+          socket.destroy();
+
+          return;
+        }
+        if (buffered.length < 6 + length) {
+          return;
+        }
         socket.off('data', onData);
         socket.pause();
         relay(socket, Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]), buffered.subarray(6 + length));
@@ -983,7 +1017,7 @@ describe('axios-instance connection log', () => {
         relay(socket as net.Socket, 'HTTP/1.1 200 Connection Established\r\n\r\n', head));
     }
     try {
-      await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
       const instance = createAxiosInstance({
         proxyMode: 'on',
         proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as net.AddressInfo).port },
@@ -993,6 +1027,7 @@ describe('axios-instance connection log', () => {
         const response = await instance.request({ url: 'https://' + host + '/', timeout: 3000 });
         const chunks: Buffer[] = [];
         for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
+
         return Buffer.concat(chunks).toString();
       };
       expect(await request('192.0.2.10')).toBe('ok');
@@ -1001,15 +1036,15 @@ describe('axios-instance connection log', () => {
       expect(await request('origin.example.test')).toBe('ok');
       expect(sni.at(-1)).toBe('origin.example.test');
     } finally {
-      sockets.forEach(socket => socket.destroy());
+      sockets.forEach((socket) => socket.destroy());
       await Promise.all([
-        new Promise<void>(resolve => proxy.close(() => resolve())),
-        new Promise<void>(resolve => origin.close(() => resolve()))
+        new Promise<void>((resolve) => proxy.close(() => resolve())),
+        new Promise<void>((resolve) => origin.close(() => resolve()))
       ]);
     }
   }, 10000);
 
-  it.each(['on', 'system'] as const)('leaves data URLs on the normal Axios path in %s mode', async proxyMode => {
+  it.each(['on', 'system'] as const)('leaves data URLs on the normal Axios path in %s mode', async (proxyMode) => {
     const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig');
     const resolution = vi.spyOn(proxyUtils, 'resolveProxyRoute');
     try {
@@ -1047,11 +1082,11 @@ describe('axios-instance connection log', () => {
         res.end('ok');
       }
     });
-    local.on('connection', socket => {
+    local.on('connection', (socket) => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
-    await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
     const instance = createAxiosInstance({
       proxyMode: 'system',
       ntlmConfig: { username: 'user', password: 'pass' }
@@ -1069,8 +1104,8 @@ describe('axios-instance connection log', () => {
     } finally {
       instance.dispose();
       discovery.mockRestore();
-      sockets.forEach(socket => socket.destroy());
-      await new Promise<void>(resolve => local.close(() => resolve()));
+      sockets.forEach((socket) => socket.destroy());
+      await new Promise<void>((resolve) => local.close(() => resolve()));
     }
   });
 
@@ -1091,11 +1126,11 @@ describe('axios-instance connection log', () => {
         }
       }, 650);
     });
-    server.on('connection', socket => {
+    server.on('connection', (socket) => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
       const instance = createAxiosInstance({
         proxyMode: 'off',
@@ -1111,8 +1146,8 @@ describe('axios-instance connection log', () => {
       expect(observed[1].authorization).toMatch(/^NTLM /);
       expect(observed[1].socket).toBe(observed[0].socket);
     } finally {
-      sockets.forEach(socket => socket.destroy());
-      await new Promise<void>(resolve => server.close(() => resolve()));
+      sockets.forEach((socket) => socket.destroy());
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 6000);
 
@@ -1208,11 +1243,11 @@ describe('axios-instance connection log', () => {
       // Exercise CONNECT authentication without depending on an external TLS destination.
       socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
     });
-    proxy.on('connection', socket => {
+    proxy.on('connection', (socket) => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
-    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
     debug.log = (...args) => { messages.push(format(...args)); };
     debug.enable('http-proxy-agent,https-proxy-agent,https-proxy-agent:*');
     const username = 'test-proxy-user@local';
@@ -1240,8 +1275,8 @@ describe('axios-instance connection log', () => {
       debug.disable();
       debug.enable(previous);
       debug.log = previousLog;
-      sockets.forEach(socket => socket.destroy());
-      await new Promise<void>(resolve => proxy.close(() => resolve()));
+      sockets.forEach((socket) => socket.destroy());
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
     }
   }, 6000);
 
@@ -1295,11 +1330,11 @@ describe('multipart file stream lifecycle', () => {
       await writeFile(file, 'multipart payload');
       await run(directory, file);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   };
 
-  it.each(['invalid', 'timeout', 'cancel'] as const)('closes file parts after pre-dispatch %s', async mode => {
+  it.each(['invalid', 'timeout', 'cancel'] as const)('closes file parts after pre-dispatch %s', async (mode) => {
     await withFile(async (directory, file) => {
       const open = vi.spyOn(fs, 'createReadStream');
       const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockImplementation(() => new Promise(() => {}));
@@ -1358,8 +1393,7 @@ describe('multipart file stream lifecycle', () => {
     });
   });
 
-
-  it.each(['complete', 'cancel', 'timeout', 'one-shot', 'http-error', 'one-shot-error', 'http-error-cancel', 'http-error-timeout'] as const)('handles an early response while multipart upload is pending (%s)', async mode => {
+  it.each(['complete', 'cancel', 'timeout', 'one-shot', 'http-error', 'one-shot-error', 'http-error-cancel', 'http-error-timeout', 'preserve-200-cancel', 'preserve-400-timeout'] as const)('handles an early response while multipart upload is pending (%s)', async (mode) => {
     await withFile(async (directory, file) => {
       // Larger than the TCP buffering limit, so pausing the server guarantees
       // backpressure while the small response travels in the opposite direction.
@@ -1370,17 +1404,17 @@ describe('multipart file stream lifecycle', () => {
       let complete = false;
       const local = http.createServer((req, res) => {
         incoming = req;
-        req.once('data', chunk => {
+        req.once('data', (chunk) => {
           received += chunk.length;
           req.pause();
-          req.on('data', chunk => { received += chunk.length; });
+          req.on('data', (chunk) => { received += chunk.length; });
           req.on('end', () => { complete = true; });
-          res.writeHead(mode.startsWith('http-error') || mode === 'one-shot-error' ? 400 : 200,
+          res.writeHead(mode.startsWith('http-error') || mode === 'one-shot-error' || mode === 'preserve-400-timeout' ? 400 : 200,
             { 'Content-Length': 2, Connection: 'keep-alive' });
           res.end('ok');
         });
       });
-      await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
       const controller = new AbortController();
       let instance: ReturnType<typeof createAxiosInstance> | undefined;
       let form: ReturnType<typeof createFormData> | undefined;
@@ -1391,19 +1425,41 @@ describe('multipart file stream lifecycle', () => {
           method: 'post', data: form, headers: form.getHeaders(), signal: controller.signal
         };
         const options = { proxyMode: 'off' as const, timeout: mode.endsWith('timeout') ? 2000 : 10000 };
-        if (mode !== 'one-shot' && mode !== 'one-shot-error') instance = createAxiosInstance(options);
+        if (mode !== 'one-shot' && mode !== 'one-shot-error') {
+          instance = createAxiosInstance(options);
+        }
         const response = await (instance ? instance.request(config) : makeRequest(config, options))
           .catch((error: AxiosError) => {
-            if (!error.response) throw error;
+            if (!error.response) {
+              throw error;
+            }
+
             return error.response;
           });
-        expect(response.status).toBe(mode.startsWith('http-error') || mode === 'one-shot-error' ? 400 : 200);
+        const expectedStatus = mode.startsWith('http-error') || mode === 'one-shot-error' || mode === 'preserve-400-timeout' ? 400 : 200;
+        expect(response.status).toBe(expectedStatus);
         const chunks: Buffer[] = [];
         for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
         expect(Buffer.concat(chunks).toString()).toBe('ok');
         expect(response.request.writableFinished).toBe(false);
         expect(complete).toBe(false);
 
+        if (mode.startsWith('preserve-')) {
+          const timeline: NetworkLogEntry[] = [];
+          const pending = waitForResponseUpload(response.request, controller.signal, timeline);
+          if (mode.endsWith('cancel')) {
+            controller.abort();
+          }
+          await pending;
+          expect(response.status).toBe(expectedStatus);
+          expect(Buffer.concat(chunks).toString()).toBe('ok');
+          expect(timeline).toContainEqual(expect.objectContaining({
+            type: mode.endsWith('cancel') ? 'info' : 'error',
+            message: expect.stringMatching(mode.endsWith('cancel') ? /cancelled/i : /timeout/i)
+          }));
+
+          return;
+        }
         const outgoing = waitForOutgoingRequest(response.request, controller.signal);
         if (mode === 'complete' || mode === 'one-shot' || mode === 'http-error' || mode === 'one-shot-error') {
           incoming!.resume();
@@ -1425,30 +1481,34 @@ describe('multipart file stream lifecycle', () => {
         releaseFormData(form);
         incoming?.destroy();
         local.closeAllConnections?.();
-        await new Promise<void>(resolve => local.close(() => resolve()));
+        await new Promise<void>((resolve) => local.close(() => resolve()));
       }
     });
   }, 15000);
 
-  it.each([false, true])('releases original and recreated parts after a 307 redirect (fails=%s)', async fails => {
+  it.each([false, true])('releases original and recreated parts after a 307 redirect (fails=%s)', async (fails) => {
     await withFile(async (directory, file) => {
       const bodies: string[] = [];
       const local = http.createServer((req, res) => {
         const chunks: Buffer[] = [];
-        req.on('data', chunk => chunks.push(Buffer.from(chunk)));
+        req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
         req.on('end', () => {
           bodies.push(Buffer.concat(chunks).toString());
-          if (req.url === '/start') res.writeHead(307, { Location: '/next', 'Content-Length': 0 });
+          if (req.url === '/start') {
+            res.writeHead(307, { Location: '/next', 'Content-Length': 0 });
+          }
           res.end(req.url === '/start' ? undefined : 'ok');
         });
       });
-      await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
       const open = vi.spyOn(fs, 'createReadStream');
       const route = vi.spyOn(proxyUtils, 'resolveProxyRoute');
       let form: ReturnType<typeof createFormData> | undefined;
       let instance: ReturnType<typeof createAxiosInstance> | undefined;
       try {
-        if (fails) route.mockResolvedValueOnce({ kind: 'direct' }).mockRejectedValueOnce(new Error('redirect routing failed'));
+        if (fails) {
+          route.mockResolvedValueOnce({ kind: 'direct' }).mockRejectedValueOnce(new Error('redirect routing failed'));
+        }
         const fields = [{ name: 'upload', type: 'file', value: [file] }];
         form = createFormData(fields, directory);
         instance = createAxiosInstance({ proxyMode: 'off', collectionPath: directory });
@@ -1469,15 +1529,15 @@ describe('multipart file stream lifecycle', () => {
         for (const body of bodies) expect(body).toContain('multipart payload');
         expect(open).toHaveBeenCalledTimes(2);
         instance.dispose();
-        const streams = open.mock.results.map(result => result.value as fs.ReadStream);
-        await vi.waitFor(() => expect(streams.every(stream => stream.closed)).toBe(true));
+        const streams = open.mock.results.map((result) => result.value as fs.ReadStream);
+        await vi.waitFor(() => expect(streams.every((stream) => stream.closed)).toBe(true));
       } finally {
         instance?.dispose();
         releaseFormData(form);
         open.mockRestore();
         route.mockRestore();
         local.closeAllConnections?.();
-        await new Promise<void>(resolve => local.close(() => resolve()));
+        await new Promise<void>((resolve) => local.close(() => resolve()));
       }
     });
   });

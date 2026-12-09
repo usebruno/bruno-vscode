@@ -18,7 +18,7 @@ const cache = new Map<string, Entry>();
 export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Promise<string | undefined> => {
   const ca = tlsOptions.ca;
   const trust = {
-    ca: Array.isArray(ca) ? ca.map(value => value.toString()) : ca?.toString(),
+    ca: Array.isArray(ca) ? ca.map((value) => value.toString()) : ca?.toString(),
     rejectUnauthorized: tlsOptions.rejectUnauthorized !== false
   };
   // Include trust settings even for HTTP sources (redirects may reach HTTPS).
@@ -26,7 +26,9 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
   const key = createHash('sha256').update(JSON.stringify([source, trust])).digest('hex');
   const now = monotonicNow();
   const cached = cache.get(key);
-  if (cached && cached.expiresAt > now) return cached.script;
+  if (cached && cached.expiresAt > now) {
+    return cached.script;
+  }
   cache.delete(key);
 
   const entry: Entry = {
@@ -34,7 +36,9 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
     script: (async (): Promise<string | undefined> => {
       let agent: https.Agent | undefined;
       try {
-        if (source.startsWith('file://')) return await readFile(fileURLToPath(source), 'utf8');
+        if (source.startsWith('file://')) {
+          return await readFile(fileURLToPath(source), 'utf8');
+        }
         // An HTTP PAC source can redirect to HTTPS. Configure trust before
         // the first request so every HTTPS hop uses the same policy.
         agent = new https.Agent(trust);
@@ -53,17 +57,23 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
         const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
         let url = new URL(source);
         for (let redirects = 0; ; redirects++) {
-          if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+            return undefined;
+          }
           const remaining = Math.ceil(deadline - monotonicNow());
-          if (remaining <= 0) return undefined;
+          if (remaining <= 0) {
+            return undefined;
+          }
           const response = await axios.get<string>(url.href, {
             timeout: remaining, signal, proxy: false, responseType: 'text',
             maxRedirects: 0, httpsAgent: agent, transport,
-            validateStatus: status => status >= 200 && status < 400
+            validateStatus: (status) => status >= 200 && status < 400
           });
           if (response.status >= 300 && response.status < 400) {
             const location = response.headers?.location;
-            if (redirects >= MAX_REDIRECTS || typeof location !== 'string' || !location) return undefined;
+            if (redirects >= MAX_REDIRECTS || typeof location !== 'string' || !location) {
+              return undefined;
+            }
             const next = new URL(location, url);
             // Absolute same-origin redirects do not inherit URL userinfo.
             // Never carry credentials to a different origin, including a scheme/port change.
@@ -74,6 +84,7 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
             url = next;
             continue;
           }
+
           return typeof response.data === 'string' ? response.data : undefined;
         }
       } catch {
@@ -87,11 +98,16 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
   cache.set(key, entry);
   while (cache.size > MAX_CACHE_ENTRIES) {
     const oldest = cache.keys().next().value;
-    if (oldest === undefined) break;
+    if (oldest === undefined) {
+      break;
+    }
     cache.delete(oldest);
   }
-  void entry.script.then(script => {
-    if (script === undefined && cache.get(key) === entry) cache.delete(key);
+  void entry.script.then((script) => {
+    if (script === undefined && cache.get(key) === entry) {
+      cache.delete(key);
+    }
   });
+
   return entry.script;
 };

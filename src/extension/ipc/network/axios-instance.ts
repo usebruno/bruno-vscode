@@ -18,7 +18,7 @@ import { preferencesUtil } from '../../store/preferences';
 import { safeStringifyJSON } from '../../utils/common';
 import { MultipartField, createFormData, formatMultipartData, releaseFormData } from '../../utils/form-data';
 import { createConnectionLoggingTransport, sslValidationMessage, type ConnectionLogOptions } from './connection-log';
-import { createRequestDeadline, waitForOutgoingRequest, waitForProxyResolution } from './request-lifecycle';
+import { createRequestDeadline, waitForResponseUpload, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
 
@@ -141,6 +141,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
   const makeTransport = (transportOptions: ConnectionLogOptions) => {
     const transport = createConnectionLoggingTransport(transportOptions);
     managedTransports.set(transport.request, transportOptions);
+
     return transport;
   };
   const defaultTransport = makeTransport({
@@ -187,7 +188,9 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
   const shouldStoreCookies = () => !disableCookies && preferencesUtil.shouldStoreCookies();
 
   instance.interceptors.request.use(async (requestConfig: InternalAxiosRequestConfig) => {
-    if (requestConfig.data instanceof FormData) multipartForms.add(requestConfig.data);
+    if (requestConfig.data instanceof FormData) {
+      multipartForms.add(requestConfig.data);
+    }
     const startTime = Date.now();
     const timeoutPolicy = { timeoutErrorMessage: requestConfig.timeoutErrorMessage, transitional: requestConfig.transitional };
     const deadline = createRequestDeadline(requestConfig.timeout, timeoutPolicy);
@@ -251,7 +254,9 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
         requestConfig.httpAgent = undefined;
         requestConfig.httpsAgent = defaultHttpsAgent;
       }
-      if (route?.kind === 'vscode-managed') requestConfig.proxy = false;
+      if (route?.kind === 'vscode-managed') {
+        requestConfig.proxy = false;
+      }
       if (!requestConfig.transport || timeline || managedTransports.has(requestConfig.transport.request)) {
         const transport = makeTransport({
           log,
@@ -478,6 +483,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
         }
         dispatchedTransports.add(config.transport.request);
       }
+
       return config;
     });
     instance.defaults.adapter = (requestConfig) => ntlmClient.request({
@@ -536,14 +542,14 @@ const makeRequest = async (
       // Both successful and rejected HTTP responses remain readable while
       // sending continues. The caller consumes the stream before disposal.
       void finished(response.data, { cleanup: true })
-        .then(() => waitForOutgoingRequest(response.request, config.signal))
-        .then(dispose, error => {
+        .then(() => waitForResponseUpload(response.request, config.signal, instanceOptions.timeline))
+        .then(dispose, (error) => {
           logCompletionFailure(error);
           dispose();
         });
     } else {
       try {
-        await waitForOutgoingRequest(response.request, config.signal);
+        await waitForResponseUpload(response.request, config.signal, instanceOptions.timeline);
       } finally {
         dispose();
       }
@@ -566,6 +572,7 @@ const makeRequest = async (
     throw error;
   }
   await finishResponse(response);
+
   return response;
 };
 

@@ -8,7 +8,7 @@ describe('prepareRequest timeout inheritance', () => {
     expect(prepareRequest(request)).not.toHaveProperty('timeout');
   });
 
-  it.each([0, 250])('preserves an explicitly configured timeout of %d', timeout => {
+  it.each([0, 250])('preserves an explicitly configured timeout of %d', (timeout) => {
     expect(prepareRequest({ ...request, timeout }).timeout).toBe(timeout);
   });
 });

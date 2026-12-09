@@ -78,6 +78,7 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
     throw new Error('Unsupported proxy protocol');
   }
   const auth = config.auth;
+
   return {
     ...config,
     protocol,
@@ -91,6 +92,7 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
 const fromSystemUrl = (value: string): ProxyConfig => {
   // getSystemProxy normalizes omitted schemes. Keep this boundary defensive for OS values.
   const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'http://' + value);
+
   return {
     protocol: url.protocol.slice(0, -1),
     hostname: url.hostname,
@@ -106,8 +108,12 @@ const proxyFromAgent = (agent: http.Agent): URL | undefined => {
     shouldLookup?: boolean;
   };
   const proxy = selected.proxy;
-  if (!proxy) return undefined;
-  if (proxy instanceof URL) return new URL(proxy.href);
+  if (!proxy) {
+    return undefined;
+  }
+  if (proxy instanceof URL) {
+    return new URL(proxy.href);
+  }
 
   const protocol = proxy.type === 4
     ? (selected.shouldLookup ? 'socks4' : 'socks4a')
@@ -118,6 +124,7 @@ const proxyFromAgent = (agent: http.Agent): URL | undefined => {
     url.username = encodeURIComponent(proxy.userId || '');
     url.password = encodeURIComponent(proxy.password || '');
   }
+
   return url;
 };
 
@@ -131,7 +138,9 @@ const resolvePacProxy = async (
     // Only the download is shared. A caller's timeout/cancellation must not
     // cancel a fetch still needed by other requests, or become a DIRECT route.
     const script = await waitForProxyResolution(() => getPacScript(pacSource, tlsOptions), signal, deadline);
-    if (script === undefined) return undefined;
+    if (script === undefined) {
+      return undefined;
+    }
     const directive = await waitForProxyResolution(() => new Promise<string | null>((resolve, reject) => {
       // The build places the bundled worker beside extension.js. In source
       // tests the same filename resolves beside this module.
@@ -142,19 +151,29 @@ const resolvePacProxy = async (
       worker.once('error', () => reject(new Error('PAC worker failed')));
       worker.once('exit', () => reject(new Error('PAC worker exited without a result')));
     }), signal, deadline);
-    if (!directive) return undefined;
+    if (!directive) {
+      return undefined;
+    }
     // Match the shared factory's first-directive behavior and protocol mapping.
     const [keyword, endpoint] = directive.trim().split(/\s+/);
     const kind = keyword.toUpperCase();
     const protocol = kind === 'HTTPS' ? 'https'
       : kind === 'PROXY' || kind === 'HTTP' ? 'http'
       : kind === 'SOCKS4' ? 'socks4' : kind.startsWith('SOCKS') ? 'socks5' : undefined;
-    if (!protocol || !endpoint) return undefined;
-    try { return new URL(protocol + '://' + endpoint); } catch { return undefined; }
+    if (!protocol || !endpoint) {
+      return undefined;
+    }
+    try {
+      return new URL(protocol + '://' + endpoint);
+    } catch {
+      return undefined;
+    }
   } finally {
     // Never convert timeout/cancellation into a DIRECT route. Terminate even
     // when synchronous PAC evaluation is stuck.
-    if (worker) await worker.terminate().catch((): undefined => undefined);
+    if (worker) {
+      await worker.terminate().catch((): undefined => undefined);
+    }
   }
 };
 
@@ -173,13 +192,18 @@ export const resolveProxyRoute = async (
   system?: SystemProxyConfig, tlsOptions: https.AgentOptions = {},
   signal?: AxiosRequestConfig['signal'], deadline?: RequestDeadline
 ): Promise<ProxyRoute> => {
-  if (mode === 'off') return { kind: 'direct' };
+  if (mode === 'off') {
+    return { kind: 'direct' };
+  }
   if (mode === 'system' && system?.pac_url) {
     const proxy = await resolvePacProxy(target, system.pac_url, tlsOptions, signal, deadline);
+
     // Preserve PAC DIRECT and the existing PAC failure fallback.
     return proxy ? { kind: 'proxy', url: proxy } : { kind: 'direct' };
   }
-  if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy)) return { kind: 'direct' };
+  if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy)) {
+    return { kind: 'direct' };
+  }
 
   let agents: SharedAgents | undefined;
   try {
@@ -188,7 +212,9 @@ export const resolveProxyRoute = async (
     const normalized = selected && normalizeConfig(selected);
     // No route for this scheme is not an explicit DIRECT decision. Retain
     // the extension host's proxy settings, including VS Code's http.proxy.
-    if (!normalized) return { kind: 'vscode-managed' };
+    if (!normalized) {
+      return { kind: 'vscode-managed' };
+    }
 
     // The shared factory handles manual bypass and SOCKS routing. Never pass
     // credentials into routing-only agent constructors (DEBUG can log URLs).
@@ -211,6 +237,7 @@ export const resolveProxyRoute = async (
       proxy.username = encodeURIComponent(auth.username || '');
       proxy.password = encodeURIComponent(auth.password || '');
     }
+
     return proxy ? { kind: 'proxy', url: proxy } : { kind: 'direct' };
   } catch {
     throw new Error('Invalid proxy configuration');
@@ -223,6 +250,7 @@ export const resolveProxyRoute = async (
 /** TLS settings for the proxy endpoint only, never the destination's client credentials. */
 const proxyConnectionOptions = (proxy: URL, tlsOptions: https.AgentOptions) => {
   const host = proxy.hostname.replace(/^\[|\]$/g, '');
+
   return {
     keepAlive: true,
     ...(proxy.protocol === 'https:' && {

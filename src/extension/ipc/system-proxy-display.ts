@@ -3,13 +3,16 @@ import type { SystemProxyConfig } from './network/proxy-utils';
 
 /** Display only protocol and endpoint, never credentials or URL parameters. */
 const displayEndpoint = (value?: string | null): string | undefined => {
-  if (!value?.trim()) return undefined;
+  if (!value?.trim()) {
+    return undefined;
+  }
   try {
     const input = value.trim();
     const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(input) ? input : 'http://' + input);
     if (!['http:', 'https:', 'socks:', 'socks4:', 'socks4a:', 'socks5:', 'socks5h:'].includes(url.protocol) || !url.hostname) {
       return undefined;
     }
+
     return url.protocol + '//' + url.host;
   } catch {
     // Never fall back to displaying the raw value: it could contain credentials.

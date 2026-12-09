@@ -13,7 +13,7 @@ const registerPreferencesIpc = (): void => {
 
     // System proxy information is global, and OS discovery may take time.
     // Don't delay renderer readiness or use the transient IPC context after awaiting.
-    void getSystemProxyConfig().then(config => {
+    void getSystemProxyConfig().then((config) => {
       broadcastToAllWebviews('main:load-system-proxy-env', toSystemProxyDisplay(config));
     }).catch(() => broadcastToAllWebviews('main:load-system-proxy-env', {}));
 

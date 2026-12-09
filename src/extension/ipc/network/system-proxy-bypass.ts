@@ -10,29 +10,44 @@ interface Address {
 const normalizeAddress = (value: string): Address | undefined => {
   let raw = value;
   if (raw.includes('[') || raw.includes(']')) {
-    if (!/^\[[^\[\]]*:[^\[\]]*\]$/.test(raw)) return undefined;
+    if (!/^\[[^\[\]]*:[^\[\]]*\]$/.test(raw)) {
+      return undefined;
+    }
     raw = raw.slice(1, -1);
   }
   // Preserve IPv4 shorthand and octal/hex notation accepted by the Axios path.
   if (!raw.includes(':') && !net.isIP(raw) && /^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){1,3}$/i.test(raw)) {
-    try { raw = new URL('http://' + raw).hostname; } catch { return undefined; }
+    try {
+      raw = new URL('http://' + raw).hostname;
+    } catch {
+      return undefined;
+    }
   }
   const family = net.isIP(raw);
-  if (family === 4) return { address: raw, family, mapped: false };
-  if (family !== 6 || raw.includes('%')) return undefined;
+  if (family === 4) {
+    return { address: raw, family, mapped: false };
+  }
+  if (family !== 6 || raw.includes('%')) {
+    return undefined;
+  }
   const address = new URL('http://[' + raw + ']').hostname.slice(1, -1);
   const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(address);
   if (mapped) {
     const high = parseInt(mapped[1], 16);
     const low = parseInt(mapped[2], 16);
+
     return { address: [high >> 8, high & 255, low >> 8, low & 255].join('.'), family: 4, mapped: true };
   }
+
   return { address, family, mapped: false };
 };
 
 const normalizeDomain = (value: string): string => {
   const host = value.toLowerCase().replace(/\.+$/, '');
-  if (!host || /[\s/:@?#\\%\[\]*]/.test(host)) return '';
+  if (!host || /[\s/:@?#\\%\[\]*]/.test(host)) {
+    return '';
+  }
+
   // Only IDNs need ASCII conversion. Applying it to ASCII numeric strings
   // would reinterpret invalid/single-component exclusions as IPv4 addresses.
   return /[^\x00-\x7f]/.test(host) ? domainToASCII(host).replace(/\.+$/, '') : host;
@@ -41,6 +56,7 @@ const normalizeDomain = (value: string): string => {
 const normalizeHost = (value: string): string => {
   const host = value.toLowerCase().replace(/\.+$/, '');
   const ip = normalizeAddress(host);
+
   return ip ? ip.address : normalizeDomain(host);
 };
 
@@ -50,27 +66,40 @@ const isLoopback = (host: string): boolean =>
 
 const matchesCidr = (host: string, entry: string): boolean => {
   const match = /^([^/]+)\/(0|[1-9]\d{0,2})$/.exec(entry);
-  if (!match) return false;
+  if (!match) {
+    return false;
+  }
   const network = normalizeAddress(match[1]);
   const address = normalizeAddress(host);
-  if (!network || !address || network.family !== address.family) return false;
+  if (!network || !address || network.family !== address.family) {
+    return false;
+  }
   const prefix = Number(match[2]) - (network.mapped ? 96 : 0);
-  if (prefix < 0 || prefix > (network.family === 4 ? 32 : 128)) return false;
+  if (prefix < 0 || prefix > (network.family === 4 ? 32 : 128)) {
+    return false;
+  }
   const family = network.family === 4 ? 'ipv4' : 'ipv6';
   const subnet = new net.BlockList();
   subnet.addSubnet(network.address, prefix, family);
+
   return subnet.check(address.address, family);
 };
 
 const splitHostPort = (entry: string): { host: string; port: number } | undefined => {
   if (entry.startsWith('[') || entry.startsWith('*[')) {
     const match = /^(\*?\[[^\[\]]+\])(?::(\d+))?$/.exec(entry);
-    if (!match || !net.isIPv6(match[1].replace(/^\*/, '').slice(1, -1))) return undefined;
+    if (!match || !net.isIPv6(match[1].replace(/^\*/, '').slice(1, -1))) {
+      return undefined;
+    }
+
     return { host: match[1], port: Number(match[2] || 0) };
   }
-  if (entry.includes('[') || entry.includes(']')) return undefined;
+  if (entry.includes('[') || entry.includes(']')) {
+    return undefined;
+  }
   // A bare IPv6 address has no port; only bracketed IPv6 can specify one.
   const match = /^([^:]+):(\d+)$/.exec(entry);
+
   return match ? { host: match[1], port: Number(match[2]) } : { host: entry, port: 0 };
 };
 
@@ -82,18 +111,33 @@ const splitHostPort = (entry: string): { host: string; port: number } | undefine
  */
 export const matchesSystemBypass = (target: URL, bypass?: string | null): boolean => {
   const host = normalizeHost(target.hostname);
-  if (!host) return false;
+  if (!host) {
+    return false;
+  }
   const port = Number(target.port) || (target.protocol === 'https:' ? 443 : 80);
-  return (bypass || '').split(/[,;\s]+/).some(entry => {
-    if (!entry) return false;
-    if (entry === '*') return true;
+
+  return (bypass || '').split(/[,;\s]+/).some((entry) => {
+    if (!entry) {
+      return false;
+    }
+    if (entry === '*') {
+      return true;
+    }
     // Windows/OS simple-hostname exclusion: do not bypass IP literals or FQDNs.
-    if (entry.toLowerCase() === '<local>') return !net.isIP(host) && !target.hostname.includes('.');
+    if (entry.toLowerCase() === '<local>') {
+      return !net.isIP(host) && !target.hostname.includes('.');
+    }
     // Invalid CIDR entries must not fall through to hostname matching.
-    if (entry.includes('/')) return matchesCidr(host, entry);
+    if (entry.includes('/')) {
+      return matchesCidr(host, entry);
+    }
     const parsed = splitHostPort(entry);
-    if (!parsed || (parsed.port && parsed.port !== port)) return false;
-    if (parsed.host === '*') return true;
+    if (!parsed || (parsed.port && parsed.port !== port)) {
+      return false;
+    }
+    if (parsed.host === '*') {
+      return true;
+    }
     const suffix = parsed.host.startsWith('*') || parsed.host.startsWith('.');
     const pattern = parsed.host.startsWith('*') ? parsed.host.slice(1) : parsed.host;
     const dotted = pattern.startsWith('.');
@@ -104,12 +148,15 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null): boolea
       // suffix rules on a normalized, unbracketed address.
       if (!dotted && pattern.includes(':')) {
         const address = normalizeAddress(pattern);
+
         return Boolean(address && host === address.address);
       }
       const domain = normalizeDomain(dotted ? pattern.slice(1) : pattern);
+
       return Boolean(domain && host.endsWith((dotted ? '.' : '') + domain));
     }
     const normalized = normalizeHost(pattern);
+
     return Boolean(normalized && (host === normalized || (isLoopback(host) && isLoopback(normalized))));
   });
 };

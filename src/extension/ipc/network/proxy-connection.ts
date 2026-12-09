@@ -23,7 +23,9 @@ const connectSocks = async (
 ): Promise<net.Socket> => {
   signal.throwIfAborted();
   const { host, port, lookup = dns.lookup } = options;
-  if (!host) throw new Error('No host defined');
+  if (!host) {
+    throw new Error('No host defined');
+  }
 
   let socket: net.Socket | undefined;
   let tunnel: tls.TLSSocket | undefined;
@@ -42,9 +44,13 @@ const connectSocks = async (
     const destination = agent.shouldLookup
       ? await waitForProxyResolution(() => new Promise<string>((resolve, reject) => {
         lookup(host, { all: false }, (error, address) => {
-          if (error) reject(error);
-          else if (typeof address === 'string') resolve(address);
-          else reject(new Error('Expected a single DNS address'));
+          if (error) {
+            reject(error);
+          } else if (typeof address === 'string') {
+            resolve(address);
+          } else {
+            reject(new Error('Expected a single DNS address'));
+          }
         });
       }), signal)
       : host;
@@ -81,6 +87,7 @@ const connectSocks = async (
     // Transfer ownership only when the request receives the socket, not at handshake completion.
     request.once('socket', release);
     request.once('close', release);
+
     return tunnel || socket;
   } catch (error) {
     abort();
@@ -102,6 +109,7 @@ export const enablePendingProxyCancellation = (
       const pending = pendingProxyConnections.get(request);
       pending?.signal.throwIfAborted();
       pending?.onStart();
+
       return connectSocks(agent, request, options, pending?.signal || new AbortController().signal);
     };
   } else if (agent instanceof HttpsProxyAgent) {
@@ -118,14 +126,19 @@ export const enablePendingProxyCancellation = (
         ? { ...options, servername: '', checkServerIdentity: (_host: string, cert: tls.PeerCertificate) =>
             (options.checkServerIdentity || tls.checkServerIdentity)(destination, cert) }
         : options;
-      if (!signal) return connect(request, verify);
+      if (!signal) {
+        return connect(request, verify);
+      }
       const attempt = new HttpsProxyAgent(proxy, { ...proxyOptions, signal });
       attempt.proxyHeaders = agent.proxyHeaders;
       attempt.on('proxyConnect', (response, req) => agent.emit('proxyConnect', response, req));
       try {
         const socket = await attempt.connect(request, verify);
-        if (signal.aborted) socket.destroy();
+        if (signal.aborted) {
+          socket.destroy();
+        }
         signal.throwIfAborted();
+
         return socket;
       } catch (error) {
         throw signal.aborted ? signal.reason : error;
@@ -150,6 +163,7 @@ export const enablePendingProxyCancellation = (
       try {
         await once(socket, secureProxy ? 'secureConnect' : 'connect', { signal });
         signal?.throwIfAborted();
+
         return socket;
       } catch (error) {
         socket.destroy();

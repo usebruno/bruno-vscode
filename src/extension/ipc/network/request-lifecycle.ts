@@ -1,5 +1,6 @@
 import { AxiosError, CanceledError, type AxiosRequestConfig } from 'axios';
 import { ClientRequest, type IncomingMessage } from 'http';
+import type { NetworkLogEntry } from '@bruno-types';
 
 type RequestSignal = AxiosRequestConfig['signal'];
 
@@ -29,7 +30,10 @@ export const requestTimeoutError = (timeout: number, policy?: TimeoutPolicy): Ax
 
 export const remainingRequestTime = (deadline: RequestDeadline): number => {
   const remaining = requestTimeLeft(deadline);
-  if (remaining <= 0) throw requestTimeoutError(deadline.timeout, deadline.policy);
+  if (remaining <= 0) {
+    throw requestTimeoutError(deadline.timeout, deadline.policy);
+  }
+
   return remaining;
 };
 
@@ -41,8 +45,12 @@ export const pendingProxyConnections = new WeakMap<ClientRequest, { signal: Abor
 export const waitForProxyResolution = <T>(
   work: () => Promise<T>, signal: RequestSignal, deadline?: RequestDeadline
 ): Promise<T> => {
-  if (signal?.aborted) return Promise.reject(new CanceledError());
-  if (!signal && !deadline) return work();
+  if (signal?.aborted) {
+    return Promise.reject(new CanceledError());
+  }
+  if (!signal && !deadline) {
+    return work();
+  }
 
   return new Promise<T>((resolve, reject) => {
     let settled = false;
@@ -66,19 +74,30 @@ export const waitForProxyResolution = <T>(
     signal?.addEventListener?.('abort', onAbort, { once: true });
     if (signal?.aborted) {
       onAbort();
+
       return;
     }
     // Always observe the work's settlement, including a late rejection after cancellation.
     Promise.resolve().then(() => {
-      if (!settled) return work();
+      if (!settled) {
+        return work();
+      }
     }).then((value) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       cleanup();
-      if (signal?.aborted) reject(new CanceledError());
-      else if (deadline && requestTimeLeft(deadline) <= 0) reject(requestTimeoutError(deadline.timeout, deadline.policy));
-      else resolve(value as T);
+      if (signal?.aborted) {
+        reject(new CanceledError());
+      } else if (deadline && requestTimeLeft(deadline) <= 0) {
+        reject(requestTimeoutError(deadline.timeout, deadline.policy));
+      } else {
+        resolve(value as T);
+      }
     }, (error) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       cleanup();
       reject(error);
     });
@@ -92,8 +111,10 @@ const outgoingRequests = new WeakMap<ClientRequest, Promise<Error | undefined>>(
 
 export const observeOutgoingRequest = (request: ClientRequest): Promise<Error | undefined> => {
   const existing = outgoingRequests.get(request);
-  if (existing) return existing;
-  const completion = new Promise<Error | undefined>(resolve => {
+  if (existing) {
+    return existing;
+  }
+  const completion = new Promise<Error | undefined>((resolve) => {
     const settle = (error?: Error) => {
       request.off('finish', onFinish);
       request.off('error', onError);
@@ -116,6 +137,7 @@ export const observeOutgoingRequest = (request: ClientRequest): Promise<Error | 
     }
   });
   outgoingRequests.set(request, completion);
+
   return completion;
 };
 
@@ -123,16 +145,43 @@ export const observeOutgoingRequest = (request: ClientRequest): Promise<Error | 
 export const waitForOutgoingRequest = async (
   request: unknown, signal?: RequestSignal, deadline?: RequestDeadline
 ): Promise<void> => {
-  if (!(request instanceof ClientRequest)) return; // Custom adapters need not expose a Node request.
+  // Custom adapters need not expose a Node request.
+  if (!(request instanceof ClientRequest)) {
+    return;
+  }
   const completion = observeOutgoingRequest(request);
   try {
     // Axios may detach its cancellation listener at response end.
     const error = request.writableFinished ? await completion :
       await waitForProxyResolution(() => completion, signal, deadline);
-    if (error) throw error;
+    if (error) {
+      throw error;
+    }
   } catch (error) {
-    if (!request.writableFinished && !request.destroyed) request.destroy();
+    if (!request.writableFinished && !request.destroyed) {
+      request.destroy();
+    }
     throw error;
+  }
+};
+
+/**
+ * A fully received HTTP response is still useful even if sending subsequently
+ * fails. Report that failure without replacing the status or body. OAuth2
+ * callers must instead use waitForOutgoingRequest: a token must not be
+ * persisted when its request upload failed.
+ */
+export const waitForResponseUpload = async (request: unknown, signal: RequestSignal, timeline?: NetworkLogEntry[]): Promise<void> => {
+  try {
+    await waitForOutgoingRequest(request, signal);
+  } catch (error) {
+    const failure = error as AxiosError;
+    const cancelled = failure?.name === 'AbortError' || failure?.name === 'CanceledError' || failure?.code === AxiosError.ERR_CANCELED;
+    timeline?.push({
+      timestamp: new Date(),
+      type: cancelled ? 'info' : 'error',
+      message: cancelled ? 'Request upload: Request cancelled' : `Request upload: ${failure?.message || 'Failed before completion'}`
+    });
   }
 };
 
@@ -145,7 +194,9 @@ export const waitForOutgoingRequest = async (
  */
 export const preserveOutgoingBackpressure = (request: ClientRequest, response: IncomingMessage): void => {
   const socket = request.socket;
-  if (!socket || request.writableFinished || request.destroyed) return;
+  if (!socket || request.writableFinished || request.destroyed) {
+    return;
+  }
   const forwardDrain = () => {
     if (response.complete && request.socket === socket && !request.destroyed &&
         !request.writableFinished && request.writableNeedDrain && !socket.writableNeedDrain) {

@@ -89,9 +89,13 @@ const ownedFileStreams = new WeakMap<FormData, fs.ReadStream[]>();
 
 /** Release owned file parts once the entire request chain is finished. */
 export const releaseFormData = (data: unknown): void => {
-  if (!(data instanceof FormData)) return;
+  if (!(data instanceof FormData)) {
+    return;
+  }
   const streams = ownedFileStreams.get(data);
-  if (!streams) return;
+  if (!streams) {
+    return;
+  }
   ownedFileStreams.delete(data);
   for (const stream of streams) stream.destroy();
 };
@@ -116,6 +120,7 @@ export const createFormData = (data: MultipartField[], collectionPath: string): 
         } else {
           form.append(name, value, options);
         }
+
         return;
       }
 

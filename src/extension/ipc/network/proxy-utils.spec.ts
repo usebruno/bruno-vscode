@@ -14,6 +14,7 @@ import { createRequestDeadline } from './request-lifecycle';
 // policy assertions below also distinguish an explicit DIRECT from delegation.
 const resolveProxyUrl = async (...args: Parameters<typeof resolveProxyRoute>): Promise<URL | undefined> => {
   const route = await resolveProxyRoute(...args);
+
   return route.kind === 'proxy' ? route.url : undefined;
 };
 
@@ -141,7 +142,9 @@ describe('proxy routing using the shared requests package', () => {
       const system = { http_proxy: 'http://proxy.example.com:8080', https_proxy: 'http://proxy.example.com:8080', no_proxy };
       const selected = await resolveProxyUrl(target, 'system', undefined, system);
       expect(selected === undefined, url + ' / ' + no_proxy).toBe(expected);
-      if (!expected) expect(selected?.hostname).toBe('proxy.example.com');
+      if (!expected) {
+        expect(selected?.hostname).toBe('proxy.example.com');
+      }
       expect(target.href).toBe(before);
     }
   });
@@ -290,7 +293,7 @@ describe('proxy routing using the shared requests package', () => {
       downloads++;
       res.end('function FindProxyForURL(url, host) { return host === "direct.test" ? "DIRECT" : "PROXY proxy.example.com:8080"; }');
     });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
       const system = { pac_url: 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/proxy.pac' };
       const resolve = (url: string) => resolveProxyUrl(new URL(url), 'system', undefined, system, {}, undefined, createRequestDeadline(8000));
@@ -300,7 +303,7 @@ describe('proxy routing using the shared requests package', () => {
       expect((await resolve('http://another.test'))?.href).toBe('http://proxy.example.com:8080/');
       expect(downloads).toBe(1);
     } finally {
-      await new Promise<void>(resolve => server.close(() => resolve()));
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 12000);
 

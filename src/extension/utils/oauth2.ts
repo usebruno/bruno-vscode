@@ -173,14 +173,18 @@ const fetchTokenFromUrl = async (
       response = await instance(config);
     } catch (error) {
       httpError = error as AxiosError;
-      if (!httpError.response) throw error;
+      if (!httpError.response) {
+        throw error;
+      }
       response = httpError.response;
     }
     // Buffered responses are already consumed, but the request can still be
     // sending. Bound that remaining wait even if a custom transport detached
     // its timer on response headers, and do not persist a token on upload failure.
     await waitForOutgoingRequest(response.request, config.signal, deadline);
-    if (httpError) throw httpError;
+    if (httpError) {
+      throw httpError;
+    }
     parsedResponseData = safeParseJSONBuffer(response.data);
     requestDetails = {
       request: {

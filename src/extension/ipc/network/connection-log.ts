@@ -136,7 +136,9 @@ export const logConnection = (
       // offer, and HTTPS forward proxies do not configure one either.
       // Preserve the legacy VS Code-managed trace; report the negotiated result
       // from the TLS socket for explicit routes without inventing an offer.
-      if (!proxyEndpoint && !useExplicitAgent) log('tls', `ALPN: offers ${DEFAULT_ALPN_PROTOCOLS.join(', ')}`);
+      if (!proxyEndpoint && !useExplicitAgent) {
+        log('tls', `ALPN: offers ${DEFAULT_ALPN_PROTOCOLS.join(', ')}`);
+      }
       const { root = 0, system = 0, extra = 0, custom = 0 } = caCertificatesCount || {};
       log('tls', `CA Certificates: ${root} root, ${system} system, ${extra} extra, ${custom} custom`);
     }
@@ -199,11 +201,13 @@ const armRequestTimeout = (
   // the request/agent rather than throwing with an orphaned request.
   if (delay <= 0) {
     expire();
+
     return () => undefined;
   }
   const timer = setTimeout(expire, delay);
   const clear = () => clearTimeout(timer);
   request.once('close', clear);
+
   return clear;
 };
 
@@ -215,7 +219,9 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const transport = isHttps ? https : http;
 
     // Reject an already-expired deadline before constructing a request.
-    if (options.deadline) remainingRequestTime(options.deadline);
+    if (options.deadline) {
+      remainingRequestTime(options.deadline);
+    }
     let clearRequestTimeout: (() => void) | undefined;
     // HttpProxyAgent resolves relative paths against the Host header. Give it an
     // absolute request-target instead, preserving the user-supplied Host header.
@@ -226,8 +232,9 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     const onResponse = (response: http.IncomingMessage) => {
       // A response can arrive while an upload is still blocked on backpressure.
       // Keep the existing deadline until both sending and response headers finish.
-      if (request.writableFinished) clearRequestTimeout?.();
-      else {
+      if (request.writableFinished) {
+        clearRequestTimeout?.();
+      } else {
         request.once('finish', () => clearRequestTimeout?.());
         preserveOutgoingBackpressure(request, response);
       }
@@ -247,7 +254,9 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       pendingProxyConnections.set(request, {
         signal: pendingConnection.signal,
         onStart: () => {
-          if (options.proxyEndpoint) options.log('info', `Trying ${options.proxyEndpoint.host}:${options.proxyEndpoint.port}...`);
+          if (options.proxyEndpoint) {
+            options.log('info', `Trying ${options.proxyEndpoint.host}:${options.proxyEndpoint.port}...`);
+          }
         }
       });
       const onAbort = () => pendingConnection.abort(new CanceledError());
@@ -262,7 +271,9 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
         clearPending();
       };
       options.signal?.addEventListener?.('abort', onAbort, { once: true });
-      if (options.signal?.aborted) onAbort();
+      if (options.signal?.aborted) {
+        onAbort();
+      }
       request.once('socket', clearPending);
       request.once('close', onClose);
     }
@@ -283,9 +294,12 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       // CONNECT exposes the destination's TLS socket only; do not claim to
       // have inspected the proxy's separate TLS handshake in that case.
       const forwardProxyTls = !isHttps && Boolean(options.proxyEndpoint?.secure);
-      if (forwardProxyTls) options.log('info', 'TLS peer: HTTPS proxy');
+      if (forwardProxyTls) {
+        options.log('info', 'TLS peer: HTTPS proxy');
+      }
       logConnection(request, { host, port, isHttps: isHttps || forwardProxyTls }, options);
     }
+
     return request;
   }
 });

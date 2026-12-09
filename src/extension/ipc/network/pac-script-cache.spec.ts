@@ -41,9 +41,9 @@ describe('PAC download cache', () => {
       res.writeHead(302, { Location: 'https://127.0.0.1:' + (secure.address() as AddressInfo).port + '/proxy.pac' });
       res.end();
     });
-    await new Promise<void>(resolve => secure.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => secure.listen(0, '127.0.0.1', resolve));
     try {
-      await new Promise<void>(resolve => plain.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => plain.listen(0, '127.0.0.1', resolve));
       const source = 'http://127.0.0.1:' + (plain.address() as AddressInfo).port + '/proxy.pac';
       expect(await getPacScript(source, { rejectUnauthorized: true })).toBeUndefined();
       expect(await getPacScript(source, { rejectUnauthorized: true, ca: proxyTestTls.cert })).toBe(script);
@@ -63,8 +63,8 @@ describe('PAC download cache', () => {
       plain.closeAllConnections();
       secure.closeAllConnections();
       await Promise.all([
-        new Promise<void>(resolve => plain.close(() => resolve())),
-        new Promise<void>(resolve => secure.close(() => resolve()))
+        new Promise<void>((resolve) => plain.close(() => resolve())),
+        new Promise<void>((resolve) => secure.close(() => resolve()))
       ]);
     }
   }, 10000);
@@ -101,6 +101,7 @@ describe('PAC download cache', () => {
       if (req.headers.authorization !== authorization) {
         res.writeHead(401);
         res.end();
+
         return;
       }
       const base = 'http://127.0.0.1:' + (sameOrigin.address() as AddressInfo).port;
@@ -118,8 +119,8 @@ describe('PAC download cache', () => {
       }
     });
     try {
-      await new Promise<void>(resolve => crossOrigin.listen(0, '127.0.0.1', resolve));
-      await new Promise<void>(resolve => sameOrigin.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => crossOrigin.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => sameOrigin.listen(0, '127.0.0.1', resolve));
       const source = 'http://pac-user:pac-pass@127.0.0.1:' + (sameOrigin.address() as AddressInfo).port;
       expect(await getPacScript(source + '/start.pac', {})).toBe(script);
       expect(observed).toEqual([authorization, authorization, authorization]);
@@ -128,8 +129,8 @@ describe('PAC download cache', () => {
       expect(observed).toEqual([authorization, undefined]);
     } finally {
       for (const server of [sameOrigin, crossOrigin]) server.closeAllConnections?.();
-      await Promise.all([sameOrigin, crossOrigin].map(server =>
-        new Promise<void>(resolve => server.close(() => resolve()))));
+      await Promise.all([sameOrigin, crossOrigin].map((server) =>
+        new Promise<void>((resolve) => server.close(() => resolve()))));
     }
   });
 
@@ -143,8 +144,8 @@ describe('PAC download cache', () => {
       await getPacScript(source, { ca: 'ca-one', rejectUnauthorized: true });
       expect(get).toHaveBeenCalledTimes(3);
       const agents = get.mock.calls.map(([, config]) => config.httpsAgent as https.Agent);
-      expect(agents.map(agent => agent.options.rejectUnauthorized)).toEqual([true, false, true]);
-      expect(agents.map(agent => agent.options.ca)).toEqual(['ca-one', 'ca-one', 'ca-two']);
+      expect(agents.map((agent) => agent.options.rejectUnauthorized)).toEqual([true, false, true]);
+      expect(agents.map((agent) => agent.options.ca)).toEqual(['ca-one', 'ca-one', 'ca-two']);
       for (const [, config] of get.mock.calls) {
         expect(config).toMatchObject({ proxy: false, maxRedirects: 0, responseType: 'text', transport: { request: expect.any(Function) } });
         expect(config.timeout).toBeGreaterThan(0);
