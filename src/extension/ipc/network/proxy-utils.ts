@@ -240,6 +240,7 @@ const resolvePacProxy = async (
   let worker: Worker | undefined;
   let budget: RequestDeadline | undefined;
   let evaluated = false;
+  let failedScript: ReturnType<typeof getPacScript> | undefined;
   try {
     // Only the download is shared. A caller's timeout/cancellation must not
     // cancel a fetch still needed by other requests, or become a DIRECT route.
@@ -272,7 +273,7 @@ const resolvePacProxy = async (
     }), signal, budget);
     evaluated = true;
     if (result.kind === 'initialization-failed' && scriptEntry) {
-      invalidatePacScript(scriptEntry);
+      failedScript = scriptEntry;
     }
     const directive = result.kind === 'directive' ? result.directive : null;
     if (!directive) {
@@ -309,6 +310,9 @@ const resolvePacProxy = async (
       if (evaluated) {
         // Observe termination even if cancellation wins this final wait.
         await waitForProxyResolution(() => termination, signal, budget);
+        if (failedScript) {
+          invalidatePacScript(failedScript);
+        }
       } else {
         // Keep the original evaluation failure and complete owned cleanup.
         await termination;

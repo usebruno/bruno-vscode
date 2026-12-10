@@ -25,7 +25,7 @@ import { getPreferences, preferencesUtil } from '../../store/preferences';
 import { getProcessEnvVars } from '../../store/process-env';
 import { getRuntimeVariables, setRuntimeVariables } from '../../store/runtime-variables';
 import { getCertsAndProxyConfig } from './cert-utils';
-import { normalizeResponseBodyError, waitForResponseUpload } from './request-lifecycle';
+import { readResponseBody, waitForResponseUpload } from './request-lifecycle';
 import {
   getEnvVars,
   getTreePathFromCollectionToItem,
@@ -82,24 +82,6 @@ const getJsSandboxRuntime = (collection: Record<string, unknown>): string => {
 
   // default runtime is `quickjs`
   return 'quickjs';
-};
-
-const promisifyStream = async (stream: Readable, request?: unknown): Promise<Buffer> => {
-  const chunks: Buffer[] = [];
-
-  return new Promise((resolve, reject) => {
-    stream.on('data', (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-
-    stream.on('end', () => {
-      resolve(Buffer.concat(chunks));
-    });
-
-    stream.on('error', (err) => {
-      reject(normalizeResponseBodyError(request, err));
-    });
-  });
 };
 
 /**
@@ -540,7 +522,7 @@ const executeRequest = async (
     });
 
     // Node's http module automatically decompresses gzip/deflate/brotli
-    const rawBuffer = await promisifyStream(response.data as Readable, response.request);
+    const rawBuffer = await readResponseBody(response.data as Readable, response.request);
     await waitForResponseUpload(response.request, abortController.signal, timeline);
     const responseSize = rawBuffer.length;
 
@@ -595,7 +577,7 @@ const executeRequest = async (
       let responseBodyRead = true;
       if (axiosError.response.data) {
         try {
-          errorRawBuffer = await promisifyStream(axiosError.response.data as Readable, axiosError.response.request);
+          errorRawBuffer = await readResponseBody(axiosError.response.data as Readable, axiosError.response.request);
           errorSize = errorRawBuffer.length;
           const contentType = responseHeaders['content-type'] || '';
           const parsed = parseDataFromResponse(

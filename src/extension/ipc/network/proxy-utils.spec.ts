@@ -420,10 +420,15 @@ describe('proxy routing using the shared requests package', () => {
       const target = new URL('http://repair.test');
       await writeFile(pacPath, 'function FindProxyForURL( {');
       expect(await resolveProxyRoute(target, 'system', undefined, system)).toEqual({ kind: 'direct' });
-      await writeFile(pacPath, 'function FindProxyForURL() { return "DIRECT"; }');
-      expect(await resolveProxyRoute(target, 'system', undefined, system)).toEqual({ kind: 'direct' });
       await writeFile(pacPath, 'function FindProxyForURL() { return "PROXY proxy.example.com:8080"; }');
-      expect(await resolveProxyRoute(target, 'system', undefined, system)).toEqual({ kind: 'direct' });
+      expect((await resolveProxyUrl(target, 'system', undefined, system))?.href).toBe('http://proxy.example.com:8080/');
+
+      const directPath = join(directory, 'direct.pac');
+      const directSystem = { pac_url: pathToFileURL(directPath).href };
+      await writeFile(directPath, 'function FindProxyForURL() { return "DIRECT"; }');
+      expect(await resolveProxyRoute(target, 'system', undefined, directSystem)).toEqual({ kind: 'direct' });
+      await writeFile(directPath, 'function FindProxyForURL() { return "PROXY proxy.example.com:8080"; }');
+      expect(await resolveProxyRoute(target, 'system', undefined, directSystem)).toEqual({ kind: 'direct' });
     } finally {
       await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }

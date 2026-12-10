@@ -14,7 +14,7 @@ import { proxyTestTls, destinationTestTls } from './proxy-test-tls.fixture';
 import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance } from './axios-instance';
-import { MAX_TIMER_DELAY_MS, waitForOutgoingRequest, waitForResponseUpload } from './request-lifecycle';
+import { MAX_TIMER_DELAY_MS, readResponseBody, waitForOutgoingRequest, waitForResponseUpload } from './request-lifecycle';
 import * as proxyUtils from './proxy-utils';
 import { prepareRequest } from './prepare-request';
 import { createFormData, releaseFormData } from '../../utils/form-data';
@@ -1597,12 +1597,14 @@ describe('multipart file stream lifecycle', () => {
     });
   });
 
-  it.each(['complete', 'cancel', 'timeout', 'http-error', 'http-error-cancel', 'http-error-timeout', 'preserve-200-cancel', 'preserve-400-timeout'] as const)('handles an early response while multipart upload is pending (%s)', async (mode) => {
+  it.each(['complete', 'cancel', 'timeout', 'http-error', 'http-error-cancel', 'http-error-timeout', 'preserve-200-cancel', 'preserve-400-timeout', 'partial-200-timeout', 'partial-400-timeout', 'partial-200-reset', 'partial-400-reset'] as const)('handles an early response while multipart upload is pending (%s)', async (mode) => {
     await withFile(async (directory, file) => {
       // Larger than the TCP buffering limit, so pausing the server guarantees
       // backpressure while the small response travels in the opposite direction.
       const payloadSize = 16 * 1024 * 1024;
       await writeFile(file, Buffer.alloc(payloadSize, 97));
+      const partial = mode.startsWith('partial-');
+      const expectedStatus = mode.startsWith('http-error') || mode.includes('-400-') ? 400 : 200;
       let incoming: http.IncomingMessage | undefined;
       let received = 0;
       let complete = false;
@@ -1613,9 +1615,12 @@ describe('multipart file stream lifecycle', () => {
           req.pause();
           req.on('data', (chunk) => { received += chunk.length; });
           req.on('end', () => { complete = true; });
-          res.writeHead(mode.startsWith('http-error') || mode === 'preserve-400-timeout' ? 400 : 200,
-            { 'Content-Length': 2, Connection: 'keep-alive' });
-          res.end('ok');
+          res.writeHead(expectedStatus, { 'Content-Length': partial ? 4 : 2, Connection: 'keep-alive' });
+          if (partial) {
+            res.write('ok');
+          } else {
+            res.end('ok');
+          }
         });
       });
       const controller = new AbortController();
@@ -1631,7 +1636,6 @@ describe('multipart file stream lifecycle', () => {
         };
         const options = { proxyMode: 'off' as const, timeout: mode.endsWith('timeout') ? 2000 : 10000 };
         instance = createAxiosInstance(options);
-        const expectedStatus = mode.startsWith('http-error') || mode === 'preserve-400-timeout' ? 400 : 200;
         const pending = instance.request(config);
         if (expectedStatus === 400) {
           await expect(pending).rejects.toMatchObject({ response: { status: 400 } });
@@ -1640,8 +1644,23 @@ describe('multipart file stream lifecycle', () => {
           ? await pending.catch((error: AxiosError) => error.response!)
           : await pending;
         expect(response.status).toBe(expectedStatus);
+        if (partial) {
+          expect(response.request.writableFinished).toBe(false);
+          const reading = readResponseBody(response.data as Readable, response.request);
+          const failure = expect(reading).rejects.toMatchObject({
+            code: mode.endsWith('timeout') ? AxiosError.ECONNABORTED : 'ECONNRESET'
+          });
+          if (mode.endsWith('reset')) {
+            incoming!.destroy();
+          }
+          await failure;
+
+          return;
+        }
         const chunks: Buffer[] = [];
-        for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
+        for await (const chunk of response.data as Readable) {
+          chunks.push(Buffer.from(chunk));
+        }
         expect(Buffer.concat(chunks).toString()).toBe('ok');
         expect(response.request.writableFinished).toBe(false);
         expect(complete).toBe(false);

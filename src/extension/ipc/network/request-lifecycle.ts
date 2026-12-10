@@ -1,5 +1,6 @@
 import { AxiosError, CanceledError, type AxiosRequestConfig } from 'axios';
 import { ClientRequest, type IncomingMessage } from 'http';
+import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 
 type RequestSignal = AxiosRequestConfig['signal'];
@@ -162,6 +163,20 @@ export const normalizeResponseBodyError = (request: unknown, error: unknown): un
 
   return error;
 };
+/** Consume a complete body, retaining the actual timeout on transport teardown. */
+export const readResponseBody = async (stream: Readable, request: unknown): Promise<Buffer> => {
+  const chunks: Buffer[] = [];
+  try {
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+  } catch (error) {
+    throw normalizeResponseBodyError(request, error);
+  }
+
+  return Buffer.concat(chunks);
+};
+
 export const UNTIMED_UPLOAD_GRACE_MS = 5000;
 
 export const observeOutgoingRequest = (request: ClientRequest, deadline?: RequestDeadline): Promise<Error | undefined> => {
