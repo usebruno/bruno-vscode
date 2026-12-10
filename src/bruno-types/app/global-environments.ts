@@ -22,6 +22,8 @@ export interface GlobalEnvironmentsScreenState {
   selectedEnvironmentUid: UID | null;
   /** The unsaved edit of the selected environment's variables; null when there is none. */
   draft: EnvironmentVariable[] | null;
+  /** The environments whose variables have an edit that differs from what is saved. */
+  unsavedEnvironmentUids: UID[];
 }
 
 /** Host to screen. */
@@ -33,7 +35,12 @@ export interface GlobalEnvironmentsHostMessage {
 /** Screen to host. */
 export type GlobalEnvironmentsScreenMessage =
   | { channel: 'global-environments:ready' }
+  | { channel: 'global-environments:create-environment' }
   | { channel: 'global-environments:select-environment'; environmentUid: UID }
+  | { channel: 'global-environments:activate-environment'; environmentUid: UID }
+  | { channel: 'global-environments:rename-environment'; environmentUid: UID }
+  | { channel: 'global-environments:copy-environment'; environmentUid: UID }
+  | { channel: 'global-environments:delete-environment'; environmentUid: UID }
   /** The whole table after an edit. The host keeps it and sends no state back. */
   | { channel: 'global-environments:edit-variables'; environmentUid: UID; variables: EnvironmentVariable[] }
   | { channel: 'global-environments:save' }

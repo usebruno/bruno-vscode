@@ -5,10 +5,19 @@ import type {
   GlobalEnvironmentsScreenMessage,
   GlobalEnvironmentsScreenState
 } from '@bruno-types';
+import { IconCopy, IconEdit, IconTrash } from '@tabler/icons';
+import { isDraftModified } from '../../../utils/environment';
 import { uuid } from '../../../utils/uuid';
+import { takeLostFocus } from '../../utils/focus';
 import { onHostMessage, postToHost } from '../ipc';
 import EnvironmentList from './EnvironmentList';
 import EnvironmentVariables from './EnvironmentVariables';
+
+const ENVIRONMENT_ACTIONS = [
+  { action: 'rename', title: 'Rename', Icon: IconEdit },
+  { action: 'copy', title: 'Copy', Icon: IconCopy },
+  { action: 'delete', title: 'Delete', Icon: IconTrash }
+] as const;
 
 function createBlankRow(): EnvironmentVariable {
   return {
@@ -63,14 +72,35 @@ const GlobalEnvironments = () => {
 
   if (!selectedEnvironment) {
     return (
-      <div className="flex justify-center pt-24 font-medium text-descriptionForeground" data-testid="global-environments-empty-state">
-        No Global Environments
+      <div className="flex flex-col items-center gap-3 pt-24" data-testid="global-environments-empty-state">
+        <p className="font-medium text-descriptionForeground">No Global Environments</p>
+        <button
+          // The screen empties under the Delete button of the last environment
+          ref={takeLostFocus}
+          type="button"
+          className="rounded border border-button-border bg-button-secondaryBackground px-3 py-1 text-button-secondaryForeground hover:bg-button-secondaryHoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focusBorder"
+          onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
+            { channel: 'global-environments:create-environment' }
+          )}
+          data-testid="create-global-environment"
+        >
+          Create Environment
+        </button>
       </div>
     );
   }
 
   const variables = globalEnvs.draft ?? selectedEnvironment.variables;
   const hasBlankRow = variables.length > 0 && !variables[variables.length - 1].name;
+  // The host does not answer an edit, so its list is stale for the environment being edited:
+  // that one is judged by what is on screen
+  const unsavedEnvironmentUids = globalEnvs.unsavedEnvironmentUids
+    .filter((uid) => uid !== selectedEnvironmentUid)
+    .concat(
+      isDraftModified(variables, selectedEnvironment)
+        ? [selectedEnvironmentUid]
+        : []
+    );
 
   // An edit is shown at once and sent to the host, which keeps it and sends nothing back
   const editVariables = (edited: EnvironmentVariable[]) => {
@@ -93,9 +123,29 @@ const GlobalEnvironments = () => {
         environments={environments}
         activeEnvironmentUid={activeEnvironmentUid}
         selectedEnvironmentUid={selectedEnvironmentUid}
+        unsavedEnvironmentUids={unsavedEnvironmentUids}
       />
       <section className="flex min-w-0 flex-1 flex-col px-5 pb-5 pt-4">
-        <h2 className="mb-3 text-lg break-words font-medium" data-testid="environment-title">{selectedEnvironment.name}</h2>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="min-w-0 text-lg break-words font-medium" data-testid="environment-title">{selectedEnvironment.name}</h2>
+          <div className="flex gap-1">
+            {ENVIRONMENT_ACTIONS.map(({ action, title, Icon }) => (
+              <button
+                key={action}
+                type="button"
+                className="flex rounded p-1 text-icon-foreground outline-1 outline-contrastActiveBorder hover:bg-toolbar-hoverBackground hover:outline-dashed focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
+                title={title}
+                aria-label={`${title} ${selectedEnvironment.name}`}
+                onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
+                  { channel: `global-environments:${action}-environment`, environmentUid: selectedEnvironmentUid }
+                )}
+                data-testid={`${action}-global-environment`}
+              >
+                <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
         <EnvironmentVariables
           variables={hasBlankRow ? variables : [...variables, blankRow]}
           activeVariables={activeVariables}

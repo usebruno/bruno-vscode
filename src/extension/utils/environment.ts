@@ -1,16 +1,14 @@
-import isEqual from 'lodash/isEqual';
-
 import { environmentSchema } from '@usebruno/schema';
 import type { Environment, EnvironmentVariable, UID } from '@bruno-types';
 
-import { VARIABLE_NAME_REGEX } from '../../utils/regex';
+import { getNamedVariables, isDraftModified } from '../../utils/environment';
+import type { NamedVariable } from '../../utils/environment';
+import { validateName, validateNameError, VARIABLE_NAME_REGEX } from '../../utils/regex';
 
 /**
- * The host's reading of an environment being edited: which one a screen shows, whether its
- * variables table differs from what is saved, and what a save would write.
+ * The host's reading of the environments a screen works on: which one it shows, what a save
+ * would write and whether a name can be taken.
  */
-
-type NamedVariable = EnvironmentVariable & { name: string };
 
 export type DraftSave =
   | { status: 'unchanged' }
@@ -22,17 +20,6 @@ export const resolveSelectedEnvironment = (environments: Environment[], selected
   return environments.find((environment) => environment.uid === selectedUid)
     ?? environments.find((environment) => environment.uid === activeUid)
     ?? environments[0];
-};
-
-/** A row without a name is not a variable yet: the table always ends in a blank one. */
-const getNamedVariables = (draft: EnvironmentVariable[]): NamedVariable[] => {
-  return draft.filter((variable): variable is NamedVariable => {
-    return typeof variable.name === 'string' && variable.name.trim() !== ''
-  });
-};
-
-export const isDraftModified = (draft: EnvironmentVariable[], environment: Environment): boolean => {
-  return !isEqual(getNamedVariables(draft), environment.variables);
 };
 
 /**
@@ -52,4 +39,24 @@ export const prepareDraftSave = (draft: EnvironmentVariable[], environment: Envi
   }
 
   return { status: 'ready', variables };
+};
+
+export const validateEnvironmentName = (uid: UID | undefined, name: string, environments: Environment[]): string | undefined => {
+  if (!name.trim()) {
+    return 'Name is required';
+  }
+
+  if (!validateName(name)) {
+    return validateNameError(name);
+  }
+
+  const isTaken = environments.some((environment) => {
+    return environment.uid !== uid && environment.name.toLowerCase().trim() === name.toLowerCase().trim();
+  });
+
+  if (isTaken) {
+    return 'Environment already exists';
+  }
+
+  return undefined;
 };

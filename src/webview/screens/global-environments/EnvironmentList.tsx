@@ -1,16 +1,21 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import clsx from 'clsx';
+import { IconCheck, IconPlus } from '@tabler/icons';
 import type { GlobalEnvironment, GlobalEnvironmentsScreenMessage, UID } from '@bruno-types';
+import { takeLostFocus } from '../../utils/focus';
 import { postToHost } from '../ipc';
 
 interface EnvironmentListProps {
   environments: GlobalEnvironment[];
   activeEnvironmentUid: UID | null;
   selectedEnvironmentUid: UID | null;
+  unsavedEnvironmentUids: UID[];
 }
 
-const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironmentUid }: EnvironmentListProps) => {
+const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironmentUid, unsavedEnvironmentUids }: EnvironmentListProps) => {
   const [searchText, setSearchText] = useState('');
+  // The name button of each rendered row
+  const environmentNameButtons = useRef(new Map<UID, HTMLButtonElement>());
 
   const filteredEnvironments = environments.filter(({ name }) => {
     return name.toLowerCase().includes(searchText.toLowerCase())
@@ -23,9 +28,33 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
     });
   };
 
+  const handleActivate = (environmentUid: UID) => {
+    // The pressed button gives way to the checkmark, so focus moves to the row's name
+    environmentNameButtons.current.get(environmentUid).focus();
+    postToHost<GlobalEnvironmentsScreenMessage>({
+      channel: 'global-environments:activate-environment',
+      environmentUid
+    });
+  };
+
   return (
     <nav className="flex w-60 min-w-60 flex-col overflow-hidden border-r p-3" aria-label="Environments">
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-descriptionForeground">Environments</h3>
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-descriptionForeground">Environments</h3>
+        <button
+          ref={takeLostFocus}
+          type="button"
+          className="flex rounded p-0.5 text-icon-foreground outline-1 outline-contrastActiveBorder hover:bg-toolbar-hoverBackground hover:outline-dashed focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
+          title="Create environment"
+          aria-label="Create environment"
+          onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
+            { channel: 'global-environments:create-environment' }
+          )}
+          data-testid="create-environment"
+        >
+          <IconPlus size={16} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      </div>
       <input
         type="search"
         className="w-full rounded border border-input-border bg-input-background px-2 py-1 text-input-foreground outline-none focus:border-focusBorder"
@@ -45,7 +74,7 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
           <li
             key={uid}
             className={clsx(
-              'mb-px flex items-center rounded-md outline-1 -outline-offset-1 outline-contrastActiveBorder',
+              'group mb-px flex items-center rounded-md outline-1 -outline-offset-1 outline-contrastActiveBorder',
               uid === selectedEnvironmentUid
                 ? 'bg-list-inactiveSelectionBackground text-list-inactiveSelectionForeground outline'
                 : 'hover:bg-list-hoverBackground hover:outline-dashed'
@@ -53,21 +82,55 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
             data-testid={`environment-item-${name}`}
           >
             <button
+              ref={(button) => {
+                button ? environmentNameButtons.current.set(uid, button) : environmentNameButtons.current.delete(uid);
+              }}
               type="button"
               className="min-w-0 flex-1 cursor-pointer truncate rounded-md px-2 py-1 text-left focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-focusBorder"
               aria-current={uid === selectedEnvironmentUid}
               onClick={() => handleSelect(uid)}
+              onDoubleClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
+                { channel: 'global-environments:rename-environment', environmentUid: uid }
+              )}
             >
               {name}
             </button>
 
-            {uid === activeEnvironmentUid && (
-              <span className="flex px-1.5 text-testing-iconPassed" role="img" aria-label="Active environment" title="Active environment" data-testid="environment-active-checkmark">
-                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                  <path d="M3 8.5l3.5 3.5 6.5-7.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+            {unsavedEnvironmentUids.includes(uid) && (
+              <span
+                className="px-1 text-xs"
+                role="img"
+                aria-label="Unsaved changes"
+                title="Unsaved changes"
+                data-testid={`environment-unsaved-${name}`}>
+                ●
               </span>
             )}
+
+            {uid === activeEnvironmentUid
+              ? (
+                <span
+                  className="flex px-1.5 text-testing-iconPassed"
+                  role="img"
+                  aria-label="Active environment"
+                  title="Active environment"
+                  data-testid="environment-active-checkmark">
+                  <IconCheck size={16} strokeWidth={2} aria-hidden="true" />
+                </span>
+              )
+              : (
+                // Shown when the pointer is on the row or the keyboard is on the button
+                <button
+                  type="button"
+                  className="mx-1 flex rounded p-0.5 text-icon-foreground opacity-0 outline-1 outline-contrastActiveBorder hover:bg-toolbar-hoverBackground hover:outline-dashed focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder group-hover:opacity-100"
+                  title="Activate environment"
+                  aria-label={`Activate ${name}`}
+                  onClick={() => handleActivate(uid)}
+                  data-testid={`environment-activate-${name}`}
+                >
+                  <IconCheck size={16} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
           </li>
         ))}
       </ul>

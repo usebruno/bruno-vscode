@@ -127,6 +127,9 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   store and does not broadcast by hand; a host surface that shows them listens to the same event.
   `globalState` is shared by the windows of a profile and raises no event, so the store re-reads
   it when the window regains focus (`watchOtherWindows`) and fires for a write made elsewhere.
+- For about 200 ms after two writes in quick succession `globalState.get` can return the older
+  one, and a write built on that read drops the newer. No store guards against it: an e2e test
+  waits two seconds between two writes to the same store.
 
 ## Tooling and assets
 

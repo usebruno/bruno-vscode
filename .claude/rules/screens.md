@@ -17,7 +17,7 @@ attaches to these files but describes the full app; where the two differ, this f
 - **Imports**: `src/utils`, `@bruno-types` (types only), `@usebruno/*`, and a full-app module
   whose imports reach no store, styled-components or component (`utils/codemirror/autocomplete.ts`),
   by relative path. Never `src/extension`. Shared pieces sit beside the screens (`ipc.ts`,
-  `editor/` for CodeMirror).
+  `editor/` for CodeMirror); `utils/focus.ts` is theirs too, and the full app does not import it.
 - **State**: the host sends the whole state (`main:<screen>-state`) and the screen's root
   component keeps the last one in `useState`; nothing below it copies host data. The webview is
   destroyed when hidden, so it posts `<screen>:ready` on every load. No store; other `useState`
@@ -40,7 +40,8 @@ attaches to these files but describes the full app; where the two differ, this f
 - **Accessibility**: every control has an accessible name and works by keyboard alone, with a
   visible focus ring and no Tab trap. An error or a state is text or ARIA, never colour or a
   hover tooltip alone; what a pointer opens by hovering has a key too. Focus moves somewhere
-  sensible when the focused element is removed.
+  sensible when the focused element is removed, and comes back to it after a native prompt
+  (`utils/focus.ts`).
 - **Weight**: a new dependency needs a reason and its size stated. No Monaco, no component
   library, no low-adoption packages.
 - **Test ids**: unique per rendered item; keep the full app's ids where the element still exists.

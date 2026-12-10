@@ -137,12 +137,10 @@ class GlobalEnvironmentsStore {
   }
 
   renameGlobalEnvironment({ environmentUid, name }: { environmentUid: string; name: string }): void {
-    let globalEnvironments = this.getGlobalEnvironments();
+    const globalEnvironments = this.getGlobalEnvironments();
     const environment = globalEnvironments.find((env) => env?.uid === environmentUid);
-    globalEnvironments = globalEnvironments.filter((env) => env?.uid !== environmentUid);
     if (environment) {
       environment.name = name;
-      globalEnvironments.push(environment);
     }
     this.setGlobalEnvironments(globalEnvironments);
   }

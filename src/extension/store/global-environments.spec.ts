@@ -90,6 +90,17 @@ describe('GlobalEnvironmentsStore', () => {
     });
   });
 
+  describe('renameGlobalEnvironment', () => {
+    test('keeps the renamed environment where it is in the list', () => {
+      globalEnvironmentsStore.addGlobalEnvironment({ uid: uid('dev'), name: 'Dev', variables: [] });
+      globalEnvironmentsStore.addGlobalEnvironment({ uid: uid('prod'), name: 'Prod', variables: [] });
+
+      globalEnvironmentsStore.renameGlobalEnvironment({ environmentUid: uid('dev'), name: 'Local' });
+
+      expect(globalEnvironmentsStore.getGlobalEnvironments().map(({ name }) => name)).toEqual(['Local', 'Prod']);
+    });
+  });
+
   describe('onDidChange', () => {
     let changes: number;
 
