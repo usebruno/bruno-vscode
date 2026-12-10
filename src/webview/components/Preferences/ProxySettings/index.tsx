@@ -21,7 +21,7 @@ const ProxySettings = ({
 }: any) => {
   const preferences = useSelector((state) => state.app.preferences);
   const systemProxyEnvVariables = useSelector((state) => state.app.systemProxyEnvVariables);
-  const { http_proxy, https_proxy, no_proxy, pacConfigured } = systemProxyEnvVariables || {};
+  const { http_proxy, https_proxy, no_proxy, pacConfigured, discoveryError } = systemProxyEnvVariables || {};
   const dispatch = useDispatch();
 
   const proxySchema = Yup.object({
@@ -172,6 +172,9 @@ const ProxySettings = ({
               Below values are discovered from your operating system proxy settings and environment variables and cannot be directly updated in Bruno.<br />
               Please refer to your OS documentation to change these settings.
             </small>
+            {discoveryError ? (
+              <div role="alert" className="pt-2 text-red-500">System proxy discovery failed. Reopen settings to retry.</div>
+            ) : (
             <div className="flex flex-col justify-start items-start pt-2">
               {pacConfigured ? (
                 <div className="mb-1 flex items-center">
@@ -198,6 +201,7 @@ const ProxySettings = ({
                 <div className="opacity-80">{no_proxy || '-'}</div>
               </div>
             </div>
+            )}
           </div>
         ) : null}
         {formik.values.disabled === false && formik.values.inherit === false ? (

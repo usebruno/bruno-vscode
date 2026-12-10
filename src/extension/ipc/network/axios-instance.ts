@@ -200,7 +200,17 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     let target: URL | undefined;
     if (options.proxyMode !== undefined && (requestConfig.url || requestConfig.baseURL)) {
       try {
-        const serialized = instance.getUri(requestConfig);
+        new URL(instance.getUri({ ...requestConfig, params: null }));
+      } catch {
+        throw new AxiosError('An absolute request URL or a valid baseURL is required', AxiosError.ERR_INVALID_URL, requestConfig);
+      }
+      let serialized: string;
+      try {
+        serialized = instance.getUri(requestConfig);
+      } catch (error) {
+        throw AxiosError.from(error, AxiosError.ERR_BAD_REQUEST, requestConfig);
+      }
+      try {
         target = new URL(serialized);
         if (target.protocol === 'http:' || target.protocol === 'https:') {
           // Dispatch the same serialized URL that PAC sees, including custom
@@ -215,8 +225,8 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
       }
     }
     const isNetworkTarget = target && (target.protocol === 'http:' || target.protocol === 'https:');
-    // The discovery service owns the shared cache and evaluates provisional
-    // eligibility for each target, including concurrent requests and redirects.
+    // Discovery shares only complete snapshots. Route selection below evaluates
+    // each target independently, including concurrent requests and redirects.
     const system = isNetworkTarget && proxyMode === 'system'
       ? await waitForProxyResolution(() => getSystemProxyConfig(target), requestConfig.signal, deadline)
       : undefined;

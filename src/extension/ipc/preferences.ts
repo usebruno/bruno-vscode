@@ -15,7 +15,7 @@ const registerPreferencesIpc = (): void => {
     // Don't delay renderer readiness or use the transient IPC context after awaiting.
     void getSystemProxyConfig().then((config) => {
       broadcastToAllWebviews('main:load-system-proxy-env', toSystemProxyDisplay(config));
-    }).catch(() => broadcastToAllWebviews('main:load-system-proxy-env', {}));
+    }).catch(() => broadcastToAllWebviews('main:load-system-proxy-env', { discoveryError: true }));
 
     try {
       const globalEnvironments = globalEnvironmentsStore.getGlobalEnvironments();

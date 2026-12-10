@@ -569,6 +569,20 @@ describe('axios-instance connection log', () => {
     }
   });
 
+  it('preserves query serialization failures as bad requests', async () => {
+    const instance = createAxiosInstance({ proxyMode: 'off' });
+    const serialize = vi.fn(() => { throw new Error('serializer failed'); });
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await expect(instance.get('http://example.test/', { params: { q: 1 }, paramsSerializer: { serialize }, adapter }))
+        .rejects.toMatchObject({ code: AxiosError.ERR_BAD_REQUEST, message: 'serializer failed' });
+      expect(serialize).toHaveBeenCalledTimes(1);
+      expect(adapter).not.toHaveBeenCalled();
+    } finally {
+      instance.dispose();
+    }
+  });
+
   it('selects a manual proxy for a baseURL-only request', async () => {
     const instance = createAxiosInstance({ proxyMode: 'on', proxyConfig: { hostname: 'manual.test', port: 8080 } });
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
@@ -894,15 +908,13 @@ describe('axios-instance connection log', () => {
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
     try {
       const canceled = instance.request({ url: 'http://example.com', signal: controller.signal, adapter });
-      let settled = false;
-      const cancellation = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED }).then(() => { settled = true; });
+      const cancellation = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
       const other = instance.request({ url: 'http://example.com', adapter });
       const [response] = await Promise.all([
         other,
         Promise.all([
           vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(2)).then(async () => {
             controller.abort();
-            await vi.waitFor(() => expect(settled).toBe(true), { timeout: 1000 });
             await cancellation;
           })
         ]).then(() => {

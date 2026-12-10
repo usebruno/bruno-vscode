@@ -145,6 +145,14 @@ const outgoingRequests = new WeakMap<ClientRequest, Promise<Error | undefined>>(
 const settledUploads = new WeakMap<ClientRequest, number>();
 const outgoingDeadlines = new WeakMap<ClientRequest, RequestDeadline>();
 const responseTeardownTimeouts = new WeakMap<ClientRequest, AxiosError>();
+const responseCompletionTimeouts = new WeakMap<ClientRequest, AxiosError>();
+
+/** Record the deadline at the response end event, not the consumer continuation. */
+export const recordResponseCompletion = (request: ClientRequest, deadline?: RequestDeadline): void => {
+  if (deadline && requestTimeLeft(deadline) <= 0) {
+    responseCompletionTimeouts.set(request, requestTimeoutError(deadline.timeout, deadline.policy));
+  }
+};
 
 /** Retain the timeout that caused the transport to destroy an incomplete response. */
 export const recordResponseTeardownTimeout = (request: ClientRequest, error: AxiosError): void => {
@@ -197,6 +205,11 @@ export const readResponseBody = async (stream: Readable, request: unknown, signa
     throw canceled ? cancellation : normalizeResponseBodyError(request, error);
   } finally {
     signal?.removeEventListener?.('abort', abort);
+  }
+
+  const lateResponse = request instanceof ClientRequest ? responseCompletionTimeouts.get(request) : undefined;
+  if (lateResponse) {
+    throw lateResponse;
   }
 
   return Buffer.concat(chunks);

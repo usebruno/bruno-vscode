@@ -3,7 +3,7 @@ import { AxiosError } from 'axios';
 import { PassThrough } from 'stream';
 import { ClientRequest } from 'http';
 import { EventEmitter } from 'events';
-import { createRequestDeadline, MAX_TIMER_DELAY_MS, ERROR_RESPONSE_UPLOAD_GRACE_MS, readResponseBody, observeOutgoingRequest, normalizeResponseBodyError, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
+import { createRequestDeadline, MAX_TIMER_DELAY_MS, ERROR_RESPONSE_UPLOAD_GRACE_MS, readResponseBody, observeOutgoingRequest, normalizeResponseBodyError, recordResponseCompletion, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
 import type { NetworkLogEntry } from '@bruno-types';
 
 describe('waitForProxyResolution', () => {
@@ -369,4 +369,29 @@ describe('waitForOutgoingRequest', () => {
     }
   });
 
+});
+
+
+describe('response completion deadline', () => {
+  it.each([99, 101])('uses response end time %d even if consumption resumes later', async (elapsed) => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const request = Object.create(ClientRequest.prototype) as ClientRequest;
+    const stream = new PassThrough();
+    try {
+      const deadline = createRequestDeadline(100);
+      clock.mockReturnValue(elapsed);
+      recordResponseCompletion(request, deadline);
+      stream.end('body');
+      clock.mockReturnValue(200);
+      const result = readResponseBody(stream, request);
+      if (elapsed < 100) {
+        await expect(result).resolves.toEqual(Buffer.from('body'));
+      } else {
+        await expect(result).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      }
+    } finally {
+      stream.destroy();
+      clock.mockRestore();
+    }
+  });
 });

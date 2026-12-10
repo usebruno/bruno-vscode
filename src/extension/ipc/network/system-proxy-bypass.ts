@@ -133,7 +133,7 @@ const splitHostPort = (entry: string): { host: string; port: number } | undefine
  * passed to this request, never mutate process.env or perform DNS lookups.
  * Manual proxy matching and PAC evaluation remain in the shared package.
  */
-export const matchesSystemBypass = (target: URL, bypass?: string | null): boolean => {
+export const matchesSystemBypass = (target: URL, bypass?: string | null, windowsBypass = false): boolean => {
   const host = normalizeHost(target.hostname);
   if (!host) {
     return false;
@@ -160,6 +160,26 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null): boolea
       return false;
     }
     if (parsed.host === '*') {
+      return true;
+    }
+    // WinINet permits embedded/trailing wildcard patterns. Keep this separate
+    // from the environment grammar and avoid backtracking regular expressions.
+    if (windowsBypass && parsed.host.includes('*') && !net.isIP(host) && /^[a-z0-9_.*-]+$/i.test(parsed.host)) {
+      const parts = parsed.host.toLowerCase().split('*');
+      const first = parts.shift()!;
+      const last = parts.pop() ?? '';
+      if (!host.startsWith(first) || !host.endsWith(last) || first.length + last.length > host.length) {
+        return false;
+      }
+      let cursor = first.length;
+      const limit = host.length - last.length;
+      for (const part of parts) {
+        const found = host.indexOf(part, cursor);
+        if (found < 0 || found + part.length > limit) {
+          return false;
+        }
+        cursor = found + part.length;
+      }
       return true;
     }
     const suffix = parsed.host.startsWith('*') || parsed.host.startsWith('.');

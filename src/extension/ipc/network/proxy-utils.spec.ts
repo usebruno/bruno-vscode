@@ -152,6 +152,14 @@ describe('proxy routing using the shared requests package', () => {
     }
   });
 
+  it('applies Windows wildcard bypass only to OS-provided patterns', async () => {
+    const system = { http_proxy: 'http://proxy.test:8080', no_proxy: 'printer*', windowsBypass: true };
+    const printer = new URL('http://printer1/');
+    expect(await resolveProxyRoute(printer, 'system', undefined, system)).toEqual({ kind: 'direct' });
+    expect((await resolveProxyRoute(new URL('http://unrelated.test/'), 'system', undefined, system)).kind).toBe('proxy');
+    expect((await resolveProxyRoute(printer, 'system', undefined, { ...system, windowsBypass: false })).kind).toBe('proxy');
+  });
+
   it('distinguishes no system route from explicit direct routing', async () => {
     const target = new URL('https://example.test');
     expect(await resolveProxyRoute(target, 'system', undefined, {})).toEqual({ kind: 'vscode-managed' });

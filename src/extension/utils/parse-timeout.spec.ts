@@ -19,7 +19,7 @@ describe('saved HTTP timeout inheritance', () => {
       'settings:', '  encodeUrl: true',
       ...(timeout === undefined ? [] : ['  timeout: ' + timeout])
     ].join('\n');
-    expect(parseRequest(source, { format: 'yml' }).settings.timeout).toBe(timeout);
+    expect(parseRequest(source, { format: 'yml' }).settings.timeout).toBe(timeout ?? 'inherit');
   });
 
   it('does not mistake script text for a real timeout setting', () => {
@@ -30,5 +30,32 @@ describe('saved HTTP timeout inheritance', () => {
       'script:pre-request {', '  const text = `settings {', '  timeout: 0', '  }`;', '}'
     ].join('\n');
     expect(parseRequest(source, { format: 'bru' }).settings.timeout).toBeUndefined();
+  });
+
+  it.each([undefined, 0])('ignores repeated embedded settings text, timeout=%s', (timeout) => {
+    const source = [
+      'meta {', '  name: timeout', '  type: http', '  seq: 1', '  timeout: 0', '}',
+      'get {', '  url: http://example.test', '  body: none', '  auth: none', '}',
+      'settings {', '  encodeUrl: true',
+      ...(timeout === undefined ? [] : ['  "timeout": 0']), '}',
+      'script:pre-request {', '  const text = ' + JSON.stringify('settings {'.repeat(200)) + ';', '}'
+    ].join('\n');
+    expect(parseRequest(source, { format: 'bru' }).settings.timeout).toBe(timeout);
+  });
+
+  it.each([undefined, 0])('preserves YAML timeout through rename and serialization: %s', async (timeout) => {
+    const { stringifyRequest } = require('@usebruno/filestore');
+    const source = [
+      'info:', '  name: before', '  type: http', '  seq: 1',
+      'http:', '  method: GET', '  url: http://example.test',
+      'settings:', '  encodeUrl: true',
+      ...(timeout === undefined ? [] : ['  timeout: ' + timeout])
+    ].join('\n');
+    const item = parseRequest(source, { format: 'yml' });
+    item.name = 'after';
+    const saved = await stringifyRequest(item, { format: 'yml' });
+    const restored = parseRequest(saved, { format: 'yml' });
+    expect(restored.name).toBe('after');
+    expect(restored.settings.timeout).toBe(timeout ?? 'inherit');
   });
 });

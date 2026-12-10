@@ -4,7 +4,7 @@ import { CanceledError, type AxiosRequestConfig } from 'axios';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { createRequestDeadline, observeOutgoingRequest, recordResponseTeardownTimeout, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, scheduleRequestDeadline, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
+import { createRequestDeadline, observeOutgoingRequest, recordResponseCompletion, recordResponseTeardownTimeout, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, scheduleRequestDeadline, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
 import { isIP, type Socket } from 'net';
@@ -254,6 +254,7 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
         }
       };
       response.once('end', () => {
+        recordResponseCompletion(request, deadline);
         responseEnded = true;
         clearIfComplete();
       });

@@ -23,6 +23,7 @@ export interface SystemProxyConfig {
   no_proxy?: string | null;
   pac_url?: string | null;
   source?: string;
+  windowsBypass?: boolean;
 }
 
 type SharedAgents = { httpAgent?: http.Agent; httpsAgent?: http.Agent };
@@ -83,9 +84,10 @@ export const getSystemProxyConfig = (_target?: URL): Promise<SystemProxyConfig> 
         }
         const snapshot = {
           ...system,
-          http_proxy: environment.http_proxy || (http_proxy || HTTP_PROXY || all_proxy || ALL_PROXY ? null : system.http_proxy),
-          https_proxy: environment.https_proxy || (https_proxy || HTTPS_PROXY || all_proxy || ALL_PROXY ? null : system.https_proxy),
-          no_proxy: environment.no_proxy || system.no_proxy?.trim()
+          http_proxy: environment.http_proxy || system.http_proxy,
+          https_proxy: environment.https_proxy || system.https_proxy,
+          no_proxy: environment.no_proxy || system.no_proxy?.trim(),
+          windowsBypass: !environment.no_proxy && system.source?.startsWith('windows-system') === true
         };
         // An environment-only fallback is retryable, even without a known PAC.
         entry.expiresAt = system.source === 'environment' ? 0 : monotonicNow() + SYSTEM_PROXY_TTL_MS;
@@ -329,7 +331,7 @@ export const resolveProxyRoute = async (
     // Preserve PAC DIRECT and the existing PAC failure fallback.
     return proxy ? { kind: 'proxy', url: proxy } : { kind: 'direct' };
   }
-  if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy)) {
+  if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy, system?.windowsBypass)) {
     return { kind: 'direct' };
   }
 

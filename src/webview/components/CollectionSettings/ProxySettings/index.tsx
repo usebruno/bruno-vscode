@@ -97,7 +97,7 @@ const ProxySettings = ({
   };
 
   const handleSave = () => {
-    if (!currentProxyConfig.inherit && !currentProxyConfig.disabled && !proxyPortSchema.isValidSync(currentProxyConfig.config?.port)) {
+    if (currentProxyConfig.inherit === false && !currentProxyConfig.disabled && !proxyPortSchema.isValidSync(currentProxyConfig.config?.port)) {
       toast.error('Specify port between 1 and 65535');
       return;
     }

@@ -2,7 +2,7 @@ import { stripDirtyMarker } from './dirty-marker';
 import { load } from 'js-yaml';
 
 const { bruToJsonV2 } = require('@usebruno/lang') as {
-  bruToJsonV2: (source: string) => { settings?: { timeout?: number | string } };
+  bruToJsonV2: (source: string) => { meta?: { timeout?: string | number } };
 };
 
 const {
@@ -48,25 +48,20 @@ const restoreOmittedTimeout = (source: string, format: string | undefined, item:
     if (raw?.settings?.timeout === 0) {
       return item;
     }
+    // The filestore serializer materializes an omitted YAML timeout as zero.
+    // Use the explicit inheritance sentinel, which survives serialization.
+    return { ...item, settings: { ...item.settings, timeout: 'inherit' } };
   } else {
-    // Use the existing Bru grammar to distinguish a real top-level settings
-    // block from identical text inside a script, body or example. Inserting
-    // an inherited default before the actual keys lets the grammar preserve
-    // an explicit zero (including a quoted key) without a second grammar.
-    const candidates = Array.from(source.matchAll(/settings[ \t]*\{/g));
-    for (const candidate of candidates.reverse()) {
-      const offset = candidate.index!;
-      try {
-        bruToJsonV2(source.slice(0, offset));
-      } catch {
-        continue;
-      }
-      const insert = offset + candidate[0].length;
-      const probe = bruToJsonV2(source.slice(0, insert) + '\n  timeout: inherit\n' + source.slice(insert));
-      if (probe.settings?.timeout === 0) {
-        return item;
-      }
-      break;
+    // The shared grammar's meta and settings tags accept the same dictionary,
+    // but meta preserves raw keys without defaulting timeout. For this probe
+    // only, move settings into meta and move the original meta out of its way.
+    // Embedded occurrences remain inside their original grammar blocks.
+    // This performs at most one extra full parse, independent of candidate count.
+    const probeSource = source.replace(/\b(meta|settings)(?=[ \t]*\{)/g,
+      (_match, tag: string) => tag === 'settings' ? 'meta' : 'app');
+    const timeout = bruToJsonV2(probeSource).meta?.timeout;
+    if (timeout !== undefined && parseInt(String(timeout), 10) === 0) {
+      return item;
     }
   }
 

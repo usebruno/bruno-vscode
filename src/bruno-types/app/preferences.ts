@@ -84,6 +84,7 @@ export interface SystemProxyEnvVariables {
   https_proxy?: string;
   no_proxy?: string;
   pacConfigured?: boolean;
+  discoveryError?: boolean;
 }
 
 export interface AppState {
