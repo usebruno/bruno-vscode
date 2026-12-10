@@ -8,6 +8,7 @@ import { getPacScript, MAX_PAC_SCRIPT_BYTES } from './pac-script-cache';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import * as fsPromises from 'fs/promises';
 import { once } from 'events';
+import { Readable } from 'stream';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -24,8 +25,8 @@ vi.mock('fs/promises', async (importOriginal) => {
 describe('PAC download cache', () => {
   it('deduplicates concurrent downloads, expires using monotonic time and retries failures', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
-    const get = vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: 'first' })
-      .mockRejectedValueOnce(new Error('download failed')).mockResolvedValueOnce({ data: 'second' });
+    const get = vi.spyOn(axios, 'get').mockResolvedValueOnce({ status: 200, data: Readable.from(['first']) })
+      .mockRejectedValueOnce(new Error('download failed')).mockResolvedValueOnce({ status: 200, data: Readable.from(['second']) });
     const source = 'http://cache-ttl.example.test/proxy.pac';
     try {
       const results = await Promise.all([getPacScript(source, {}), getPacScript(source, {})]);
@@ -85,16 +86,16 @@ describe('PAC download cache', () => {
   }, 10000);
 
   it('bounds redirect hops and rejects missing or unsupported redirect targets', async () => {
-    const get = vi.spyOn(axios, 'get').mockResolvedValue({ status: 302, headers: { location: '/next.pac' }, data: '' });
+    const get = vi.spyOn(axios, 'get').mockImplementation(async () => ({ status: 302, headers: { location: '/next.pac' }, data: Readable.from([]) }));
     try {
       expect(await getPacScript('http://redirect-limit.example.test/proxy.pac', {})).toBeUndefined();
       expect(get).toHaveBeenCalledTimes(4);
       get.mockClear();
-      get.mockResolvedValue({ status: 302, headers: {}, data: '' });
+      get.mockResolvedValue({ status: 302, headers: {}, data: Readable.from([]) });
       expect(await getPacScript('http://redirect-missing.example.test/proxy.pac', {})).toBeUndefined();
       expect(get).toHaveBeenCalledTimes(1);
       get.mockClear();
-      get.mockResolvedValue({ status: 302, headers: { location: 'file:///etc/passwd' }, data: '' });
+      get.mockResolvedValue({ status: 302, headers: { location: 'file:///etc/passwd' }, data: Readable.from([]) });
       expect(await getPacScript('http://redirect-protocol.example.test/proxy.pac', {})).toBeUndefined();
       expect(get).toHaveBeenCalledTimes(1);
     } finally {
@@ -134,8 +135,10 @@ describe('PAC download cache', () => {
       }
     });
     try {
-      await new Promise<void>((resolve) => crossOrigin.listen(0, '127.0.0.1', resolve));
-      await new Promise<void>((resolve) => sameOrigin.listen(0, '127.0.0.1', resolve));
+      crossOrigin.listen(0, '127.0.0.1');
+      await once(crossOrigin, 'listening');
+      sameOrigin.listen(0, '127.0.0.1');
+      await once(sameOrigin, 'listening');
       const source = 'http://pac-user:pac-pass@127.0.0.1:' + (sameOrigin.address() as AddressInfo).port;
       expect(await getPacScript(source + '/start.pac', {})).toBe(script);
       expect(observed).toEqual([authorization, authorization, authorization]);
@@ -159,9 +162,10 @@ describe('PAC download cache', () => {
       // If a regression blocks a reader in open(), release it so the failing
       // test cannot strand a libuv thread and hang the entire test process.
       watchdog = setTimeout(() => {
-        openedWriter = true;
         try {
-          closeSync(openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK));
+          const writer = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK);
+          openedWriter = true;
+          closeSync(writer);
         } catch {
           // No reader waiting for a writer.
         }
@@ -181,7 +185,7 @@ describe('PAC download cache', () => {
       finishRead = resolve;
     }));
     const close = vi.fn(async () => undefined);
-    const open = vi.mocked(fsPromises.open).mockResolvedValueOnce({
+    const open = vi.mocked(fsPromises.open).mockClear().mockResolvedValueOnce({
       stat: async () => ({ isFile: () => true, size: 0 }), read, close
     } as unknown as Awaited<ReturnType<typeof fsPromises.open>>);
     try {
@@ -191,9 +195,26 @@ describe('PAC download cache', () => {
       await vi.advanceTimersByTimeAsync(5000);
       await expect(pending).resolves.toBeUndefined();
       expect(close).not.toHaveBeenCalled();
+      const source = pathToFileURL(join(tmpdir(), 'bruno-stalled-read.pac')).href;
+      // A different trust key and expired result cannot start another local read.
+      expect(await getPacScript(source, { rejectUnauthorized: false })).toBeUndefined();
+      expect(await getPacScript(source, {})).toBeUndefined();
+      expect(open).toHaveBeenCalledTimes(1);
       finishRead({ bytesRead: 0, buffer: Buffer.alloc(0) });
       await vi.advanceTimersByTimeAsync(0);
       expect(close).toHaveBeenCalledTimes(1);
+      const retryClose = vi.fn(async () => undefined);
+      const script = Buffer.from('function FindProxyForURL() { return "DIRECT"; }');
+      const retryRead = vi.fn().mockImplementationOnce((buffer: Buffer) => {
+        script.copy(buffer);
+
+        return Promise.resolve({ bytesRead: script.length, buffer });
+      }).mockResolvedValue({ bytesRead: 0 });
+      open.mockResolvedValueOnce({
+        stat: async () => ({ isFile: () => true, size: script.length }), read: retryRead, close: retryClose
+      } as unknown as Awaited<ReturnType<typeof fsPromises.open>>);
+      expect(await getPacScript(source, {})).toBe(script.toString());
+      expect(retryClose).toHaveBeenCalledTimes(1);
     } finally {
       finishRead?.({ bytesRead: 0, buffer: Buffer.alloc(0) });
       open.mockReset();
@@ -236,7 +257,8 @@ describe('PAC download cache', () => {
       }
     });
     try {
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
       const source = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/proxy.pac';
       expect(await getPacScript(source, {})).toBeUndefined();
       expect(await getPacScript(source, {})).toBe('function FindProxyForURL() { return "DIRECT"; }');
@@ -246,6 +268,34 @@ describe('PAC download cache', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('follows redirect headers without waiting for an unfinished redirect body', async () => {
+    const script = 'function FindProxyForURL() { return "DIRECT"; }';
+    let closed = false;
+    const server = http.createServer((req, res) => {
+      if (req.url === '/start.pac') {
+        res.once('close', () => {
+          closed = true;
+        });
+        res.writeHead(302, { Location: '/final.pac' });
+        res.write('redirect body deliberately left open');
+      } else {
+        res.end(script);
+      }
+    });
+    try {
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const source = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/start.pac';
+      expect(await getPacScript(source, {})).toBe(script);
+      await vi.waitFor(() => expect(closed).toBe(true));
+    } finally {
+      server.closeAllConnections();
+      if (server.listening) {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  }, 8000);
 
   it('closes an oversized streaming PAC response before the download deadline', async () => {
     let requests = 0;
@@ -280,7 +330,7 @@ describe('PAC download cache', () => {
   }, 8000);
 
   it('separates TLS trust policies', async () => {
-    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: 'script' });
+    const get = vi.spyOn(axios, 'get').mockImplementation(async () => ({ status: 200, data: Readable.from(['script']) }));
     const source = 'https://cache-tls.example.test/proxy.pac';
     try {
       await getPacScript(source, { ca: 'ca-one', rejectUnauthorized: true });
@@ -292,7 +342,7 @@ describe('PAC download cache', () => {
       expect(agents.map((agent) => agent.options.rejectUnauthorized)).toEqual([true, false, true]);
       expect(agents.map((agent) => agent.options.ca)).toEqual(['ca-one', 'ca-one', 'ca-two']);
       for (const [, config] of get.mock.calls) {
-        expect(config).toMatchObject({ proxy: false, maxRedirects: 0, responseType: 'text', transport: { request: expect.any(Function) } });
+        expect(config).toMatchObject({ proxy: false, maxRedirects: 0, responseType: 'stream', transport: { request: expect.any(Function) } });
         expect(config.timeout).toBeGreaterThan(0);
         expect(config.timeout).toBeLessThanOrEqual(5000);
       }

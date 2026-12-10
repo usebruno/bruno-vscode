@@ -43,7 +43,7 @@ const connectSocks = async (
   try {
     const destination = agent.shouldLookup
       ? await waitForProxyResolution(() => new Promise<string>((resolve, reject) => {
-        lookup(host, { all: false }, (error, address) => {
+        lookup(host, { all: false, ...(agent.proxy.type === 4 && { family: 4 }) }, (error, address) => {
           if (error) {
             reject(error);
           } else if (typeof address === 'string') {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter, once } from 'events';
 import http from 'http';
 import https from 'https';
 import type { ClientRequest } from 'http';
@@ -260,7 +260,8 @@ describe('logConnection', () => {
     });
     let agent: http.Agent | undefined;
     try {
-      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
       const port = (proxy.address() as { port: number }).port;
       agent = createRequestAgent(new URL('http://api.example.com/x'),
         new URL('https://127.0.0.1:' + port), { rejectUnauthorized: false });

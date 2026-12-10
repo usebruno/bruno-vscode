@@ -589,6 +589,7 @@ export interface CollectionAddOauth2CredentialsByUrlPayload extends CollectionUi
   credentialsId: string;
   credentials: Record<string, unknown>;
   debugInfo?: { data: unknown[] };
+  credentialsRetained?: boolean;
 }
 
 /** Without a url, clears every entry for the credentialsId (bru.resetOauth2Credential). */

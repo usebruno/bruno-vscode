@@ -400,7 +400,8 @@ describe('axios-instance connection log', () => {
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end('pong');
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
     baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
 
@@ -423,12 +424,13 @@ describe('axios-instance connection log', () => {
       connections.add(socket);
       socket.once('close', () => connections.delete(socket));
     });
-    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
     const instance = createAxiosInstance({ proxyMode: 'off' });
     const defaultAgent = instance.defaults.httpsAgent as https.Agent;
     const destroyDefault = vi.spyOn(defaultAgent, 'destroy');
-    const origin = 'http://127.0.0.1:' + (local.address() as { port: number }).port;
     try {
+      local.listen(0, '127.0.0.1');
+      await once(local, 'listening');
+      const origin = 'http://127.0.0.1:' + (local.address() as { port: number }).port;
       const response = await instance.get(origin + '/redirect');
       const agent = response.config.httpAgent as http.Agent;
       const destroy = vi.spyOn(agent, 'destroy');
@@ -461,7 +463,8 @@ describe('axios-instance connection log', () => {
     });
     const instance = createAxiosInstance({ proxyMode: 'off' });
     try {
-      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+      local.listen(0, '127.0.0.1');
+      await once(local, 'listening');
       const url = 'http://127.0.0.1:' + (local.address() as { port: number }).port;
       const pending = instance.request({ url });
       if (status === 400) {
@@ -601,7 +604,8 @@ describe('axios-instance connection log', () => {
     const hostRequest = vi.spyOn(http, 'request');
     const instance = createAxiosInstance({ proxyMode: 'system' });
     try {
-      await new Promise<void>((resolve) => redirect.listen(0, '127.0.0.1', resolve));
+      redirect.listen(0, '127.0.0.1');
+      await once(redirect, 'listening');
       const start = 'http://127.0.0.1:' + (redirect.address() as net.AddressInfo).port + '/start';
       const response = await instance.get(start);
       for await (const _chunk of response.data as Readable) {
@@ -759,8 +763,9 @@ describe('axios-instance connection log', () => {
     const proxy = http.createServer((req, res) => {
       res.end(JSON.stringify({ target: req.url, host: req.headers.host }));
     });
-    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
     try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
       const instance = createAxiosInstance({
         proxyMode: 'on',
         proxyConfig: { hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port }
@@ -907,13 +912,14 @@ describe('axios-instance connection log', () => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
-    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
     const controller = new AbortController();
     let watchdog: ReturnType<typeof setTimeout> | undefined;
-    const guard = new Promise<never>((_, reject) => {
-      watchdog = setTimeout(() => reject(new Error('Proxy handshake did not settle and close')), 4000);
-    });
     try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      const guard = new Promise<never>((_, reject) => {
+        watchdog = setTimeout(() => reject(new Error('Proxy handshake did not settle and close')), 4000);
+      });
       const timeline: NetworkLogEntry[] = [];
       const instance = createAxiosInstance({
         timeline,
@@ -1016,9 +1022,10 @@ describe('axios-instance connection log', () => {
         }
       });
     });
-    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
     const controller = new AbortController();
     try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
       const instance = createAxiosInstance({
         proxyMode: 'on',
         proxyConfig: {
@@ -1073,8 +1080,7 @@ describe('axios-instance connection log', () => {
     });
     origin.on('connection', track);
     origin.on('secureConnection', (socket) => sni.push(socket.servername));
-    await new Promise<void>((resolve) => origin.listen(0, '127.0.0.1', resolve));
-    const originPort = (origin.address() as net.AddressInfo).port;
+    let originPort: number;
 
     // Relay only to the local test server; no external DNS or connections.
     const relay = (client: net.Socket, reply: string | Buffer, head: Buffer) => {
@@ -1128,7 +1134,11 @@ describe('axios-instance connection log', () => {
         relay(socket as net.Socket, 'HTTP/1.1 200 Connection Established\r\n\r\n', head));
     }
     try {
-      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+      origin.listen(0, '127.0.0.1');
+      await once(origin, 'listening');
+      originPort = (origin.address() as net.AddressInfo).port;
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
       const instance = createAxiosInstance({
         proxyMode: 'on',
         proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as net.AddressInfo).port },
@@ -1202,12 +1212,13 @@ describe('axios-instance connection log', () => {
       sockets.add(socket);
       socket.once('close', () => sockets.delete(socket));
     });
-    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
     const instance = createAxiosInstance({
       proxyMode: 'system',
       ntlmConfig: { username: 'user', password: 'pass' }
     });
     try {
+      local.listen(0, '127.0.0.1');
+      await once(local, 'listening');
       const response = await instance.get('http://127.0.0.1:' + (local.address() as { port: number }).port);
       const chunks: Buffer[] = [];
       for await (const chunk of response.data as Readable) chunks.push(Buffer.from(chunk));
@@ -1573,11 +1584,12 @@ describe('multipart file stream lifecycle', () => {
           res.end('ok');
         });
       });
-      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
       const controller = new AbortController();
       let instance: ReturnType<typeof createAxiosInstance> | undefined;
       let form: ReturnType<typeof createFormData> | undefined;
       try {
+        local.listen(0, '127.0.0.1');
+        await once(local, 'listening');
         form = createFormData([{ name: 'upload', type: 'file', value: [file] }], directory);
         const config = {
           url: 'http://127.0.0.1:' + (local.address() as { port: number }).port,
@@ -1656,12 +1668,13 @@ describe('multipart file stream lifecycle', () => {
           res.end(req.url === '/start' ? undefined : 'ok');
         });
       });
-      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
       const open = vi.spyOn(fs, 'createReadStream');
       const route = vi.spyOn(proxyUtils, 'resolveProxyRoute');
       let form: ReturnType<typeof createFormData> | undefined;
       let instance: ReturnType<typeof createAxiosInstance> | undefined;
       try {
+        local.listen(0, '127.0.0.1');
+        await once(local, 'listening');
         if (fails) {
           route.mockResolvedValueOnce({ kind: 'direct' }).mockRejectedValueOnce(new Error('redirect routing failed'));
         }

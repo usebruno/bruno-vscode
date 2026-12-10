@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import axios, { AxiosError } from 'axios';
 import http from 'http';
+import { once } from 'events';
 import { preferencesUtil } from '../store/preferences';
 import {
   isTokenExpired,
@@ -713,7 +714,8 @@ describe('OAuth2 token upload lifecycle', () => {
       socket.once('close', () => { clientDisconnected = true; });
     });
     try {
-      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+      local.listen(0, '127.0.0.1');
+      await once(local, 'listening');
       const result = await getOAuth2TokenUsingClientCredentials({
         request: { oauth2: { grantType: 'client_credentials',
           accessTokenUrl: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/token',
@@ -778,7 +780,8 @@ describe('OAuth2 token upload lifecycle', () => {
       socket.once('close', () => sockets.delete(socket));
     });
     try {
-      await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+      local.listen(0, '127.0.0.1');
+      await once(local, 'listening');
       const result = await refreshOauth2Token({
         requestCopy: { oauth2: {
           accessTokenUrl: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/token',
@@ -849,6 +852,9 @@ describe('OAuth2 refresh credential lifecycle', () => {
           expect(update).not.toHaveBeenCalled();
         }
         expect(clear).toHaveBeenCalledTimes(outcome === 'invalid_grant' ? 1 : 0);
+        if (outcome !== 'success') {
+          expect(result.credentialsRetained).toBe(outcome !== 'invalid_grant');
+        }
         if (outcome === 'timeout') {
           expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
         }
@@ -861,4 +867,45 @@ describe('OAuth2 refresh credential lifecycle', () => {
       }
     }
   );
+
+  test.each([true, false])('keeps refresh failure distinct from fresh grant (auto-fetch=%s)', async (autoFetchToken) => {
+    const previous = { access_token: 'expired', refresh_token: 'retained', expires_in: 1, created_at: 1 };
+    const replacement = { access_token: 'new-access', refresh_token: 'new-refresh' };
+    const originalAdapter = axios.defaults.adapter;
+    const read = vi.spyOn(oauth2Store, 'getCredentialsForCollection').mockReturnValue(previous);
+    const clear = vi.spyOn(oauth2Store, 'clearCredentialsForCollection').mockReturnValue(undefined);
+    const update = vi.spyOn(oauth2Store, 'updateCredentialsForCollection').mockReturnValue(undefined);
+    const adapter = vi.fn(async (config) => {
+      const refresh = String(config.data).includes('grant_type=refresh_token');
+      const response = {
+        status: refresh ? 400 : 200,
+        statusText: refresh ? 'Bad Request' : 'OK',
+        headers: { 'content-type': 'application/json' },
+        config,
+        data: Buffer.from(JSON.stringify(refresh ? { error: 'invalid_request' } : replacement))
+      };
+      if (refresh) {
+        throw new AxiosError('refresh failed', AxiosError.ERR_BAD_REQUEST, config, undefined, response);
+      }
+
+      return response;
+    });
+    try {
+      axios.defaults.adapter = adapter;
+      const result = await getOAuth2TokenUsingClientCredentials({
+        collectionUid: 'automatic-refresh-fallback',
+        request: { oauth2: { grantType: 'client_credentials', accessTokenUrl: 'https://auth.example.com/token',
+          clientId: 'id', autoRefreshToken: true, autoFetchToken } }
+      });
+      expect(adapter).toHaveBeenCalledTimes(autoFetchToken ? 2 : 1);
+      expect(result.credentials).toEqual(autoFetchToken ? replacement : null);
+      expect(clear).not.toHaveBeenCalled();
+      expect(update).toHaveBeenCalledTimes(autoFetchToken ? 1 : 0);
+    } finally {
+      axios.defaults.adapter = originalAdapter;
+      read.mockRestore();
+      clear.mockRestore();
+      update.mockRestore();
+    }
+  });
 });

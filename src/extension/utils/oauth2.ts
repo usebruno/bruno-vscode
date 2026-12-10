@@ -28,6 +28,7 @@ export interface OAuth2TokenResult {
   credentials: Record<string, unknown> | null;
   credentialsId: string;
   error?: string;
+  credentialsRetained?: boolean;
   debugInfo?: { data: unknown[] };
 }
 
@@ -346,11 +347,17 @@ const resolveStoredCredentials = async ({
     if (autoRefreshToken && storedCredentials.refresh_token && requestCopy) {
       try {
         const refreshed = await refreshOauth2Token({ requestCopy, collectionUid, resolveCertsAndProxyConfig });
-        return { shouldFetch: false, result: { collectionUid, url, credentials: refreshed.credentials, credentialsId } };
+        if (!refreshed.credentials && autoFetchToken) {
+          return { shouldFetch: true };
+        }
+
+        return { shouldFetch: false, result: { ...refreshed, url, credentialsId } };
       } catch {
-        clearOauth2Credentials({ collectionUid, url, credentialsId });
-        if (autoFetchToken) return { shouldFetch: true };
-        return { shouldFetch: false, result: { collectionUid, url, credentials: storedCredentials, credentialsId } };
+        if (autoFetchToken) {
+          return { shouldFetch: true };
+        }
+
+        return { shouldFetch: false, result: { collectionUid, url, credentials: null, credentialsId, credentialsRetained: true } };
       }
     } else if (autoRefreshToken && !storedCredentials.refresh_token) {
       if (autoFetchToken) {
@@ -722,11 +729,12 @@ export const refreshOauth2Token = async ({ requestCopy, collectionUid, resolveCe
   if (!newCredentials?.access_token || newCredentials.error) {
     // A failed exchange (including timeout) does not establish that the
     // stored refresh token is invalid. Only invalid_grant confirms that.
-    if (newCredentials?.error === 'invalid_grant') {
+    const credentialsRetained = newCredentials?.error !== 'invalid_grant';
+    if (!credentialsRetained) {
       clearOauth2Credentials({ collectionUid, url, credentialsId: credentialsId || 'default' });
     }
 
-    return { collectionUid, url, credentials: null, credentialsId: credentialsId || 'default', debugInfo };
+    return { collectionUid, url, credentials: null, credentialsId: credentialsId || 'default', credentialsRetained, debugInfo };
   }
 
   persistOauth2Credentials({ collectionUid, url, credentials: newCredentials, credentialsId: credentialsId || 'default' });

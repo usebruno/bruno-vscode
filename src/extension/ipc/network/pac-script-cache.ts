@@ -5,6 +5,7 @@ import { createHash } from 'crypto';
 import { constants } from 'fs';
 import { open } from 'fs/promises';
 import { fileURLToPath } from 'url';
+import { Readable } from 'stream';
 import { createRequestDeadline, monotonicNow, waitForProxyResolution } from './request-lifecycle';
 
 // Match the shared resolver's download timeout, redirect limit and cache TTL.
@@ -17,6 +18,10 @@ const MAX_CACHE_ENTRIES = 32;
 export const MAX_PAC_SCRIPT_BYTES = 1024 * 1024;
 type Entry = { expiresAt: number; script: Promise<string | undefined> };
 const cache = new Map<string, Entry>();
+// A timed-out filesystem operation may still occupy a libuv worker. Bound
+// outstanding local operations independently of the evictable script cache.
+const MAX_PENDING_LOCAL_READS = 2;
+const localReads = new Map<string, Promise<string | undefined>>();
 
 const readLocalPac = async (source: string, signal: AbortSignal): Promise<string | undefined> => {
   // A FIFO can block during open, before a stream observes its abort signal.
@@ -54,6 +59,51 @@ const readLocalPac = async (source: string, signal: AbortSignal): Promise<string
   }
 };
 
+const getLocalPac = (source: string): Promise<string | undefined> => {
+  const key = fileURLToPath(source);
+  const pending = localReads.get(key);
+  if (pending) {
+    return pending;
+  }
+  if (localReads.size >= MAX_PENDING_LOCAL_READS) {
+    return Promise.resolve(undefined);
+  }
+
+  const controller = new AbortController();
+  const deadline = createRequestDeadline(DOWNLOAD_TIMEOUT_MS);
+  const operation = readLocalPac(source, controller.signal);
+  const result = waitForProxyResolution(() => operation, undefined, deadline)
+    .catch((): undefined => undefined)
+    .finally(() => controller.abort());
+  localReads.set(key, result);
+  const release = () => {
+    if (localReads.get(key) === result) {
+      localReads.delete(key);
+    }
+  };
+  // Keep ownership until the actual read and its handle cleanup settle,
+  // regardless of the bounded result, cache eviction or caller cancellation.
+  void operation.then(release, release);
+
+  return result;
+};
+
+const readHttpPac = async (body: Readable): Promise<string | undefined> => {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of body) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += bytes.length;
+    if (size > MAX_PAC_SCRIPT_BYTES) {
+      return undefined;
+    }
+    chunks.push(bytes);
+  }
+  const script = Buffer.concat(chunks, size).toString('utf8');
+
+  return Buffer.byteLength(script, 'utf8') <= MAX_PAC_SCRIPT_BYTES ? script : undefined;
+};
+
 export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Promise<string | undefined> => {
   const ca = tlsOptions.ca;
   const trust = {
@@ -79,12 +129,7 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
         // Bound file reads, DNS, connection establishment, response body and redirects.
         const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
         if (source.startsWith('file://')) {
-          // Filesystem operations themselves may not be abortable (e.g. a
-          // stalled remote mount). Bound the shared result; readLocalPac
-          // still owns and closes any handle when the pending operation ends.
-          return await waitForProxyResolution(
-            () => readLocalPac(source, signal), signal, createRequestDeadline(DOWNLOAD_TIMEOUT_MS)
-          );
+          return await getLocalPac(source);
         }
         // An HTTP PAC source can redirect to HTTPS. Configure trust before
         // the first request so every HTTPS hop uses the same policy.
@@ -108,30 +153,38 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
           if (remaining <= 0) {
             return undefined;
           }
-          const response = await axios.get<string>(url.href, {
-            timeout: remaining, signal, proxy: false, responseType: 'text',
-            maxContentLength: MAX_PAC_SCRIPT_BYTES,
+          const response = await axios.get<Readable>(url.href, {
+            timeout: remaining, signal, proxy: false, responseType: 'stream',
             maxRedirects: 0, httpsAgent: agent, transport,
-            validateStatus: (status) => status >= 200 && status < 400
+            // Own every response stream, including non-success responses.
+            validateStatus: () => true
           });
-          if (response.status >= 300 && response.status < 400) {
-            const location = response.headers?.location;
-            if (redirects >= MAX_REDIRECTS || typeof location !== 'string' || !location) {
+          try {
+            if (response.status >= 300 && response.status < 400) {
+              const location = response.headers?.location;
+              if (redirects >= MAX_REDIRECTS || typeof location !== 'string' || !location) {
+                return undefined;
+              }
+              const next = new URL(location, url);
+              // Absolute same-origin redirects do not inherit URL userinfo.
+              // Never carry credentials to a different origin.
+              if (next.origin === url.origin && !next.username && !next.password) {
+                next.username = url.username;
+                next.password = url.password;
+              }
+              url = next;
+              continue;
+            }
+            if (response.status < 200 || response.status >= 300) {
               return undefined;
             }
-            const next = new URL(location, url);
-            // Absolute same-origin redirects do not inherit URL userinfo.
-            // Never carry credentials to a different origin, including a scheme/port change.
-            if (next.origin === url.origin && !next.username && !next.password) {
-              next.username = url.username;
-              next.password = url.password;
-            }
-            url = next;
-            continue;
-          }
 
-          return typeof response.data === 'string' && Buffer.byteLength(response.data, 'utf8') <= MAX_PAC_SCRIPT_BYTES
-            ? response.data : undefined;
+            return await waitForProxyResolution(() => readHttpPac(response.data), signal, {
+              expiresAt: deadline, timeout: DOWNLOAD_TIMEOUT_MS
+            });
+          } finally {
+            response.data.destroy();
+          }
         }
       } catch {
         // Ordinary PAC download failure retains the desktop DIRECT fallback.

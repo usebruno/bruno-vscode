@@ -2638,7 +2638,7 @@ export const collectionsSlice = createSlice({
     },
 
     collectionAddOauth2CredentialsByUrl: (state, action: PayloadAction<CollectionAddOauth2CredentialsByUrlPayload>) => {
-      const { collectionUid, folderUid, itemUid, url, credentials, credentialsId, debugInfo } = action.payload;
+      const { collectionUid, folderUid, itemUid, url, credentials, credentialsId, debugInfo, credentialsRetained } = action.payload;
       const collection = findCollectionByUid(state.collections, collectionUid);
       if (!collection) return;
 
@@ -2646,14 +2646,15 @@ export const collectionsSlice = createSlice({
         collection.oauth2Credentials = [];
       }
 
-      // Remove existing credentials for the same combination
-      const filtered = collection.oauth2Credentials.filter(
-        (creds: OAuth2CredentialEntry) => !(creds.url === url && creds.collectionUid === collectionUid && creds.credentialsId === credentialsId)
-      );
-
-      // Add the new credential
-      filtered.push({ collectionUid, folderUid: folderUid || null, itemUid: itemUid || null, url, credentials, credentialsId, debugInfo });
-      collection.oauth2Credentials = filtered;
+      // A failed refresh can retain the host's credentials. Keep the UI
+      // entry in that case, but still record the failed exchange below.
+      if (!credentialsRetained) {
+        const filtered = collection.oauth2Credentials.filter(
+          (creds: OAuth2CredentialEntry) => !(creds.url === url && creds.collectionUid === collectionUid && creds.credentialsId === credentialsId)
+        );
+        filtered.push({ collectionUid, folderUid: folderUid || null, itemUid: itemUid || null, url, credentials, credentialsId, debugInfo });
+        collection.oauth2Credentials = filtered;
+      }
 
       if (!debugInfo?.data?.length) {
         return;

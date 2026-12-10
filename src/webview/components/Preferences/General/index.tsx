@@ -187,7 +187,7 @@ const General = () => {
           />
           <div className="setting">
             <label className="setting-label" htmlFor="timeout">Request Timeout (ms)</label>
-            <div className="setting-description">Maximum time to wait for a response. Use 0 for no timeout on API requests; OAuth2 token requests use 30 seconds when set to 0.</div>
+            <div className="setting-description">Maximum time to wait for a response. Use 0 to disable the API response timeout; OAuth2 token requests use 30 seconds when set to 0.</div>
             <div className="setting-control">
               <input
                 id="timeout"

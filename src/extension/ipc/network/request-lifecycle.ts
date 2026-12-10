@@ -103,6 +103,10 @@ export const waitForProxyResolution = <T>(
     // Always observe the work's settlement, including a late rejection after cancellation.
     Promise.resolve().then(() => {
       if (!settled) {
+        if (deadline) {
+          remainingRequestTime(deadline);
+        }
+
         return work();
       }
     }).then((value) => {
@@ -137,7 +141,7 @@ export const waitForProxyResolution = <T>(
 // Observe the writable side at dispatch so even a failure before the response
 // consumer starts waiting is retained. Resolve (rather than reject) until awaited.
 const outgoingRequests = new WeakMap<ClientRequest, Promise<Error | undefined>>();
-const settledUploads = new WeakSet<ClientRequest>();
+const settledUploads = new WeakMap<ClientRequest, number>();
 const outgoingDeadlines = new WeakMap<ClientRequest, RequestDeadline>();
 export const UNTIMED_UPLOAD_GRACE_MS = 5000;
 
@@ -154,7 +158,7 @@ export const observeOutgoingRequest = (request: ClientRequest, deadline?: Reques
       request.off('finish', onFinish);
       request.off('error', onError);
       request.off('close', onClose);
-      settledUploads.add(request);
+      settledUploads.set(request, monotonicNow());
       resolve(error);
     };
     const onFinish = () => {
@@ -191,10 +195,27 @@ export const waitForOutgoingRequest = async (
   const completion = observeOutgoingRequest(request);
   try {
     // Axios may detach its cancellation listener at response end.
-    const error = settledUploads.has(request) || request.writableFinished ? await completion :
-      await waitForProxyResolution(() => completion, signal, deadline);
+    let error: Error | undefined;
+    try {
+      error = settledUploads.has(request) || request.writableFinished ? await completion :
+        await waitForProxyResolution(() => completion, signal, deadline);
+    } catch (failure) {
+      // The generic wait checks the clock at continuation time. For uploads
+      // the observer already classified the terminal event at event time.
+      if (!signal?.aborted && settledUploads.has(request)) {
+        error = await completion;
+      } else {
+        throw failure;
+      }
+    }
     if (error) {
       throw error;
+    }
+    // A caller (notably OAuth2) can have a stricter budget than the
+    // transport's per-hop deadline. Compare the event, not this continuation.
+    const completedAt = settledUploads.get(request);
+    if (deadline && completedAt !== undefined && completedAt >= deadline.expiresAt) {
+      throw requestTimeoutError(deadline.timeout, deadline.policy);
     }
   } catch (error) {
     if (!request.writableFinished && !request.destroyed) {

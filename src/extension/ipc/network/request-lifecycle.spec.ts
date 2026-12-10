@@ -14,6 +14,19 @@ describe('waitForProxyResolution', () => {
     expect(work).not.toHaveBeenCalled();
   });
 
+  it('does not dispatch deferred work after the deadline', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const work = vi.fn(async () => 1);
+    try {
+      const pending = waitForProxyResolution(work, undefined, createRequestDeadline(100));
+      clock.mockReturnValue(101);
+      await expect(pending).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      expect(work).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('removes listeners after success and rejection', async () => {
     const controller = new AbortController();
     const add = vi.spyOn(controller.signal, 'addEventListener');
@@ -203,6 +216,25 @@ describe('waitForOutgoingRequest', () => {
       }
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('accepts an in-budget finish even when the waiting continuation runs late', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const { request, destroy } = pendingRequest();
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request, deadline);
+      const waiting = waitForOutgoingRequest(request, undefined, deadline);
+      await Promise.resolve();
+      clock.mockReturnValue(99);
+      Object.defineProperty(request, 'writableFinished', { value: true });
+      request.emit('finish');
+      clock.mockReturnValue(101);
+      await expect(waiting).resolves.toBeUndefined();
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
     }
   });
 

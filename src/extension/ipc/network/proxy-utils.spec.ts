@@ -7,6 +7,8 @@ import { SocksProxyAgent } from 'socks-proxy-agent';
 import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute } from './proxy-utils';
 import { AxiosError } from 'axios';
 import http from 'http';
+import net from 'net';
+import { once } from 'events';
 import type { AddressInfo } from 'net';
 import { createRequestDeadline } from './request-lifecycle';
 import type { Worker, WorkerOptions } from 'worker_threads';
@@ -62,6 +64,11 @@ describe('proxy routing using the shared requests package', () => {
       expect(getSystemProxyConfig()).toBe(first);
       expect(system.http_proxy).toBe('http://plain.example:8080');
       expect(system.https_proxy).toBe('https://secure.example:8443');
+
+      vi.stubEnv(httpsKey, 'http://proxy.example:8080/path');
+      const invalid = getSystemProxyConfig();
+      expect(getSystemProxyConfig(new URL('https://example.test'))).toBe(invalid);
+      await invalid;
 
       vi.stubEnv(httpsKey, ' http://secure.example:8443 ');
       system = await getSystemProxyConfig();
@@ -210,10 +217,10 @@ describe('proxy routing using the shared requests package', () => {
       const target = new URL(url);
       const before = target.href;
       const system = { http_proxy: 'http://proxy.example.com:8080', https_proxy: 'http://proxy.example.com:8080', no_proxy };
-      const selected = await resolveProxyUrl(target, 'system', undefined, system);
-      expect(selected === undefined, url + ' / ' + no_proxy).toBe(expected);
-      if (!expected) {
-        expect(selected?.hostname).toBe('proxy.example.com');
+      const route = await resolveProxyRoute(target, 'system', undefined, system);
+      expect(route.kind, url + ' / ' + no_proxy).toBe(expected ? 'direct' : 'proxy');
+      if (route.kind === 'proxy') {
+        expect(route.url.hostname).toBe('proxy.example.com');
       }
       expect(target.href).toBe(before);
     }
@@ -259,6 +266,66 @@ describe('proxy routing using the shared requests package', () => {
     }
     expect(await resolveProxyUrl(new URL('http://10.20.1.2'), 'system', undefined, { ...system, no_proxy: '0x0a.024.0.0/16' })).toBeUndefined();
   });
+
+  it('requests IPv4 DNS resolution for a local SOCKS4 lookup', async () => {
+    const sockets = new Set<net.Socket>();
+    let destination: number[] | undefined;
+    const proxy = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+      let bytes = Buffer.alloc(0);
+      let connected = false;
+      socket.on('data', (chunk) => {
+        bytes = Buffer.concat([bytes, chunk]);
+        if (!connected) {
+          const end = bytes.indexOf(0, 8);
+          if (end === -1) {
+            return;
+          }
+          destination = Array.from(bytes.subarray(4, 8));
+          bytes = bytes.subarray(end + 1);
+          connected = true;
+          socket.write(Buffer.from([0, 90, 0, 0, 0, 0, 0, 0]));
+        }
+        if (connected && bytes.includes(Buffer.from('\r\n\r\n'))) {
+          socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok');
+        }
+      });
+    });
+    let agent: http.Agent | undefined;
+    try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      const target = new URL('http://dual-stack.example.test/');
+      agent = createRequestAgent(target, new URL('socks4://127.0.0.1:' + (proxy.address() as AddressInfo).port), {});
+      const lookup = vi.fn((_host, options, callback) => {
+        if (options.family === 4) {
+          callback(null, '192.0.2.10', 4);
+        } else {
+          callback(null, '2001:db8::1', 6);
+        }
+      });
+      const body = await new Promise<string>((resolve, reject) => {
+        const request = http.get(target, { agent, lookup }, (response) => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+          response.on('error', reject);
+          response.on('end', () => resolve(Buffer.concat(chunks).toString()));
+        });
+        request.on('error', reject);
+        request.setTimeout(2000, () => request.destroy(new Error('SOCKS4 fixture timed out')));
+      });
+      expect(body).toBe('ok');
+      expect(lookup).toHaveBeenCalledWith(target.hostname, expect.objectContaining({ family: 4, all: false }), expect.any(Function));
+      expect(destination).toEqual([192, 0, 2, 10]);
+    } finally {
+      agent?.destroy();
+      sockets.forEach((socket) => socket.destroy());
+      if (proxy.listening) {
+        await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      }
+    }
+  }, 5000);
 
   it('accepts a system SOCKS proxy and preserves its DNS policy and authentication', async () => {
     const result = await resolveProxyUrl(new URL('https://example.com'), 'system', undefined, {

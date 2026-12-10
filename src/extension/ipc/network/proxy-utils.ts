@@ -108,10 +108,14 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
     void entry.result.catch((): undefined => undefined);
   }
   const endpoint = target?.protocol === 'https:' ? environment.https_proxy : environment.http_proxy;
-  if (target && endpoint && !discovery.snapshot && !lastSystem?.pac_url) {
+  // Invalid provisional values must not preempt a valid OS PAC. An expired
+  // OS bypass may never grant DIRECT; refresh before using a matching rule.
+  const validEndpoint = endpoint && isValidSystemEndpoint(endpoint);
+  const needsOsBypass = target && !environment.no_proxy && matchesSystemBypass(target, lastSystem?.no_proxy);
+  if (target && validEndpoint && !discovery.snapshot && !lastSystem?.pac_url && !needsOsBypass) {
     return Promise.resolve({
       ...environment,
-      no_proxy: environment.no_proxy || lastSystem?.no_proxy,
+      no_proxy: environment.no_proxy,
       source: 'environment-pending'
     });
   }
@@ -181,6 +185,16 @@ const fromSystemUrl = (value: string): ProxyConfig => {
     port: url.port ? Number(url.port) : null,
     auth: { username: decodeURIComponent(url.username), password: decodeURIComponent(url.password) }
   };
+};
+
+const isValidSystemEndpoint = (endpoint: string): boolean => {
+  try {
+    normalizeConfig(fromSystemUrl(endpoint));
+
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 /** HTTP agents expose a URL; SOCKS agents expose their parsed endpoint and DNS policy. */
