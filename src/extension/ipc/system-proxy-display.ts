@@ -1,23 +1,19 @@
 import type { SystemProxyEnvVariables } from '@bruno-types/app/preferences';
-import type { SystemProxyConfig } from './network/proxy-utils';
+import { isValidSystemEndpoint, type SystemProxyConfig } from './network/proxy-utils';
 
 /** Display only protocol and endpoint, never credentials or URL parameters. */
 const displayEndpoint = (value?: string | null): string | undefined => {
   if (!value?.trim()) {
     return undefined;
   }
-  try {
-    const input = value.trim();
-    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(input) ? input : 'http://' + input);
-    if (!['http:', 'https:', 'socks:', 'socks4:', 'socks4a:', 'socks5:', 'socks5h:'].includes(url.protocol) || !url.hostname) {
-      return undefined;
-    }
-
-    return url.protocol + '//' + url.host;
-  } catch {
-    // Never fall back to displaying the raw value: it could contain credentials.
-    return undefined;
+  const input = value.trim();
+  if (!isValidSystemEndpoint(input)) {
+    // Do not disclose the raw setting, which may contain credentials.
+    return 'Invalid proxy configuration';
   }
+  const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(input) ? input : 'http://' + input);
+
+  return url.protocol + '//' + url.host;
 };
 
 export const toSystemProxyDisplay = (config: SystemProxyConfig): SystemProxyEnvVariables => ({

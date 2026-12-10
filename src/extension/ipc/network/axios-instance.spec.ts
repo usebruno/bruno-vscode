@@ -1236,16 +1236,15 @@ describe('axios-instance connection log', () => {
     }
   });
 
-  it('refreshes the deadline on an NTLM authentication retry without replacing the route', async () => {
+  it.each([650, 1101])('refreshes the deadline on an NTLM authentication retry consuming %dms without replacing the route', async (retryElapsed) => {
     const sockets = new Set<net.Socket>();
     const observed: Array<{ socket: net.Socket; authorization?: string }> = [];
     let elapsed = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
     const server = http.createServer((req, res) => {
       observed.push({ socket: req.socket, authorization: req.headers.authorization });
-      // Each dispatched attempt consumes 650ms of controlled monotonic time.
-      // Together they exceed 1100ms without waiting on wall-clock timers.
-      elapsed += 650;
+      // A fresh retry must have its own budget, and must still expire.
+      elapsed += req.headers.authorization ? retryElapsed : 650;
       if (!req.headers.authorization) {
         res.writeHead(401, { 'WWW-Authenticate': 'NTLM', 'Content-Length': 0 });
         res.end();
@@ -1266,16 +1265,21 @@ describe('axios-instance connection log', () => {
         proxyMode: 'off',
         ntlmConfig: { username: 'user', password: 'pass' }
       });
-      const response = await instance.request({
+      const pending = instance.request({
         url: 'http://127.0.0.1:' + (server.address() as { port: number }).port,
         timeout: 1100
       });
-      (response.data as Readable).resume();
-      expect(response.status).toBe(200);
+      if (retryElapsed > 1100) {
+        await expect(pending).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      } else {
+        const response = await pending;
+        (response.data as Readable).resume();
+        expect(response.status).toBe(200);
+      }
       expect(observed).toHaveLength(2);
       expect(observed[1].authorization).toMatch(/^NTLM /);
       expect(observed[1].socket).toBe(observed[0].socket);
-      expect(elapsed).toBe(1300);
+      expect(elapsed).toBe(650 + retryElapsed);
     } finally {
       instance?.dispose();
       clock.mockRestore();

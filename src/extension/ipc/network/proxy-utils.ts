@@ -84,14 +84,14 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
           ...system,
           http_proxy: environment.http_proxy || (http_proxy || HTTP_PROXY || all_proxy || ALL_PROXY ? null : system.http_proxy),
           https_proxy: environment.https_proxy || (https_proxy || HTTPS_PROXY || all_proxy || ALL_PROXY ? null : system.https_proxy),
-          no_proxy: environment.no_proxy || (no_proxy || NO_PROXY ? null : system.no_proxy)
+          no_proxy: environment.no_proxy || system.no_proxy?.trim()
         };
         entry.snapshot = snapshot;
         entry.expiresAt = monotonicNow() + SYSTEM_PROXY_TTL_MS;
         if (discovery === entry) {
           // Retain only OS-derived data, not a previous environment's bypass
           // list. Removing NO_PROXY must take effect on the very next request.
-          lastSystem = { pac_url: system.pac_url, no_proxy: no_proxy || NO_PROXY ? undefined : system.no_proxy };
+          lastSystem = { pac_url: system.pac_url, no_proxy: environment.no_proxy ? undefined : snapshot.no_proxy };
         }
 
         return snapshot;
@@ -187,7 +187,7 @@ const fromSystemUrl = (value: string): ProxyConfig => {
   };
 };
 
-const isValidSystemEndpoint = (endpoint: string): boolean => {
+export const isValidSystemEndpoint = (endpoint: string): boolean => {
   try {
     normalizeConfig(fromSystemUrl(endpoint));
 
@@ -233,6 +233,8 @@ const resolvePacProxy = async (
   signal?: AxiosRequestConfig['signal'], deadline?: RequestDeadline
 ): Promise<URL | undefined> => {
   let worker: Worker | undefined;
+  let budget: RequestDeadline | undefined;
+  let evaluated = false;
   try {
     // Only the download is shared. A caller's timeout/cancellation must not
     // cancel a fetch still needed by other requests, or become a DIRECT route.
@@ -241,7 +243,7 @@ const resolvePacProxy = async (
       return undefined;
     }
     const evaluationDeadline = createRequestDeadline(PAC_EVALUATION_TIMEOUT_MS)!;
-    const budget = deadline && deadline.expiresAt <= evaluationDeadline.expiresAt ? deadline : evaluationDeadline;
+    budget = deadline && deadline.expiresAt <= evaluationDeadline.expiresAt ? deadline : evaluationDeadline;
     const directive = await waitForProxyResolution(() => new Promise<string | null>((resolve) => {
       // Startup errors and early exits use the same fallback as evaluation errors.
       // Cancellation and deadline errors remain outside this fallback.
@@ -258,6 +260,7 @@ const resolvePacProxy = async (
       worker.once('error', () => resolve(null));
       worker.once('exit', () => resolve(null));
     }), signal, budget);
+    evaluated = true;
     if (!directive) {
       return undefined;
     }
@@ -288,7 +291,14 @@ const resolvePacProxy = async (
     // Never convert timeout/cancellation into a DIRECT route. Terminate even
     // when synchronous PAC evaluation is stuck.
     if (worker) {
-      await worker.terminate().catch((): undefined => undefined);
+      const termination = worker.terminate().catch((): undefined => undefined);
+      if (evaluated) {
+        // Observe termination even if cancellation wins this final wait.
+        await waitForProxyResolution(() => termination, signal, budget);
+      } else {
+        // Keep the original evaluation failure and complete owned cleanup.
+        await termination;
+      }
     }
   }
 };

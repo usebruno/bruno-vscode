@@ -143,6 +143,25 @@ export const waitForProxyResolution = <T>(
 const outgoingRequests = new WeakMap<ClientRequest, Promise<Error | undefined>>();
 const settledUploads = new WeakMap<ClientRequest, number>();
 const outgoingDeadlines = new WeakMap<ClientRequest, RequestDeadline>();
+const responseTeardownTimeouts = new WeakMap<ClientRequest, AxiosError>();
+
+/** Retain the timeout that caused the transport to destroy an incomplete response. */
+export const recordResponseTeardownTimeout = (request: ClientRequest, error: AxiosError): void => {
+  responseTeardownTimeouts.set(request, error);
+};
+
+export const normalizeResponseBodyError = (request: unknown, error: unknown): unknown => {
+  if (request instanceof ClientRequest) {
+    const timeout = responseTeardownTimeouts.get(request);
+    const failure = error as { code?: string; cause?: unknown } | undefined;
+    if (timeout && (failure?.cause === timeout || (request.destroyed &&
+      (failure?.code === 'ECONNRESET' || failure?.code === 'ERR_STREAM_PREMATURE_CLOSE')))) {
+      return timeout;
+    }
+  }
+
+  return error;
+};
 export const UNTIMED_UPLOAD_GRACE_MS = 5000;
 
 export const observeOutgoingRequest = (request: ClientRequest, deadline?: RequestDeadline): Promise<Error | undefined> => {
@@ -193,12 +212,14 @@ export const waitForOutgoingRequest = async (
     return;
   }
   const completion = observeOutgoingRequest(request);
+  const transportDeadline = outgoingDeadlines.get(request);
+  const budget = !deadline || (transportDeadline && transportDeadline.expiresAt < deadline.expiresAt) ? transportDeadline : deadline;
   try {
     // Axios may detach its cancellation listener at response end.
     let error: Error | undefined;
     try {
       error = settledUploads.has(request) || request.writableFinished ? await completion :
-        await waitForProxyResolution(() => completion, signal, deadline);
+        await waitForProxyResolution(() => completion, signal, budget);
     } catch (failure) {
       // The generic wait checks the clock at continuation time. For uploads
       // the observer already classified the terminal event at event time.
@@ -208,14 +229,14 @@ export const waitForOutgoingRequest = async (
         throw failure;
       }
     }
+    // Compare terminal event time before reporting either success or failure.
+    // A caller (notably OAuth2) may have a stricter deadline than the transport.
+    const completedAt = settledUploads.get(request);
+    if (budget && completedAt !== undefined && completedAt >= budget.expiresAt) {
+      throw requestTimeoutError(budget.timeout, budget.policy);
+    }
     if (error) {
       throw error;
-    }
-    // A caller (notably OAuth2) can have a stricter budget than the
-    // transport's per-hop deadline. Compare the event, not this continuation.
-    const completedAt = settledUploads.get(request);
-    if (deadline && completedAt !== undefined && completedAt >= deadline.expiresAt) {
-      throw requestTimeoutError(deadline.timeout, deadline.policy);
     }
   } catch (error) {
     if (!request.writableFinished && !request.destroyed) {

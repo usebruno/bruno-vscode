@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { toSystemProxyDisplay } from './system-proxy-display';
 
 describe('system proxy display payload', () => {
-  it('removes credentials, path, query and fragment without changing routing config', () => {
+  it('reports invalid path, query and fragment without disclosing credentials or changing routing config', () => {
     const raw = 'http://user%40mail:secret@proxy.example:8080/path?token=abc#private';
     const config = { http_proxy: raw, https_proxy: raw, no_proxy: 'localhost,.internal' };
     expect(toSystemProxyDisplay(config)).toEqual({
-      http_proxy: 'http://proxy.example:8080', https_proxy: 'http://proxy.example:8080',
+      http_proxy: 'Invalid proxy configuration', https_proxy: 'Invalid proxy configuration',
       no_proxy: 'localhost,.internal', pacConfigured: false
     });
     expect(config.http_proxy).toBe(raw);
@@ -25,7 +25,7 @@ describe('system proxy display payload', () => {
     const config = { http_proxy: 'http://secret@', https_proxy: 'file:///private',
       pac_url: 'https://user:secret@pac.example/private?token=abc' };
     expect(toSystemProxyDisplay(config)).toEqual({
-      http_proxy: undefined, https_proxy: undefined, no_proxy: undefined, pacConfigured: true
+      http_proxy: 'Invalid proxy configuration', https_proxy: 'Invalid proxy configuration', no_proxy: undefined, pacConfigured: true
     });
   });
 

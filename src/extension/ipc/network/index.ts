@@ -25,7 +25,7 @@ import { getPreferences, preferencesUtil } from '../../store/preferences';
 import { getProcessEnvVars } from '../../store/process-env';
 import { getRuntimeVariables, setRuntimeVariables } from '../../store/runtime-variables';
 import { getCertsAndProxyConfig } from './cert-utils';
-import { waitForResponseUpload } from './request-lifecycle';
+import { normalizeResponseBodyError, waitForResponseUpload } from './request-lifecycle';
 import {
   getEnvVars,
   getTreePathFromCollectionToItem,
@@ -84,7 +84,7 @@ const getJsSandboxRuntime = (collection: Record<string, unknown>): string => {
   return 'quickjs';
 };
 
-const promisifyStream = async (stream: Readable): Promise<Buffer> => {
+const promisifyStream = async (stream: Readable, request?: unknown): Promise<Buffer> => {
   const chunks: Buffer[] = [];
 
   return new Promise((resolve, reject) => {
@@ -97,7 +97,7 @@ const promisifyStream = async (stream: Readable): Promise<Buffer> => {
     });
 
     stream.on('error', (err) => {
-      reject(err);
+      reject(normalizeResponseBodyError(request, err));
     });
   });
 };
@@ -540,7 +540,7 @@ const executeRequest = async (
     });
 
     // Node's http module automatically decompresses gzip/deflate/brotli
-    const rawBuffer = await promisifyStream(response.data as Readable);
+    const rawBuffer = await promisifyStream(response.data as Readable, response.request);
     await waitForResponseUpload(response.request, abortController.signal, timeline);
     const responseSize = rawBuffer.length;
 
@@ -575,8 +575,8 @@ const executeRequest = async (
 
     return result;
   } catch (caught) {
-    const error = normalizeRequestFailure(caught);
-    const axiosError = error as AxiosError;
+    let error = normalizeRequestFailure(caught);
+    let axiosError = error as AxiosError;
 
     // If we have a response (4xx, 5xx), return it as a valid response
     // This matches bruno-electron behavior - error responses are shown as data, not as errors
@@ -595,7 +595,7 @@ const executeRequest = async (
       let responseBodyRead = true;
       if (axiosError.response.data) {
         try {
-          errorRawBuffer = await promisifyStream(axiosError.response.data as Readable);
+          errorRawBuffer = await promisifyStream(axiosError.response.data as Readable, axiosError.response.request);
           errorSize = errorRawBuffer.length;
           const contentType = responseHeaders['content-type'] || '';
           const parsed = parseDataFromResponse(
@@ -605,42 +605,42 @@ const executeRequest = async (
           );
           errorData = parsed.data;
           errorDataString = parsed.dataBuffer;
-        } catch {
-          // Stream already consumed or not available
+        } catch (bodyError) {
+          // An incomplete HTTP response is a transport failure, not a complete
+          // HTTP result. Preserve a timeout that caused the stream teardown.
           responseBodyRead = false;
-          errorData = null;
-          errorDataString = '';
-          errorRawBuffer = Buffer.alloc(0);
+          error = normalizeRequestFailure(bodyError);
+          axiosError = error as AxiosError;
         }
       }
 
-      // A non-2xx response is still a real HTTP response. Allow the upload
-      // to finish before disposal, just as for 2xx. If sending fails after
-      // receiving the response, retain the HTTP result and record the failure.
       if (responseBodyRead) {
+        // A non-2xx response is still a real HTTP response. Allow the upload
+        // to finish before disposal, just as for 2xx. If sending fails after
+        // receiving the response, retain the HTTP result and record the failure.
         await waitForResponseUpload(axiosError.response.request, abortController.signal, timeline);
-      }
 
-      // The interceptor logs the status line and headers, but cannot read the body without consuming
-      // the stream, so it lands in the network log here.
-      if (errorRawBuffer.length) {
-        timeline.push({ timestamp: new Date(), type: 'error', message: safeStringifyJSON(errorRawBuffer.toString()) });
-      }
+        // The interceptor logs the status line and headers, but cannot read the body without consuming
+        // the stream, so it lands in the network log here.
+        if (errorRawBuffer.length) {
+          timeline.push({ timestamp: new Date(), type: 'error', message: safeStringifyJSON(errorRawBuffer.toString()) });
+        }
 
-      // Don't include 'error' property - this is a valid HTTP response with data
-      // The status code (e.g. 400, 500) indicates the error, but the response body should be shown
-      return {
-        status: axiosError.response.status,
-        statusText: axiosError.response.statusText,
-        headers: responseHeaders,
-        data: errorData,
-        dataBuffer: errorDataString,
-        rawBuffer: errorRawBuffer,
-        size: errorSize,
-        duration: Date.now() - startTime,
-        timeline,
-        requestSent
-      };
+        // Don't include 'error' property - this is a valid HTTP response with data
+        // The status code (e.g. 400, 500) indicates the error, but the response body should be shown
+        return {
+          status: axiosError.response.status,
+          statusText: axiosError.response.statusText,
+          headers: responseHeaders,
+          data: errorData,
+          dataBuffer: errorDataString,
+          rawBuffer: errorRawBuffer,
+          size: errorSize,
+          duration: Date.now() - startTime,
+          timeline,
+          requestSent
+        };
+      }
     }
 
     // Network error or other failure

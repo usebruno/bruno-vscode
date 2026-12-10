@@ -122,10 +122,13 @@ export const enablePendingProxyCancellation = (
       // https-proxy-agent strips host during the CONNECT TLS upgrade.
       // Bind verification to the destination IP without setting IP-based SNI.
       const destination = options.host;
-      const verify = options.secureEndpoint && destination && net.isIP(destination)
-        ? { ...options, servername: '', checkServerIdentity: (_host: string, cert: tls.PeerCertificate) =>
-            (options.checkServerIdentity || tls.checkServerIdentity)(destination, cert) }
+      const destinationOptions = options.secureEndpoint && !options.secureContext
+        ? { ...options, secureContext: tls.createSecureContext(options) }
         : options;
+      const verify = destinationOptions.secureEndpoint && destination && net.isIP(destination)
+        ? { ...destinationOptions, servername: '', checkServerIdentity: (_host: string, cert: tls.PeerCertificate) =>
+            (destinationOptions.checkServerIdentity || tls.checkServerIdentity)(destination, cert) }
+        : destinationOptions;
       if (!signal) {
         return connect(request, verify);
       }

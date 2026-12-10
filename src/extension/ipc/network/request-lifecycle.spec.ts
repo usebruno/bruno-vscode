@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
 import { ClientRequest } from 'http';
 import { EventEmitter } from 'events';
-import { createRequestDeadline, MAX_TIMER_DELAY_MS, UNTIMED_UPLOAD_GRACE_MS, observeOutgoingRequest, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
+import { createRequestDeadline, MAX_TIMER_DELAY_MS, UNTIMED_UPLOAD_GRACE_MS, observeOutgoingRequest, normalizeResponseBodyError, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
 import type { NetworkLogEntry } from '@bruno-types';
 
 describe('waitForProxyResolution', () => {
@@ -193,6 +193,36 @@ describe('waitForOutgoingRequest', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(['error', 'close'] as const)('classifies a late upload %s as a timeout', async (event) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request } = pendingRequest();
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request, deadline);
+      await vi.advanceTimersByTimeAsync(101);
+      if (event === 'error') {
+        request.emit('error', new AxiosError('upload failed', AxiosError.ERR_NETWORK));
+      } else {
+        request.emit('close');
+      }
+      await expect(waitForOutgoingRequest(request)).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves only a recorded transport timeout on incomplete response teardown', () => {
+    const { request } = pendingRequest();
+    const reset = Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
+    expect(normalizeResponseBodyError(request, reset)).toBe(reset);
+    const timeout = new AxiosError('upload timed out', AxiosError.ECONNABORTED);
+    recordResponseTeardownTimeout(request, timeout);
+    const aborted = Object.assign(new Error('aborted'), { code: 'ECONNRESET', cause: timeout });
+    expect(normalizeResponseBodyError(request, aborted)).toBe(timeout);
+    const unrelated = new Error('invalid response encoding');
+    expect(normalizeResponseBodyError(request, unrelated)).toBe(unrelated);
   });
 
   it.each([99, 101])('records the upload finish outcome at %dms even when consumed later', async (elapsed) => {

@@ -10,6 +10,7 @@ import set from 'lodash/set';
 import trim from 'lodash/trim';
 import type { RootState, AppDispatch } from 'providers/ReduxStore/index';
 import type { AppCollection, AppItem, DotEnvVariable, RequestSent } from '@bruno-types';
+import type { OAuth2TokenResult } from '@bruno-types/common/auth';
 import { variableNameRegex } from 'utils/common/regex';
 
 /** Redux thunk action creator type */
@@ -2846,16 +2847,7 @@ interface FetchOauth2CredentialsPayload {
   folderUid?: string | null;
 }
 
-interface OAuth2TokenResponse {
-  credentials: Record<string, unknown>;
-  credentialsRetained?: boolean;
-  url: string;
-  collectionUid: string;
-  credentialsId: string;
-  debugInfo?: { data: unknown[] };
-}
-
-export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): ThunkAction<Promise<Record<string, unknown>>> => async (dispatch, getState) => {
+export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): ThunkAction<Promise<Record<string, unknown> | null>> => async (dispatch, getState) => {
   const { request, collection, itemUid, folderUid } = payload;
   const state = getState();
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
@@ -2877,7 +2869,7 @@ export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): 
   return new Promise((resolve, reject) => {
     window.ipcRenderer
       .invoke('renderer:fetch-oauth2-credentials', { itemUid, request, collection })
-      .then(({ credentials, url, collectionUid, credentialsId, debugInfo }: OAuth2TokenResponse) => {
+      .then(({ credentials, url, collectionUid, credentialsId, debugInfo }: OAuth2TokenResult) => {
         dispatch(
           collectionAddOauth2CredentialsByUrl({
             credentials,
@@ -2895,7 +2887,7 @@ export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): 
   });
 };
 
-export const refreshOauth2Credentials = (payload: FetchOauth2CredentialsPayload): ThunkAction<Promise<Record<string, unknown>>> => async (dispatch, getState) => {
+export const refreshOauth2Credentials = (payload: FetchOauth2CredentialsPayload): ThunkAction<Promise<Record<string, unknown> | null>> => async (dispatch, getState) => {
   const { request, collection, folderUid, itemUid } = payload;
   const state = getState();
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
@@ -2917,7 +2909,7 @@ export const refreshOauth2Credentials = (payload: FetchOauth2CredentialsPayload)
   return new Promise((resolve, reject) => {
     window.ipcRenderer
       .invoke('renderer:refresh-oauth2-credentials', { itemUid, request, collection })
-      .then(({ credentials, url, collectionUid, debugInfo, credentialsId, credentialsRetained }: OAuth2TokenResponse) => {
+      .then(({ credentials, url, collectionUid, debugInfo, credentialsId, credentialsRetained }: OAuth2TokenResult) => {
         dispatch(
           collectionAddOauth2CredentialsByUrl({
             credentials,

@@ -81,6 +81,16 @@ export interface OAuth2 {
   additionalParameters?: OAuthAdditionalParameters | null;
 }
 
+export interface OAuth2TokenResult {
+  collectionUid: string;
+  url: string;
+  credentials: Record<string, unknown> | null;
+  credentialsId: string;
+  error?: string;
+  credentialsRetained?: boolean;
+  debugInfo?: { data: unknown[] };
+}
+
 export type AuthMode =
   | 'inherit'
   | 'none'

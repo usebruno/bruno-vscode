@@ -152,13 +152,22 @@ describe('PAC download cache', () => {
     }
   });
 
-  it.skipIf(process.platform === 'win32')('rejects a FIFO without waiting for a writer', async () => {
+  it.skipIf(process.platform === 'win32')('rejects a FIFO without waiting for a writer', async (context) => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-fifo-'));
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let openedWriter = false;
     try {
       const fifo = join(directory, 'proxy.pac');
-      execFileSync('mkfifo', [fifo]);
+      try {
+        execFileSync('mkfifo', [fifo]);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          context.skip();
+
+          return;
+        }
+        throw error;
+      }
       // If a regression blocks a reader in open(), release it so the failing
       // test cannot strand a libuv thread and hang the entire test process.
       watchdog = setTimeout(() => {

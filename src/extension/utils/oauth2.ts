@@ -6,7 +6,8 @@ import { createAxiosInstance, axiosOptionsFromCertsAndProxyConfig } from '../ipc
 import { createRequestDeadline, remainingRequestTime, requestTimeoutError, waitForOutgoingRequest, waitForProxyResolution } from '../ipc/network/request-lifecycle';
 import { preferencesUtil } from '../store/preferences';
 import type { CertsAndProxyConfigResult } from '../ipc/network/cert-utils';
-import type { OAuth2, OAuthAdditionalParameter } from '@bruno-types/common/auth';
+import type { OAuth2, OAuthAdditionalParameter, OAuth2TokenResult } from '@bruno-types/common/auth';
+export type { OAuth2TokenResult } from '@bruno-types/common/auth';
 import {
   getOAuth2AuthorizationCode,
   getOAuth2ImplicitToken,
@@ -21,16 +22,6 @@ const MAX_TOKEN_REQUEST_TIMEOUT_MS = 2_147_483_647;
 
 const oauth2Store = new Oauth2Store();
 
-
-export interface OAuth2TokenResult {
-  collectionUid: string;
-  url: string;
-  credentials: Record<string, unknown> | null;
-  credentialsId: string;
-  error?: string;
-  credentialsRetained?: boolean;
-  debugInfo?: { data: unknown[] };
-}
 
 /** Resolves the TLS and proxy settings for a token request's URL. */
 export type ResolveCertsAndProxyConfig = (url: string) => Promise<CertsAndProxyConfigResult>;
