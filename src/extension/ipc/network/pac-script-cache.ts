@@ -18,6 +18,16 @@ const MAX_CACHE_ENTRIES = 32;
 export const MAX_PAC_SCRIPT_BYTES = 1024 * 1024;
 type Entry = { expiresAt: number; script: Promise<string | undefined> };
 const cache = new Map<string, Entry>();
+
+/** Evict only the cached promise that supplied a script which failed to initialize. */
+export const invalidatePacScript = (script: Promise<string | undefined>): void => {
+  for (const [key, entry] of cache) {
+    if (entry.script === script && cache.get(key) === entry) {
+      cache.delete(key);
+      break;
+    }
+  }
+};
 // A timed-out filesystem operation may still occupy a libuv worker. Bound
 // outstanding local operations independently of the evictable script cache.
 const MAX_PENDING_LOCAL_READS = 2;

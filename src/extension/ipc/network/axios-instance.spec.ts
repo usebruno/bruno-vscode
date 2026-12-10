@@ -888,6 +888,36 @@ describe('axios-instance connection log', () => {
     }
   });
 
+  it('rejects mismatched destination TLS credentials before opening a CONNECT socket', async () => {
+    const sockets = new Set<net.Socket>();
+    const proxy = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+      socket.on('error', () => undefined);
+    });
+    const connected = vi.fn();
+    proxy.on('connection', connected);
+    let instance: ReturnType<typeof createAxiosInstance> | undefined;
+    try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: { hostname: '127.0.0.1', port: (proxy.address() as { port: number }).port },
+        httpsAgentOptions: { cert: destinationTestTls.cert, key: proxyTestTls.key, rejectUnauthorized: false }
+      });
+      await expect(instance.get('https://192.0.2.10/', { timeout: 1000 }))
+        .rejects.toMatchObject({ code: 'ERR_OSSL_X509_KEY_VALUES_MISMATCH' });
+      expect(connected).not.toHaveBeenCalled();
+    } finally {
+      instance?.dispose();
+      sockets.forEach((socket) => socket.destroy());
+      if (proxy.listening) {
+        await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      }
+    }
+  }, 5000);
+
   it.each(['http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h', 'socks'].flatMap((protocol) =>
     ['http', 'https'].flatMap((scheme) =>
       ['timeout', 'cancel'].flatMap((mode) => (protocol === 'https' ? [false, true] : [false])

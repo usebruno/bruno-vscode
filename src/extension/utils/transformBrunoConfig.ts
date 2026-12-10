@@ -119,7 +119,7 @@ export async function transformBrunoConfigAfterRead(brunoConfig: BrunoConfig, co
         config: {
           protocol: proxy.protocol || 'http',
           hostname: proxy.hostname || '',
-          port: proxy.port || null,
+          port: proxy.port ?? null,
           auth: {
             username: get(proxy, 'auth.username', ''),
             password: get(proxy, 'auth.password', '')

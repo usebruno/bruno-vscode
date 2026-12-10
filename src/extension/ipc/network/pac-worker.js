@@ -8,19 +8,25 @@ if (typeof getPacResolver !== 'function') {
 }
 
 async function resolve() {
+  const { script, requestUrl } = workerData;
+  // The shared resolver reads its input through Axios (including data URLs).
+  // Supply cached text inline, without another network fetch or temporary file.
+  const pacSource = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from(script, 'utf8').toString('base64');
+  let resolver;
   try {
-    const { script, requestUrl } = workerData;
-    // The shared resolver reads its input through Axios (including data URLs).
-    // Supply the cached script inline: no second network fetch, temporary file,
-    // or duplicate implementation of the shared QuickJS/PAC evaluator.
-    const pacSource = 'data:application/x-ns-proxy-autoconfig;base64,' + Buffer.from(script, 'utf8').toString('base64');
-    const resolver = await getPacResolver({ pacSource });
+    resolver = await getPacResolver({ pacSource });
+  } catch {
+    parentPort.postMessage({ kind: 'initialization-failed' });
+
+    return;
+  }
+  try {
     const directives = await resolver.resolve(requestUrl);
     // Return only the selected directive, without constructing a proxy agent.
-    parentPort.postMessage(directives?.[0] || null);
+    parentPort.postMessage({ kind: 'directive', directive: directives?.[0] || null });
   } catch {
-    // Preserve the shared resolver's ordinary PAC failure -> DIRECT policy.
-    parentPort.postMessage(null);
+    // Per-URL resolution failure keeps the initialized script in the cache.
+    parentPort.postMessage({ kind: 'resolution-failed' });
   }
 }
 

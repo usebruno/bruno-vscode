@@ -12,9 +12,15 @@ import { once } from 'events';
 import type { AddressInfo } from 'net';
 import { createRequestDeadline } from './request-lifecycle';
 import type { Worker, WorkerOptions } from 'worker_threads';
+import { discoverSystemProxy } from './system-proxy-discovery';
+
+vi.mock('./system-proxy-discovery', () => ({
+  discoverSystemProxy: vi.fn(async () => ({ no_proxy: 'printer' }))
+}));
 
 // Observe real worker startup and exit, without adding test hooks to production.
 const workers = vi.hoisted(() => [] as Array<{ worker: Worker; url: string; online: boolean; exited: boolean }>);
+const terminationGate = vi.hoisted(() => ({ wait: undefined as Promise<void> | undefined, started: false }));
 vi.mock('worker_threads', async (importOriginal) => {
   const actual = await importOriginal<typeof import('worker_threads')>();
   class ObservedWorker extends actual.Worker {
@@ -28,6 +34,17 @@ vi.mock('worker_threads', async (importOriginal) => {
       this.once('exit', () => {
         record.exited = true;
       });
+    }
+
+    override async terminate(): Promise<number> {
+      const gate = terminationGate.wait;
+      const termination = super.terminate();
+      if (gate) {
+        terminationGate.started = true;
+        await gate;
+      }
+
+      return termination;
     }
   }
 
@@ -55,15 +72,27 @@ describe('proxy routing using the shared requests package', () => {
       vi.stubEnv('http_proxy', 'plain.example:8080');
       vi.stubEnv(httpsKey, 'secure.example:8443');
       vi.stubEnv(allKey, 'fallback.example:8888');
+      let finishDiscovery!: (snapshot: { no_proxy: string }) => void;
+      vi.mocked(discoverSystemProxy).mockImplementationOnce(() => new Promise((resolve) => { finishDiscovery = resolve; }));
       const first = getSystemProxyConfig();
       const provisional = getSystemProxyConfig(new URL('https://example.test'));
       expect(provisional).not.toBe(first);
       expect(await provisional).toMatchObject({ https_proxy: 'https://secure.example:8443', source: 'environment-pending' });
       expect(getSystemProxyConfig()).toBe(first);
+      finishDiscovery({ no_proxy: 'printer' });
       let system = await first;
       expect(getSystemProxyConfig()).toBe(first);
       expect(system.http_proxy).toBe('http://plain.example:8080');
       expect(system.https_proxy).toBe('https://secure.example:8443');
+      expect(system.no_proxy).toBe('printer');
+
+      vi.stubEnv('no_proxy', '   ');
+      const refreshed = getSystemProxyConfig();
+      expect(getSystemProxyConfig(new URL('http://printer/'))).toBe(refreshed);
+      expect((await refreshed).no_proxy).toBe('printer');
+      vi.stubEnv('no_proxy', 'current.test');
+      expect((await getSystemProxyConfig()).no_proxy).toBe('current.test');
+      vi.stubEnv('no_proxy', '');
 
       vi.stubEnv(httpsKey, 'http://proxy.example:8080/path');
       const invalid = getSystemProxyConfig();
@@ -382,6 +411,60 @@ describe('proxy routing using the shared requests package', () => {
       await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
+
+  it('reloads a repaired PAC after initialization failure but caches successful DIRECT', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-repair-'));
+    try {
+      const pacPath = join(directory, 'proxy.pac');
+      const system = { pac_url: pathToFileURL(pacPath).href };
+      const target = new URL('http://repair.test');
+      await writeFile(pacPath, 'function FindProxyForURL( {');
+      expect(await resolveProxyRoute(target, 'system', undefined, system)).toEqual({ kind: 'direct' });
+      await writeFile(pacPath, 'function FindProxyForURL() { return "DIRECT"; }');
+      expect(await resolveProxyRoute(target, 'system', undefined, system)).toEqual({ kind: 'direct' });
+      await writeFile(pacPath, 'function FindProxyForURL() { return "PROXY proxy.example.com:8080"; }');
+      expect(await resolveProxyRoute(target, 'system', undefined, system)).toEqual({ kind: 'direct' });
+    } finally {
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }, 15000);
+
+  it.each(['success', 'cancel', 'timeout'] as const)('keeps the PAC budget active during worker termination (%s)', async (mode) => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-termination-'));
+    const first = workers.length;
+    const controller = new AbortController();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    let release!: () => void;
+    terminationGate.started = false;
+    terminationGate.wait = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      const pacPath = join(directory, 'proxy.pac');
+      await writeFile(pacPath, 'function FindProxyForURL() { return "PROXY proxy.example.com:8080"; }');
+      const pending = resolveProxyRoute(new URL('http://termination.test'), 'system', undefined,
+        { pac_url: pathToFileURL(pacPath).href }, {}, controller.signal, createRequestDeadline(8000));
+      const result = mode === 'success'
+        ? expect(pending).resolves.toMatchObject({ kind: 'proxy', url: new URL('http://proxy.example.com:8080/') })
+        : expect(pending).rejects.toMatchObject({ code: mode === 'cancel' ? AxiosError.ERR_CANCELED : AxiosError.ECONNABORTED });
+      await Promise.all([
+        result,
+        vi.waitFor(() => expect(terminationGate.started).toBe(true), { timeout: 3000 }).then(() => {
+          if (mode === 'cancel') {
+            controller.abort();
+          } else if (mode === 'timeout') {
+            clock.mockReturnValue(5001);
+          }
+          release();
+        })
+      ]);
+    } finally {
+      controller.abort();
+      release();
+      terminationGate.wait = undefined;
+      clock.mockRestore();
+      await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }, 10000);
 
   it.each([2500, 0])('terminates a non-yielding PAC worker with request timeout %d', async (timeout) => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-timeout-'));

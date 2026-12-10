@@ -6,7 +6,8 @@ import { Worker } from 'worker_threads';
 import { createHash } from 'crypto';
 import type { AxiosRequestConfig } from 'axios';
 import type { ProxyConfigInput as ProxyConfig } from '@bruno-types/app/preferences';
-import { getPacScript } from './pac-script-cache';
+import { getPacScript, invalidatePacScript } from './pac-script-cache';
+import { discoverSystemProxy } from './system-proxy-discovery';
 import { createRequestDeadline, monotonicNow, waitForProxyResolution, type RequestDeadline } from './request-lifecycle';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -28,8 +29,7 @@ type SharedAgents = { httpAgent?: http.Agent; httpsAgent?: http.Agent };
 
 // Use the public requests package API, with local structural types as in axios-instance.ts.
 // The extension already resolves client certificates and custom CAs before selecting a route.
-const { getSystemProxy, getHttpHttpsAgents } = require('@usebruno/requests') as {
-  getSystemProxy: () => Promise<SystemProxyConfig>;
+const { getHttpHttpsAgents } = require('@usebruno/requests') as {
   getHttpHttpsAgents: (args: {
     requestUrl: string;
     collectionPath: string;
@@ -77,7 +77,7 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
   if (!discovery || discovery.key !== key || discovery.expiresAt <= monotonicNow()) {
     const entry: SystemProxyEntry = {
       key, expiresAt: Infinity,
-      result: getSystemProxy().then((system) => {
+      result: discoverSystemProxy().then((system) => {
         // The shared resolver merges the untrimmed environment before OS
         // settings. Correct that result without mutating process.env.
         const snapshot = {
@@ -227,6 +227,11 @@ const proxyFromAgent = (agent: http.Agent): URL | undefined => {
 // Bound evaluation even if the request itself has no timeout.
 const PAC_EVALUATION_TIMEOUT_MS = 5000;
 
+type PacWorkerResult =
+  | { kind: 'directive'; directive: string | null }
+  | { kind: 'initialization-failed' }
+  | { kind: 'resolution-failed' };
+
 /** PAC uses Bruno's public resolver, but runs in a request-owned worker. */
 const resolvePacProxy = async (
   target: URL, pacSource: string, tlsOptions: https.AgentOptions,
@@ -238,13 +243,18 @@ const resolvePacProxy = async (
   try {
     // Only the download is shared. A caller's timeout/cancellation must not
     // cancel a fetch still needed by other requests, or become a DIRECT route.
-    const script = await waitForProxyResolution(() => getPacScript(pacSource, tlsOptions), signal, deadline);
+    let scriptEntry: ReturnType<typeof getPacScript> | undefined;
+    const script = await waitForProxyResolution(() => {
+      scriptEntry = getPacScript(pacSource, tlsOptions);
+
+      return scriptEntry;
+    }, signal, deadline);
     if (script === undefined) {
       return undefined;
     }
     const evaluationDeadline = createRequestDeadline(PAC_EVALUATION_TIMEOUT_MS)!;
     budget = deadline && deadline.expiresAt <= evaluationDeadline.expiresAt ? deadline : evaluationDeadline;
-    const directive = await waitForProxyResolution(() => new Promise<string | null>((resolve) => {
+    const result = await waitForProxyResolution(() => new Promise<PacWorkerResult>((resolve) => {
       // Startup errors and early exits use the same fallback as evaluation errors.
       // Cancellation and deadline errors remain outside this fallback.
       try {
@@ -252,15 +262,19 @@ const resolvePacProxy = async (
           workerData: { script, requestUrl: target.href }
         });
       } catch {
-        resolve(null);
+        resolve({ kind: 'resolution-failed' });
 
         return;
       }
       worker.once('message', resolve);
-      worker.once('error', () => resolve(null));
-      worker.once('exit', () => resolve(null));
+      worker.once('error', () => resolve({ kind: 'resolution-failed' }));
+      worker.once('exit', () => resolve({ kind: 'resolution-failed' }));
     }), signal, budget);
     evaluated = true;
+    if (result.kind === 'initialization-failed' && scriptEntry) {
+      invalidatePacScript(scriptEntry);
+    }
+    const directive = result.kind === 'directive' ? result.directive : null;
     if (!directive) {
       return undefined;
     }
