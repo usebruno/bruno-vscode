@@ -138,7 +138,7 @@ const connectHttpTunnel = async (
   const authority = (net.isIPv6(host) ? '[' + host + ']' : host) + ':' + port;
   const headers = { ...(typeof agent.proxyHeaders === 'function' ? agent.proxyHeaders() : agent.proxyHeaders) };
   headers.Host = authority;
-  headers['Proxy-Connection'] ??= agent.keepAlive ? 'Keep-Alive' : 'close';
+  headers['Proxy-Connection'] ??= proxyOptions.keepAlive ? 'Keep-Alive' : 'close';
   // Never copy destination TLS credentials or request headers to the proxy.
   const proxyAgent = proxy.protocol === 'https:'
     ? new https.Agent({ ...proxyOptions, ALPNProtocols: ['http/1.1'] })

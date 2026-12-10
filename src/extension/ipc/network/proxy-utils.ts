@@ -88,7 +88,7 @@ export const getSystemProxyConfig = (_target?: URL): Promise<SystemProxyConfig> 
           http_proxy: environment.http_proxy || system.http_proxy,
           https_proxy: environment.https_proxy || system.https_proxy,
           no_proxy: environment.no_proxy || system.no_proxy?.trim(),
-          windowsBypass: !environment.no_proxy && system.source?.startsWith('windows-system') === true
+          windowsBypass: !environment.no_proxy && system.windowsBypass === true
         };
         // An environment-only fallback is retryable, even without a known PAC.
         entry.expiresAt = system.source === 'environment' ? 0 : monotonicNow() + SYSTEM_PROXY_TTL_MS;

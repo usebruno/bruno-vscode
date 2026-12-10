@@ -485,10 +485,12 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
                 multipartForms.add(recreatedForm);
                 requestConfig.data = recreatedForm;
                 const formHeaders = recreatedForm.getHeaders();
-                const headers = axios.AxiosHeaders.from(requestConfig.headers);
-                headers.delete('content-length');
-                headers.set(formHeaders);
-                requestConfig.headers = headers;
+                for (const name of Object.keys(requestConfig.headers || {})) {
+                  if (/^content-(?:length|type)$/i.test(name)) {
+                    delete requestConfig.headers![name];
+                  }
+                }
+                Object.assign(requestConfig.headers || {}, formHeaders);
               } else {
                 throw new AxiosError('Cannot replay multipart body after redirect without original fields', AxiosError.ERR_BAD_REQUEST, originalRequest);
               }
