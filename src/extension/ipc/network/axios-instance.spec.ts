@@ -205,6 +205,43 @@ describe('axios-instance network log', () => {
     expect(messagesOfType(timeline, 'responseHeader').filter((header) => header.startsWith('request-duration: '))).toHaveLength(2);
   });
 
+  it('releases an unfinished redirect response without waiting for its deadline', async () => {
+    const sockets = new Set<net.Socket>();
+    let closed!: () => void;
+    const redirectClosed = new Promise<void>((resolve) => { closed = resolve; });
+    const local = http.createServer((req, res) => {
+      if (req.url === '/start') {
+        req.socket.once('close', closed);
+        res.writeHead(302, { Location: '/next', 'Content-Length': 100 });
+        res.write('partial');
+      } else {
+        res.end('ok');
+      }
+    });
+    local.on('connection', (socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    const timeline: NetworkLogEntry[] = [];
+    const instance = createAxiosInstance({ timeline, proxyMode: 'off' });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      local.listen(0, '127.0.0.1');
+      await once(local, 'listening');
+      const response = await instance.get('http://127.0.0.1:' + (local.address() as net.AddressInfo).port + '/start', { timeout: 5000 });
+      expect((await readResponseBody(response.data, response.request)).toString()).toBe('ok');
+      await Promise.race([redirectClosed, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Discarded redirect socket remained open')), 2000);
+      })]);
+      expect(timeline.some((entry) => entry.type === 'error' && /timeout/i.test(entry.message || ''))).toBe(false);
+    } finally {
+      clearTimeout(timer);
+      instance.dispose();
+      sockets.forEach((socket) => socket.destroy());
+      if (local.listening) await new Promise<void>((resolve) => local.close(() => resolve()));
+    }
+  }, 8000);
+
   it('logs the method change of a redirect that was already a GET', async () => {
     const timeline: NetworkLogEntry[] = [];
     const instance = createAxiosInstance({ timeline });
@@ -910,14 +947,14 @@ describe('axios-instance connection log', () => {
       const canceled = instance.request({ url: 'http://example.com', signal: controller.signal, adapter });
       const cancellation = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
       const other = instance.request({ url: 'http://example.com', adapter });
+      let canceledInTime = false;
+      const observed = cancellation.then(() => { canceledInTime = true; });
       const [response] = await Promise.all([
         other,
-        Promise.all([
-          vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(2)).then(async () => {
-            controller.abort();
-            await cancellation;
-          })
-        ]).then(() => {
+        observed,
+        vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(2)).then(async () => {
+          controller.abort();
+          await vi.waitFor(() => expect(canceledInTime).toBe(true), { timeout: 1000 });
           expect(adapter).not.toHaveBeenCalled();
           finishDiscovery({});
         })
@@ -942,9 +979,14 @@ describe('axios-instance connection log', () => {
     try {
       const request = createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://example.com', signal: controller.signal, adapter });
       const cancellation = expect(request).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      let canceledInTime = false;
+      const observed = cancellation.then(() => { canceledInTime = true; });
       await Promise.all([
-        cancellation,
-        vi.waitFor(() => expect(resolution).toHaveBeenCalledTimes(1)).then(() => controller.abort())
+        observed,
+        vi.waitFor(() => expect(resolution).toHaveBeenCalledTimes(1)).then(async () => {
+          controller.abort();
+          await vi.waitFor(() => expect(canceledInTime).toBe(true), { timeout: 1000 });
+        })
       ]);
       finishResolution({ kind: 'direct' });
       await new Promise((resolve) => setImmediate(resolve));

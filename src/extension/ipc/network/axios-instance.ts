@@ -8,6 +8,7 @@ import { NtlmClient, type NtlmCredentials } from 'axios-ntlm';
 import FormData from 'form-data';
 import http from 'http';
 import https from 'https';
+import { Readable } from 'stream';
 import { URL } from 'url';
 import { isSameOrigin } from '@usebruno/common/utils';
 import type { NetworkLogEntry } from '@bruno-types';
@@ -441,6 +442,24 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
 
         const statusCode = error.response.status;
         const originalMethod = (originalRequest.method || 'get').toLowerCase();
+        const previousRequest = error.response.request;
+        const unfinishedUpload = previousRequest instanceof http.ClientRequest && !previousRequest.writableFinished;
+        const previousBody = error.response.data;
+        // Drain only a fully received response; a partial redirect must not
+        // retain its socket or deadline while the next hop runs.
+        if (previousBody instanceof Readable) {
+          if (!unfinishedUpload && previousRequest instanceof http.ClientRequest && previousRequest.res?.complete) {
+            previousBody.resume();
+          } else {
+            previousBody.destroy();
+            if (previousRequest instanceof http.ClientRequest && !previousRequest.destroyed) {
+              previousRequest.destroy();
+            }
+          }
+        }
+        if (unfinishedUpload) {
+          releaseFormData(originalRequest.data);
+        }
 
         if ([301, 302, 303].includes(statusCode) && originalMethod !== 'head') {
           requestConfig.method = 'get';
@@ -456,7 +475,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
           if (requestConfig.data && typeof requestConfig.data === 'object' &&
               requestConfig.data.constructor && requestConfig.data.constructor.name === 'FormData') {
             const formData = requestConfig.data as { _released?: boolean; _streams?: unknown[] };
-            if (formData._released || (formData._streams && formData._streams.length === 0)) {
+            if (unfinishedUpload || formData._released || (formData._streams && formData._streams.length === 0)) {
               if (originalRequest._originalMultipartData && (originalRequest.collectionPath || collectionPath)) {
                 log('info', `Recreating consumed FormData for ${statusCode} redirect`);
                 const recreatedForm = createFormData(
@@ -466,9 +485,12 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
                 multipartForms.add(recreatedForm);
                 requestConfig.data = recreatedForm;
                 const formHeaders = recreatedForm.getHeaders();
-                Object.assign(requestConfig.headers || {}, formHeaders);
+                const headers = axios.AxiosHeaders.from(requestConfig.headers);
+                headers.delete('content-length');
+                headers.set(formHeaders);
+                requestConfig.headers = headers;
               } else {
-                log('info', `FormData consumed but no original data available for ${statusCode} redirect`);
+                throw new AxiosError('Cannot replay multipart body after redirect without original fields', AxiosError.ERR_BAD_REQUEST, originalRequest);
               }
             }
           }

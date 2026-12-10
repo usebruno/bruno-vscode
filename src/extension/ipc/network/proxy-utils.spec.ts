@@ -20,13 +20,18 @@ vi.mock('./system-proxy-discovery', () => ({
 
 // Observe real worker startup and exit, without adding test hooks to production.
 const workers = vi.hoisted(() => [] as Array<{ worker: Worker; url: string; online: boolean; exited: boolean }>);
+// Block the sibling before PAC evaluation, not just before result delivery.
+const evaluationGate = vi.hoisted(() => ({ url: '', buffer: undefined as SharedArrayBuffer | undefined }));
 const terminationGate = vi.hoisted(() => ({ wait: undefined as Promise<void> | undefined, started: false }));
 vi.mock('worker_threads', async (importOriginal) => {
   const actual = await importOriginal<typeof import('worker_threads')>();
   class ObservedWorker extends actual.Worker {
     constructor(filename: string | URL, options?: WorkerOptions) {
-      super(filename, options);
-      const record = { worker: this, url: String(options?.workerData?.requestUrl), online: false, exited: false };
+      const url = String(options?.workerData?.requestUrl);
+      const gate = url === evaluationGate.url ? evaluationGate.buffer : undefined;
+      super(gate ? 'const { workerData } = require("worker_threads"); Atomics.wait(new Int32Array(workerData.gate), 0, 0); require(workerData.filename);' : filename,
+        gate ? { ...options, eval: true, workerData: { ...options?.workerData, gate, filename: String(filename) } } : options);
+      const record = { worker: this, url, online: false, exited: false };
       workers.push(record);
       this.once('online', () => {
         record.online = true;
@@ -645,6 +650,9 @@ describe('proxy routing using the shared requests package', () => {
       const pacPath = join(directory, 'proxy.pac');
       await writeFile(pacPath, 'function FindProxyForURL(url, host) { if (host === "stalled.test") { while (true) {} } return "PROXY proxy.example.com:8080"; }');
       const system = { pac_url: pathToFileURL(pacPath).href };
+      evaluationGate.url = 'http://other.test/';
+      const gate = new Int32Array(new SharedArrayBuffer(4));
+      evaluationGate.buffer = gate.buffer as SharedArrayBuffer;
       const stalled = resolveProxyUrl(new URL('http://stalled.test'), 'system', undefined, system, {}, controller.signal);
       const canceled = expect(stalled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
       const successful = resolveProxyUrl(new URL('http://other.test'), 'system', undefined, system, {}, undefined,
@@ -653,11 +661,20 @@ describe('proxy routing using the shared requests package', () => {
       await Promise.all([
         canceled,
         sibling,
-        vi.waitFor(() => expect(workers.slice(first).find(({ url }) => url === 'http://stalled.test/')?.online).toBe(true), { timeout: 2000 })
-          .then(() => controller.abort())
+        vi.waitFor(() => {
+          expect(workers.slice(first).find(({ url }) => url === 'http://stalled.test/')?.online).toBe(true);
+          expect(workers.slice(first).find(({ url }) => url === 'http://other.test/')?.online).toBe(true);
+        }, { timeout: 2000 }).then(async () => {
+          controller.abort();
+          await canceled;
+          Atomics.store(gate, 0, 1);
+          Atomics.notify(gate, 0);
+        })
       ]);
       await vi.waitFor(() => expect(workers.slice(first).find(({ url }) => url === 'http://stalled.test/')?.exited).toBe(true));
     } finally {
+      evaluationGate.url = '';
+      evaluationGate.buffer = undefined;
       controller.abort();
       await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));
       await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

@@ -173,8 +173,8 @@ const ProxySettings = ({
               Please refer to your OS documentation to change these settings.
             </small>
             {discoveryError ? (
-              <div role="alert" className="pt-2 text-red-500">System proxy discovery failed. Reopen settings to retry.</div>
-            ) : (
+              <div role="alert" className="pt-2 text-red-500">OS proxy discovery could not be confirmed. Available environment settings are shown below. Reopen settings to retry.</div>
+            ) : null}
             <div className="flex flex-col justify-start items-start pt-2">
               {pacConfigured ? (
                 <div className="mb-1 flex items-center">
@@ -201,7 +201,6 @@ const ProxySettings = ({
                 <div className="opacity-80">{no_proxy || '-'}</div>
               </div>
             </div>
-            )}
           </div>
         ) : null}
         {formik.values.disabled === false && formik.values.inherit === false ? (

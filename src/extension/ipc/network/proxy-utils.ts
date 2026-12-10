@@ -348,7 +348,9 @@ export const resolveProxyRoute = async (
   if (mode === 'system' && system?.pac_url) {
     const proxy = await resolvePacProxy(target, system.pac_url, tlsOptions, signal, deadline);
 
-    // Preserve PAC DIRECT and the existing PAC failure fallback.
+    // Ordinary PAC failures preserve desktop DIRECT fallback. An exhausted
+    // local-read reservation is retryable EBUSY, not permission to bypass
+    // a configured proxy. Request timeout and cancellation also propagate.
     return proxy ? { kind: 'proxy', url: proxy } : { kind: 'direct' };
   }
   if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy, system?.windowsBypass)) {

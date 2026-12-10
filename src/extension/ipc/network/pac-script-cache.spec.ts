@@ -5,6 +5,7 @@ import http from 'http';
 import type { AddressInfo } from 'net';
 import { proxyTestTls } from './proxy-test-tls.fixture';
 import { getPacScript, MAX_PAC_SCRIPT_BYTES, PacLoaderBusyError } from './pac-script-cache';
+import { resolveProxyRoute } from './proxy-utils';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import * as fsPromises from 'fs/promises';
 import { once } from 'events';
@@ -252,6 +253,8 @@ describe('PAC download cache', () => {
       await expect(Promise.all(pending)).resolves.toEqual([undefined, undefined]);
       await expect(getPacScript(sources[0], {})).rejects.toBeInstanceOf(PacLoaderBusyError);
       await expect(getPacScript(sources[2], {})).rejects.toBeInstanceOf(PacLoaderBusyError);
+      await expect(resolveProxyRoute(new URL('https://example.test'), 'system', undefined,
+        { pac_url: sources[2] })).rejects.toBeInstanceOf(PacLoaderBusyError);
       expect(open).toHaveBeenCalledTimes(2);
       releases[0]({ bytesRead: 0, buffer: Buffer.alloc(0) });
       await vi.advanceTimersByTimeAsync(0);
