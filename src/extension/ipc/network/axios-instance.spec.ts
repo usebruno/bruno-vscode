@@ -1092,6 +1092,53 @@ describe('axios-instance connection log', () => {
     }
   }, 6000);
 
+  it.each(['http', 'https'] as const)('bounds incomplete CONNECT headers over %s without a request timeout', async (protocol) => {
+    const sockets = new Set<net.Socket>();
+    let closed!: () => void;
+    const peerClosed = new Promise<void>((resolve) => { closed = resolve; });
+    const accept = (socket: net.Socket) => {
+      socket.on('error', () => undefined);
+      socket.once('close', closed);
+      socket.once('data', () => {
+        socket.write('HTTP/1.1 200 Connection Established\r\nX-Large: ' + 'x'.repeat(Math.floor(http.maxHeaderSize / 2)));
+        // Never terminate the headers; the parser must enforce the limit as
+        // bytes arrive, independently of the configured request deadline.
+        socket.write('x'.repeat(http.maxHeaderSize));
+      });
+    };
+    const proxy = protocol === 'https' ? tls.createServer(proxyTestTls, accept) : net.createServer(accept);
+    proxy.on('connection', (socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let instance: ReturnType<typeof createAxiosInstance> | undefined;
+    try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: { protocol, hostname: '127.0.0.1', port: (proxy.address() as net.AddressInfo).port },
+        httpsAgentOptions: { rejectUnauthorized: false }
+      });
+      const assertion = expect(instance.get('https://192.0.2.10/', { timeout: 0, signal: controller.signal }))
+        .rejects.toMatchObject({ code: 'HPE_HEADER_OVERFLOW' });
+      await Promise.race([
+        Promise.all([assertion, peerClosed]),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Oversized CONNECT headers were not rejected')), 3000);
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+      instance?.dispose();
+      sockets.forEach((socket) => socket.destroy());
+      if (proxy.listening) await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  }, 6000);
+
   it('does not expose SOCKS credentials in negotiation errors or their causes', async () => {
     const sockets = new Set<net.Socket>();
     const proxy = net.createServer((socket) => {
