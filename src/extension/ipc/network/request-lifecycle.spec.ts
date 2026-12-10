@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
+import { PassThrough } from 'stream';
 import { ClientRequest } from 'http';
 import { EventEmitter } from 'events';
-import { createRequestDeadline, MAX_TIMER_DELAY_MS, observeOutgoingRequest, normalizeResponseBodyError, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
+import { createRequestDeadline, MAX_TIMER_DELAY_MS, ERROR_RESPONSE_UPLOAD_GRACE_MS, readResponseBody, observeOutgoingRequest, normalizeResponseBodyError, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
 import type { NetworkLogEntry } from '@bruno-types';
 
 describe('waitForProxyResolution', () => {
@@ -318,6 +319,34 @@ describe('waitForOutgoingRequest', () => {
     }
     await assertion;
     expect(destroy).not.toHaveBeenCalled();
+  });
+
+  it('cancels an incomplete response body and its upload', async () => {
+    const { request, destroy } = pendingRequest();
+    const stream = new PassThrough();
+    const controller = new AbortController();
+    stream.write('partial');
+    const reading = readResponseBody(stream, request, controller.signal);
+    const assertion = expect(reading).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+    controller.abort();
+    await assertion;
+    expect(stream.destroyed).toBe(true);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds only an untimed rejected upload after a complete error response', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request, destroy } = pendingRequest();
+      const timeline: NetworkLogEntry[] = [];
+      const waiting = waitForResponseUpload(request, undefined, timeline, true);
+      await vi.advanceTimersByTimeAsync(ERROR_RESPONSE_UPLOAD_GRACE_MS);
+      await waiting;
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(timeline).toContainEqual(expect.objectContaining({ type: 'error', message: expect.stringContaining('timeout') }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps an untimed upload active after an early response until it finishes', async () => {

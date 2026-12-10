@@ -1,4 +1,9 @@
 import { stripDirtyMarker } from './dirty-marker';
+import { load } from 'js-yaml';
+
+const { bruToJsonV2 } = require('@usebruno/lang') as {
+  bruToJsonV2: (source: string) => { settings?: { timeout?: number | string } };
+};
 
 const {
   parseRequest: parseRequestFile,
@@ -29,11 +34,58 @@ interface ParsedRequest {
 
 // Collection files go through these wrappers so a marker persisted by an older build still
 // parses. See dirty-marker.ts.
-export const parseRequest = (content: string, options?: ParseOptions): any =>
-  parseRequestFile(stripDirtyMarker(content), options);
+/**
+ * The pinned parsers supply zero when an HTTP request has settings but omits
+ * timeout. Recover inheritance from the source before the value reaches the
+ * request builder; a deliberate numeric zero remains unlimited.
+ */
+const restoreOmittedTimeout = (source: string, format: string | undefined, item: any): any => {
+  if (!['http-request', 'graphql-request'].includes(item?.type) || item.settings?.timeout !== 0) {
+    return item;
+  }
+  if (format === 'yml') {
+    const raw = load(source) as { settings?: { timeout?: unknown } } | undefined;
+    if (raw?.settings?.timeout === 0) {
+      return item;
+    }
+  } else {
+    // Use the existing Bru grammar to distinguish a real top-level settings
+    // block from identical text inside a script, body or example. Inserting
+    // an inherited default before the actual keys lets the grammar preserve
+    // an explicit zero (including a quoted key) without a second grammar.
+    const candidates = Array.from(source.matchAll(/settings[ \t]*\{/g));
+    for (const candidate of candidates.reverse()) {
+      const offset = candidate.index!;
+      try {
+        bruToJsonV2(source.slice(0, offset));
+      } catch {
+        continue;
+      }
+      const insert = offset + candidate[0].length;
+      const probe = bruToJsonV2(source.slice(0, insert) + '\n  timeout: inherit\n' + source.slice(insert));
+      if (probe.settings?.timeout === 0) {
+        return item;
+      }
+      break;
+    }
+  }
 
-export const parseRequestViaWorker = (content: string, options?: ParseOptions): Promise<any> =>
-  parseRequestFileViaWorker(stripDirtyMarker(content), options);
+  const { timeout: _omitted, ...settings } = item.settings;
+
+  return { ...item, settings };
+};
+
+export const parseRequest = (content: string, options?: ParseOptions): any => {
+  const source = stripDirtyMarker(content);
+
+  return restoreOmittedTimeout(source, options?.format, parseRequestFile(source, options));
+};
+
+export const parseRequestViaWorker = async (content: string, options?: ParseOptions): Promise<any> => {
+  const source = stripDirtyMarker(content);
+
+  return restoreOmittedTimeout(source, options?.format, await parseRequestFileViaWorker(source, options));
+};
 
 export const parseCollection = (content: string, options?: ParseOptions): any =>
   parseCollectionFile(stripDirtyMarker(content), options);

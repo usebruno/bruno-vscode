@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { parseRequest } from './parse';
+
+describe('saved HTTP timeout inheritance', () => {
+  it.each([undefined, 0, 500, 'inherit'])('preserves Bru timeout %s', (timeout) => {
+    const source = [
+      'meta {', '  name: timeout', '  type: http', '  seq: 1', '}',
+      'get {', '  url: http://example.test', '  body: none', '  auth: none', '}',
+      'settings {', '  encodeUrl: true',
+      ...(timeout === undefined ? [] : ['  timeout: ' + timeout]), '}'
+    ].join('\n');
+    expect(parseRequest(source, { format: 'bru' }).settings.timeout).toBe(timeout);
+  });
+
+  it.each([undefined, 0, 500, 'inherit'])('preserves YAML timeout %s', (timeout) => {
+    const source = [
+      'info:', '  name: timeout', '  type: http', '  seq: 1',
+      'http:', '  method: GET', '  url: http://example.test',
+      'settings:', '  encodeUrl: true',
+      ...(timeout === undefined ? [] : ['  timeout: ' + timeout])
+    ].join('\n');
+    expect(parseRequest(source, { format: 'yml' }).settings.timeout).toBe(timeout);
+  });
+
+  it('does not mistake script text for a real timeout setting', () => {
+    const source = [
+      'meta {', '  name: timeout', '  type: http', '  seq: 1', '}',
+      'get {', '  url: http://example.test', '  body: none', '  auth: none', '}',
+      'settings {', '  encodeUrl: true', '}',
+      'script:pre-request {', '  const text = `settings {', '  timeout: 0', '  }`;', '}'
+    ].join('\n');
+    expect(parseRequest(source, { format: 'bru' }).settings.timeout).toBeUndefined();
+  });
+});
