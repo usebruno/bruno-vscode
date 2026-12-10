@@ -4,7 +4,7 @@ import https from 'https';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { proxyTestTls } from './proxy-test-tls.fixture';
-import { getPacScript, MAX_PAC_SCRIPT_BYTES } from './pac-script-cache';
+import { getPacScript, MAX_PAC_SCRIPT_BYTES, PacLoaderBusyError } from './pac-script-cache';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import * as fsPromises from 'fs/promises';
 import { once } from 'events';
@@ -14,7 +14,7 @@ import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { gzipSync } from 'zlib';
 import { execFileSync } from 'child_process';
-import { closeSync, constants, openSync } from 'fs';
+import { constants } from 'fs';
 
 vi.mock('fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('fs/promises')>();
@@ -154,8 +154,7 @@ describe('PAC download cache', () => {
 
   it.skipIf(process.platform === 'win32')('rejects a FIFO without waiting for a writer', async (context) => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-fifo-'));
-    let watchdog: ReturnType<typeof setTimeout> | undefined;
-    let openedWriter = false;
+    const open = vi.mocked(fsPromises.open);
     try {
       const fifo = join(directory, 'proxy.pac');
       try {
@@ -168,21 +167,22 @@ describe('PAC download cache', () => {
         }
         throw error;
       }
-      // If a regression blocks a reader in open(), release it so the failing
-      // test cannot strand a libuv thread and hang the entire test process.
-      watchdog = setTimeout(() => {
-        try {
-          const writer = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK);
-          openedWriter = true;
-          closeSync(writer);
-        } catch {
-          // No reader waiting for a writer.
+      const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises');
+      open.mockClear().mockImplementationOnce((path, flags, mode) => {
+        // Never start a potentially blocking FIFO open, even on regression.
+        if (typeof flags !== 'number' || !(flags & constants.O_NONBLOCK)) {
+          return Promise.reject(new Error('FIFO open must be nonblocking'));
         }
-      }, 2000);
+
+        return actual.open(path, flags, mode);
+      });
       expect(await getPacScript(pathToFileURL(fifo).href, {})).toBeUndefined();
-      expect(openedWriter).toBe(false);
+      expect(open).toHaveBeenCalledTimes(1);
+      const flags = open.mock.calls[0][1];
+      expect(typeof flags).toBe('number');
+      expect(Number(flags) & constants.O_NONBLOCK).toBe(constants.O_NONBLOCK);
     } finally {
-      clearTimeout(watchdog);
+      open.mockReset();
       await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 5000);
@@ -228,6 +228,41 @@ describe('PAC download cache', () => {
       finishRead?.({ bytesRead: 0, buffer: Buffer.alloc(0) });
       open.mockReset();
       vi.useRealTimers();
+    }
+  });
+
+  it('rejects a saturated local loader and retries after a slot is released', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const open = vi.mocked(fsPromises.open).mockClear();
+    const releases: Array<(value: { bytesRead: number; buffer: Buffer }) => void> = [];
+    const close = vi.fn(async () => undefined);
+    const handle = () => ({
+      stat: async () => ({ isFile: () => true, size: 0 }),
+      read: () => new Promise((resolve) => { releases.push(resolve); }),
+      close
+    }) as unknown as Awaited<ReturnType<typeof fsPromises.open>>;
+    open.mockResolvedValueOnce(handle()).mockResolvedValueOnce(handle());
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-saturated-'));
+    const sources = ['a', 'b', 'c'].map((name) => pathToFileURL(join(directory, name)).href);
+    try {
+      const pending = sources.slice(0, 2).map((source) => getPacScript(source, {}));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(releases).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(Promise.all(pending)).resolves.toEqual([undefined, undefined]);
+      await expect(getPacScript(sources[2], {})).rejects.toBeInstanceOf(PacLoaderBusyError);
+      expect(open).toHaveBeenCalledTimes(2);
+      releases[0]({ bytesRead: 0, buffer: Buffer.alloc(0) });
+      await vi.advanceTimersByTimeAsync(0);
+      await writeFile(join(directory, 'c'), 'function FindProxyForURL() { return "DIRECT"; }');
+      await expect(getPacScript(sources[2], {})).resolves.toContain('DIRECT');
+      expect(open).toHaveBeenCalledTimes(3);
+    } finally {
+      releases.forEach((release) => release({ bytesRead: 0, buffer: Buffer.alloc(0) }));
+      await vi.advanceTimersByTimeAsync(0);
+      open.mockReset();
+      vi.useRealTimers();
+      await rm(directory, { recursive: true, force: true });
     }
   });
 

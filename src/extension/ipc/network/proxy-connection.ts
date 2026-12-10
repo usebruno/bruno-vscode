@@ -63,13 +63,26 @@ const connectSocks = async (
     handshakeTimer = setTimeout(() => socket?.destroy(new Error('SOCKS proxy connection timed out')), handshakeTimeout);
     await once(socket, 'connect', { signal });
     signal.throwIfAborted();
-    await SocksClient.createConnection({
-      proxy: agent.proxy,
-      destination: { host: destination, port: Number(port) },
-      command: 'connect',
-      timeout: Math.max(1, handshakeTimeout - (monotonicNow() - handshakeStart)),
-      existing_socket: socket
-    });
+    try {
+      await SocksClient.createConnection({
+        proxy: agent.proxy,
+        destination: { host: destination, port: Number(port) },
+        command: 'connect',
+        timeout: Math.max(1, handshakeTimeout - (monotonicNow() - handshakeStart)),
+        existing_socket: socket
+      });
+    } catch (error) {
+      // socks errors carry the full connection options, including credentials.
+      // Keep only a fresh error with a sanitized message, never the original
+      // error, stack, options, or cause that collection scripts could inspect.
+      let message = error instanceof Error ? error.message : 'SOCKS proxy negotiation failed';
+      for (const secret of [agent.proxy.userId, agent.proxy.password]) {
+        if (secret) {
+          message = message.split(secret).join('[redacted]');
+        }
+      }
+      throw new Error(message || 'SOCKS proxy negotiation failed');
+    }
     signal.throwIfAborted();
 
     if (options.secureEndpoint) {

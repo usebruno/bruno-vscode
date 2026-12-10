@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
 import { ClientRequest } from 'http';
 import { EventEmitter } from 'events';
-import { createRequestDeadline, MAX_TIMER_DELAY_MS, UNTIMED_UPLOAD_GRACE_MS, observeOutgoingRequest, normalizeResponseBodyError, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
+import { createRequestDeadline, MAX_TIMER_DELAY_MS, observeOutgoingRequest, normalizeResponseBodyError, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
 import type { NetworkLogEntry } from '@bruno-types';
 
 describe('waitForProxyResolution', () => {
@@ -297,19 +297,42 @@ describe('waitForOutgoingRequest', () => {
     }));
   });
 
-  it('bounds untimed upload cleanup without discarding a complete response', async () => {
+  it.each(['finish-first', 'abort-first'] as const)('preserves upload event order (%s)', async (order) => {
+    const { request, destroy } = pendingRequest();
+    const controller = new AbortController();
+    observeOutgoingRequest(request);
+    const waiting = waitForOutgoingRequest(request, controller.signal);
+    const assertion = order === 'finish-first'
+      ? expect(waiting).resolves.toBeUndefined()
+      : expect(waiting).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+    const finish = () => {
+      Object.defineProperty(request, 'writableFinished', { value: true });
+      request.emit('finish');
+    };
+    if (order === 'finish-first') {
+      finish();
+      controller.abort();
+    } else {
+      controller.abort();
+    }
+    await assertion;
+    expect(destroy).toHaveBeenCalledTimes(order === 'finish-first' ? 0 : 1);
+  });
+
+  it('keeps an untimed upload active after an early response until it finishes', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
     try {
       const { request, destroy } = pendingRequest();
       const timeline: NetworkLogEntry[] = [];
       observeOutgoingRequest(request);
       const waiting = waitForResponseUpload(request, undefined, timeline);
-      await vi.advanceTimersByTimeAsync(UNTIMED_UPLOAD_GRACE_MS - 1);
+      await vi.advanceTimersByTimeAsync(10_000);
       expect(destroy).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
+      Object.defineProperty(request, 'writableFinished', { value: true });
+      request.emit('finish');
       await expect(waiting).resolves.toBeUndefined();
-      expect(destroy).toHaveBeenCalledTimes(1);
-      expect(timeline).toContainEqual(expect.objectContaining({ type: 'error', message: expect.stringContaining('timeout') }));
+      expect(destroy).not.toHaveBeenCalled();
+      expect(timeline).toEqual([]);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();

@@ -177,8 +177,6 @@ export const readResponseBody = async (stream: Readable, request: unknown): Prom
   return Buffer.concat(chunks);
 };
 
-export const UNTIMED_UPLOAD_GRACE_MS = 5000;
-
 export const observeOutgoingRequest = (request: ClientRequest, deadline?: RequestDeadline): Promise<Error | undefined> => {
   if (deadline) {
     outgoingDeadlines.set(request, deadline);
@@ -232,16 +230,29 @@ export const waitForOutgoingRequest = async (
   try {
     // Axios may detach its cancellation listener at response end.
     let error: Error | undefined;
-    try {
-      error = settledUploads.has(request) || request.writableFinished ? await completion :
-        await waitForProxyResolution(() => completion, signal, budget);
-    } catch (failure) {
-      // The generic wait checks the clock at continuation time. For uploads
-      // the observer already classified the terminal event at event time.
-      if (!signal?.aborted && settledUploads.has(request)) {
-        error = await completion;
-      } else {
-        throw failure;
+    if (settledUploads.has(request)) {
+      error = await completion;
+    } else {
+      // Capture cancellation at the event itself rather than after promise
+      // continuation. A finish/error recorded first must retain its outcome.
+      let canceledWhilePending = false;
+      const markCancellation = () => {
+        canceledWhilePending = !settledUploads.has(request);
+      };
+      signal?.addEventListener?.('abort', markCancellation, { once: true });
+      try {
+        if (signal?.aborted) {
+          markCancellation();
+        }
+        error = await waitForProxyResolution(() => completion, signal, budget);
+      } catch (failure) {
+        if (!canceledWhilePending && settledUploads.has(request)) {
+          error = await completion;
+        } else {
+          throw failure;
+        }
+      } finally {
+        signal?.removeEventListener?.('abort', markCancellation);
       }
     }
     // Compare terminal event time before reporting either success or failure.
@@ -269,11 +280,9 @@ export const waitForOutgoingRequest = async (
  */
 export const waitForResponseUpload = async (request: unknown, signal: RequestSignal, timeline?: NetworkLogEntry[]): Promise<void> => {
   try {
-    // An untimed request still needs bounded cleanup after a complete final
-    // response. Do not keep that response hostage to a peer that stopped reading.
-    const deadline = request instanceof ClientRequest
-      ? outgoingDeadlines.get(request) || createRequestDeadline(UNTIMED_UPLOAD_GRACE_MS) : undefined;
-    await waitForOutgoingRequest(request, signal, deadline);
+    // Respect the configured transport deadline. With timeout disabled,
+    // the upload remains cancellable without imposing a new time limit.
+    await waitForOutgoingRequest(request, signal);
   } catch (error) {
     const failure = error as AxiosError;
     const cancelled = failure?.name === 'AbortError' || failure?.name === 'CanceledError' || failure?.code === AxiosError.ERR_CANCELED;

@@ -16,6 +16,11 @@ import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance } from './axios-instance';
 import { MAX_TIMER_DELAY_MS, readResponseBody, waitForOutgoingRequest, waitForResponseUpload } from './request-lifecycle';
 import * as proxyUtils from './proxy-utils';
+import { discoverSystemProxy } from './system-proxy-discovery';
+
+vi.mock('./system-proxy-discovery', () => ({
+  discoverSystemProxy: vi.fn(async () => ({}))
+}));
 import { prepareRequest } from './prepare-request';
 import { createFormData, releaseFormData } from '../../utils/form-data';
 import { setExtensionContext as setPreferencesContext } from '../../store/preferences';
@@ -542,8 +547,41 @@ describe('axios-instance connection log', () => {
       expect(adapter).not.toHaveBeenCalled();
       await expect(instance.get(baseUrl, { adapter })).resolves.toMatchObject({ status: 200 });
       await expect(instance.get(baseUrl, { adapter })).resolves.toMatchObject({ status: 200 });
-      expect(discovery).toHaveBeenCalledTimes(2);
+      expect(discovery).toHaveBeenCalledTimes(3);
       expect(adapter).toHaveBeenCalledTimes(2);
+    } finally {
+      instance.dispose();
+      discovery.mockRestore();
+    }
+  });
+
+  it('selects a manual proxy for a baseURL-only request', async () => {
+    const instance = createAxiosInstance({ proxyMode: 'on', proxyConfig: { hostname: 'manual.test', port: 8080 } });
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await instance.get('', { baseURL: 'http://example.test/', adapter });
+      expect(adapter.mock.calls[0][0].httpAgent.proxy.hostname).toBe('manual.test');
+      await expect(instance.get('relative', { adapter })).rejects.toMatchObject({ code: AxiosError.ERR_INVALID_URL });
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  it('does not reuse a provisional snapshot for a concurrent target', async () => {
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockImplementation(async (target) =>
+      target?.protocol === 'http:'
+        ? { http_proxy: 'http://first-proxy.test:8080', source: 'environment-pending' }
+        : { https_proxy: 'http://secure-proxy.test:8080' });
+    const instance = createAxiosInstance({ proxyMode: 'system' });
+    const plain = vi.fn(createStubAdapter([{ status: 200 }]));
+    const secure = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await Promise.all([
+        instance.get('http://plain.test/', { adapter: plain }),
+        instance.get('https://secure.test/', { adapter: secure })
+      ]);
+      expect(plain.mock.calls[0][0].httpAgent.proxy.hostname).toBe('first-proxy.test');
+      expect(secure.mock.calls[0][0].httpsAgent.proxy.hostname).toBe('secure-proxy.test');
     } finally {
       instance.dispose();
       discovery.mockRestore();
@@ -800,12 +838,12 @@ describe('axios-instance connection log', () => {
     // Override the OS bypass list as well. Keep the real shared environment parser,
     // but exclude OS PAC from the result consumed by this environment-only test.
     vi.stubEnv('no_proxy', 'unrelated.invalid');
-    const discover = proxyUtils.getSystemProxyConfig;
-    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockImplementation(async () => {
-      const { http_proxy, https_proxy, no_proxy } = await discover();
-
-      return { http_proxy, https_proxy, no_proxy, pac_url: null };
-    });
+    vi.mocked(discoverSystemProxy).mockClear();
+    const proxyRequests: string[] = [];
+    const recordProxyRequest = (req: http.IncomingMessage) => {
+      proxyRequests.push(req.url || '');
+    };
+    server.on('request', recordProxyRequest);
     try {
       const proxied = await createAxiosInstance({ proxyMode: 'system' }).request({ url: 'http://api.example.com/ping', method: 'get' });
       (proxied.data as Readable).resume();
@@ -826,16 +864,17 @@ describe('axios-instance connection log', () => {
       const off = await createAxiosInstance({ proxyMode: 'off' }).request({ url: `${baseUrl}/ping`, method: 'get' });
       (off.data as Readable).resume();
       expect(off.status).toBe(200);
+      expect(proxyRequests.filter((url) => url === 'http://api.example.com/ping')).toHaveLength(2);
     } finally {
-      discovery.mockRestore();
+      server.off('request', recordProxyRequest);
       vi.unstubAllEnvs();
     }
   }, 45_000);
 
   it('cancels a request waiting for shared discovery without canceling another request', async () => {
     let finishDiscovery!: (config: proxyUtils.SystemProxyConfig) => void;
-    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockImplementation(() =>
-      new Promise((resolve) => { finishDiscovery = resolve; }));
+    const shared = new Promise<proxyUtils.SystemProxyConfig>((resolve) => { finishDiscovery = resolve; });
+    const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig').mockReturnValue(shared);
     const controller = new AbortController();
     const instance = createAxiosInstance({ proxyMode: 'system' });
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
@@ -847,7 +886,7 @@ describe('axios-instance connection log', () => {
         other,
         Promise.all([
           cancellation,
-          vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(1)).then(() => controller.abort())
+          vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(2)).then(() => controller.abort())
         ]).then(() => {
           expect(adapter).not.toHaveBeenCalled();
           finishDiscovery({});
@@ -855,7 +894,7 @@ describe('axios-instance connection log', () => {
       ]);
       expect(response.status).toBe(200);
       expect(adapter).toHaveBeenCalledTimes(1);
-      expect(discovery).toHaveBeenCalledTimes(1);
+      expect(discovery).toHaveBeenCalledTimes(2);
     } finally {
       controller.abort();
       finishDiscovery?.({});
@@ -980,6 +1019,43 @@ describe('axios-instance connection log', () => {
       await new Promise<void>((resolve) => proxy.close(() => resolve()));
     }
   }, 6000);
+
+  it('does not expose SOCKS credentials in negotiation errors or their causes', async () => {
+    const sockets = new Set<net.Socket>();
+    const proxy = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+      socket.on('error', () => undefined);
+      socket.once('data', () => socket.end(Buffer.from([5, 255])));
+    });
+    let instance: ReturnType<typeof createAxiosInstance> | undefined;
+    const password = 'private-proxy-password';
+    try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      instance = createAxiosInstance({
+        proxyMode: 'on',
+        proxyConfig: { protocol: 'socks5h', hostname: '127.0.0.1',
+          port: (proxy.address() as { port: number }).port,
+          auth: { username: 'proxy-user', password } }
+      });
+      const error = await instance.get('http://example.test/', { timeout: 2000 }).then(
+        () => { throw new Error('Expected SOCKS negotiation failure'); },
+        (failure: AxiosError) => failure
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toHaveProperty('options');
+      expect(error.cause).not.toHaveProperty('options');
+      expect(error.message).not.toContain(password);
+      expect((error.cause as Error | undefined)?.message || '').not.toContain(password);
+    } finally {
+      instance?.dispose();
+      sockets.forEach((socket) => socket.destroy());
+      if (proxy.listening) {
+        await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      }
+    }
+  });
 
   it('preserves authenticated SOCKS5h routing and pooling after a separate handshake is canceled', async () => {
     const sockets = new Set<net.Socket>();

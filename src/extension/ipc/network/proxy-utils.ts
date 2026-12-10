@@ -47,7 +47,7 @@ const { getHttpHttpsAgents } = require('@usebruno/requests') as {
 const SYSTEM_PROXY_TTL_MS = 30_000;
 type SystemProxyEntry = { key: string; expiresAt: number; result: Promise<SystemProxyConfig>; snapshot?: SystemProxyConfig };
 let discovery: SystemProxyEntry | undefined;
-let lastSystem: Pick<SystemProxyConfig, 'pac_url' | 'no_proxy'> | undefined;
+let lastSystem: (Pick<SystemProxyConfig, 'pac_url' | 'no_proxy'> & { bypassMasked: boolean }) | undefined;
 
 const environmentProxy = (values: Array<string | undefined>, protocol: 'http' | 'https'): string | undefined => {
   const value = values.map((candidate) => candidate?.trim()).find(Boolean);
@@ -91,7 +91,11 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
         if (discovery === entry) {
           // Retain only OS-derived data, not a previous environment's bypass
           // list. Removing NO_PROXY must take effect on the very next request.
-          lastSystem = { pac_url: system.pac_url, no_proxy: environment.no_proxy ? undefined : snapshot.no_proxy };
+          lastSystem = {
+            pac_url: system.pac_url,
+            no_proxy: environment.no_proxy ? undefined : snapshot.no_proxy,
+            bypassMasked: Boolean(environment.no_proxy)
+          };
         }
 
         return snapshot;
@@ -111,7 +115,8 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
   // Invalid provisional values must not preempt a valid OS PAC. An expired
   // OS bypass may never grant DIRECT; refresh before using a matching rule.
   const validEndpoint = endpoint && isValidSystemEndpoint(endpoint);
-  const needsOsBypass = target && !environment.no_proxy && matchesSystemBypass(target, lastSystem?.no_proxy);
+  const needsOsBypass = target && !environment.no_proxy &&
+    (lastSystem?.bypassMasked || matchesSystemBypass(target, lastSystem?.no_proxy));
   if (target && validEndpoint && !discovery.snapshot && !lastSystem?.pac_url && !needsOsBypass) {
     return Promise.resolve({
       ...environment,
@@ -240,7 +245,6 @@ const resolvePacProxy = async (
   let worker: Worker | undefined;
   let budget: RequestDeadline | undefined;
   let evaluated = false;
-  let failedScript: ReturnType<typeof getPacScript> | undefined;
   try {
     // Only the download is shared. A caller's timeout/cancellation must not
     // cancel a fetch still needed by other requests, or become a DIRECT route.
@@ -267,14 +271,18 @@ const resolvePacProxy = async (
 
         return;
       }
-      worker.once('message', resolve);
+      worker.once('message', (message: PacWorkerResult) => {
+        // A reported initialization failure is independent of caller cancellation
+        // during cleanup; only the exact failed cache entry may be evicted.
+        if (message.kind === 'initialization-failed' && scriptEntry) {
+          invalidatePacScript(scriptEntry);
+        }
+        resolve(message);
+      });
       worker.once('error', () => resolve({ kind: 'resolution-failed' }));
       worker.once('exit', () => resolve({ kind: 'resolution-failed' }));
     }), signal, budget);
     evaluated = true;
-    if (result.kind === 'initialization-failed' && scriptEntry) {
-      failedScript = scriptEntry;
-    }
     const directive = result.kind === 'directive' ? result.directive : null;
     if (!directive) {
       return undefined;
@@ -310,13 +318,9 @@ const resolvePacProxy = async (
       if (evaluated) {
         // Observe termination even if cancellation wins this final wait.
         await waitForProxyResolution(() => termination, signal, budget);
-        if (failedScript) {
-          invalidatePacScript(failedScript);
-        }
-      } else {
-        // Keep the original evaluation failure and complete owned cleanup.
-        await termination;
       }
+      // On a failed evaluation the original rejection must not wait for
+      // native worker I/O. Termination has already been requested and observed.
     }
   }
 };

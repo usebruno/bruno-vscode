@@ -18,7 +18,7 @@ import { MultipartField, createFormData, formatMultipartData, releaseFormData } 
 import { createConnectionLoggingTransport, sslValidationMessage, type ConnectionLogOptions } from './connection-log';
 import { createRequestDeadline, MAX_TIMER_DELAY_MS, waitForProxyResolution } from './request-lifecycle';
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
-import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute, type ProxyConfig, type SystemProxyConfig } from './proxy-utils';
+import { createRequestAgent, getSystemProxyConfig, resolveProxyRoute, type ProxyConfig } from './proxy-utils';
 
 // Import digest auth helper using require due to type declaration issues in @usebruno/requests
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -173,7 +173,6 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
   const instance = axios.create(config);
   const agents = new Map<string, ReturnType<typeof createRequestAgent>>();
   const multipartForms = new Set<FormData>();
-  let systemProxyConfig: Promise<SystemProxyConfig> | undefined;
 
   const logResponseHeaders = (headers: Record<string, unknown>, elapsedMs: number): void => {
     Object.entries(headers || {}).forEach(([name, value]) => {
@@ -199,7 +198,7 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     // Resolve against the final URL, not the original collection item. The same interceptor
     // also runs on redirects, OAuth token requests and digest authentication retries.
     let target: URL | undefined;
-    if (options.proxyMode !== undefined && requestConfig.url) {
+    if (options.proxyMode !== undefined && (requestConfig.url || requestConfig.baseURL)) {
       try {
         target = new URL(instance.getUri(requestConfig));
       } catch {
@@ -208,20 +207,10 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
       }
     }
     const isNetworkTarget = target && (target.protocol === 'http:' || target.protocol === 'https:');
-    // Discover the system configuration once for this request chain, then resolve each hop.
+    // The discovery service owns the shared cache and evaluates provisional
+    // eligibility for each target, including concurrent requests and redirects.
     const system = isNetworkTarget && proxyMode === 'system'
-      ? await waitForProxyResolution(() => systemProxyConfig ||= getSystemProxyConfig(target).then((snapshot) => {
-          // A provisional environment route must not hide a PAC or a route
-          // for another scheme discovered before a redirect or auth retry.
-          if (snapshot.source === 'environment-pending') {
-            systemProxyConfig = undefined;
-          }
-
-          return snapshot;
-        }, (error) => {
-          systemProxyConfig = undefined;
-          throw error;
-        }), requestConfig.signal, deadline)
+      ? await waitForProxyResolution(() => getSystemProxyConfig(target), requestConfig.signal, deadline)
       : undefined;
     const route = target && isNetworkTarget
       ? await waitForProxyResolution(

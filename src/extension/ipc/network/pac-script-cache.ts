@@ -31,6 +31,15 @@ export const invalidatePacScript = (script: Promise<string | undefined>): void =
 // A timed-out filesystem operation may still occupy a libuv worker. Bound
 // outstanding local operations independently of the evictable script cache.
 const MAX_PENDING_LOCAL_READS = 2;
+
+export class PacLoaderBusyError extends Error {
+  readonly code = 'EBUSY';
+
+  constructor() {
+    super('Local PAC loader is busy; retry the request');
+    this.name = 'PacLoaderBusyError';
+  }
+}
 const localReads = new Map<string, Promise<string | undefined>>();
 
 const readLocalPac = async (source: string, signal: AbortSignal): Promise<string | undefined> => {
@@ -76,7 +85,7 @@ const getLocalPac = (source: string): Promise<string | undefined> => {
     return pending;
   }
   if (localReads.size >= MAX_PENDING_LOCAL_READS) {
-    return Promise.resolve(undefined);
+    return Promise.reject(new PacLoaderBusyError());
   }
 
   const controller = new AbortController();
@@ -196,7 +205,10 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
             response.data.destroy();
           }
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof PacLoaderBusyError) {
+          throw error;
+        }
         // Ordinary PAC download failure retains the desktop DIRECT fallback.
         return undefined;
       } finally {
@@ -212,11 +224,16 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
     }
     cache.delete(oldest);
   }
-  void entry.script.then((script) => {
-    if (script === undefined && cache.get(key) === entry) {
+  const evict = () => {
+    if (cache.get(key) === entry) {
       cache.delete(key);
     }
-  });
+  };
+  void entry.script.then((script) => {
+    if (script === undefined) {
+      evict();
+    }
+  }, evict);
 
   return entry.script;
 };

@@ -93,6 +93,9 @@ describe('proxy routing using the shared requests package', () => {
       vi.stubEnv('no_proxy', 'current.test');
       expect((await getSystemProxyConfig()).no_proxy).toBe('current.test');
       vi.stubEnv('no_proxy', '');
+      const restored = getSystemProxyConfig();
+      expect(getSystemProxyConfig(new URL('http://printer/'))).toBe(restored);
+      expect((await restored).no_proxy).toBe('printer');
 
       vi.stubEnv(httpsKey, 'http://proxy.example:8080/path');
       const invalid = getSystemProxyConfig();
@@ -206,6 +209,7 @@ describe('proxy routing using the shared requests package', () => {
       ['http://child.internal.example.:8080/', '*.internal.example.:8080', true],
       ['http://child.internal.example.:8081/', '*.internal.example.:8080', false],
       ['https://bücher.example./', 'bücher.example.', true],
+       ['http://127.0.0.1/', '*.０．０．１', true],
       ['https://xn--bcher-kva.example/', 'bücher.example', true],
       ['https://bücher.example./', 'xn--bcher-kva.example.', true],
       ['https://child.bücher.example./', '*.bücher.example.', true],
@@ -265,7 +269,7 @@ describe('proxy routing using the shared requests package', () => {
     for (const target of ['http://10.21.1.2/', 'https://[2001:db8:abce::1]/', 'http://192.0.3.5/', 'http://example.test/']) {
       expect((await resolveProxyUrl(new URL(target), 'system', undefined, system))?.hostname).toBe('proxy.example.com');
     }
-    for (const no_proxy of ['10.20.0.0/33', '10.20.0.0/-1', '10.20.0.0/16:80', '[10.20.0.0]/16', 'example.test/0']) {
+    for (const no_proxy of ['10.20.0.0/33', '10.20.0.0/-1', '10.20.0.0/16:80', '[10.20.0.0]/16', 'example.test/0', '[' + ':'.repeat(16_384) + '/64']) {
       expect((await resolveProxyUrl(new URL('http://10.20.1.2'), 'system', undefined, { ...system, no_proxy }))?.hostname)
         .toBe('proxy.example.com');
     }
@@ -485,7 +489,7 @@ describe('proxy routing using the shared requests package', () => {
         failed,
         vi.waitFor(() => expect(workers[first]?.online).toBe(true), { timeout: 2000 })
       ]);
-      expect(workers[first].exited).toBe(true);
+      await vi.waitFor(() => expect(workers[first].exited).toBe(true));
     } finally {
       controller.abort();
       await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));
@@ -534,7 +538,7 @@ describe('proxy routing using the shared requests package', () => {
         vi.waitFor(() => expect(workers.slice(first).find(({ url }) => url === 'http://stalled.test/')?.online).toBe(true), { timeout: 2000 })
           .then(() => controller.abort())
       ]);
-      expect(workers.slice(first).find(({ url }) => url === 'http://stalled.test/')?.exited).toBe(true);
+      await vi.waitFor(() => expect(workers.slice(first).find(({ url }) => url === 'http://stalled.test/')?.exited).toBe(true));
     } finally {
       controller.abort();
       await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));

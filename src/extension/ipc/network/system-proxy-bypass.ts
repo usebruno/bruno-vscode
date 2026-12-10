@@ -11,7 +11,7 @@ interface Address {
 const normalizeAddress = (value: string): Address | undefined => {
   let raw = value;
   if (raw.includes('[') || raw.includes(']')) {
-    if (!/^\[[^\[\]]*:[^\[\]]*\]$/.test(raw)) {
+    if (!raw.startsWith('[') || !raw.endsWith(']') || !raw.includes(':')) {
       return undefined;
     }
     raw = raw.slice(1, -1);
@@ -60,7 +60,15 @@ const normalizeDomain = (value: string): string => {
 
   // Only IDNs need ASCII conversion. Applying it to ASCII numeric strings
   // would reinterpret invalid/single-component exclusions as IPv4 addresses.
-  return /[^\x00-\x7f]/.test(host) ? trimTrailingDots(domainToASCII(host)) : host;
+  if (!/[^\x00-\x7f]/.test(host)) {
+    return host;
+  }
+  // A nonnumeric terminal label prevents WHATWG IPv4 canonicalization of
+  // numeric IDN suffixes (for example fullwidth digits and dot separators).
+  const suffix = '.invalid';
+  const ascii = domainToASCII(host + suffix);
+
+  return ascii.endsWith(suffix) ? trimTrailingDots(ascii.slice(0, -suffix.length)) : '';
 };
 
 const normalizeHost = (value: string): string => {
