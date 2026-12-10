@@ -470,17 +470,20 @@ export function registerSidebarCommands(
   // Paste is hidden until something has been copied in this session.
   void vscode.commands.executeCommand('setContext', HAS_COPIED_ITEM_KEY, false);
 
+  let activeUri: string | undefined;
+
   // Select the row of the request shown in the active editor, so the tree
   // follows the editor the way the webview sidebar highlighted it.
   const selectActiveRequest = async (): Promise<void> => {
     const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
     const uri = input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText ? input.uri : undefined;
 
-    if (!uri || !treeView.visible) {
+    if (!treeView.visible || uri?.toString() === activeUri) {
       return;
     }
 
-    const entity = await provider.findRequestEntity(uri);
+    activeUri = uri?.toString();
+    const entity = uri && await provider.findRequestEntity(uri);
     if (entity) {
       await treeView.reveal(entity, { select: true, focus: false });
     }
