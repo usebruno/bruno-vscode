@@ -250,6 +250,7 @@ describe('PAC download cache', () => {
       expect(releases).toHaveLength(2);
       await vi.advanceTimersByTimeAsync(5000);
       await expect(Promise.all(pending)).resolves.toEqual([undefined, undefined]);
+      await expect(getPacScript(sources[0], {})).rejects.toBeInstanceOf(PacLoaderBusyError);
       await expect(getPacScript(sources[2], {})).rejects.toBeInstanceOf(PacLoaderBusyError);
       expect(open).toHaveBeenCalledTimes(2);
       releases[0]({ bytesRead: 0, buffer: Buffer.alloc(0) });
@@ -262,7 +263,7 @@ describe('PAC download cache', () => {
       await vi.advanceTimersByTimeAsync(0);
       open.mockReset();
       vi.useRealTimers();
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -274,7 +275,7 @@ describe('PAC download cache', () => {
       await writeFile(file, script);
       expect(await getPacScript(pathToFileURL(file).href.replace(/^file:/, 'FILE:'), {})).toBe(script);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 

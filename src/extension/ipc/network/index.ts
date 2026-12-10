@@ -600,7 +600,7 @@ const executeRequest = async (
         // A non-2xx response is still a real HTTP response. Allow the upload
         // to finish before disposal, just as for 2xx. If sending fails after
         // receiving the response, retain the HTTP result and record the failure.
-        await waitForResponseUpload(axiosError.response.request, abortController.signal, timeline, true);
+        await waitForResponseUpload(axiosError.response.request, abortController.signal, timeline);
 
         // The interceptor logs the status line and headers, but cannot read the body without consuming
         // the stream, so it lands in the network log here.

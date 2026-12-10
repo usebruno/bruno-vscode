@@ -2,6 +2,7 @@ import http from 'http';
 import https from 'https';
 import net from 'net';
 import { join } from 'path';
+import { domainToASCII } from 'url';
 import { Worker } from 'worker_threads';
 import { createHash } from 'crypto';
 import type { AxiosRequestConfig } from 'axios';
@@ -156,6 +157,23 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
 // Validate the raw authority before WHATWG URL removes dot segments or normalizes backslashes.
 const isProxyAuthority = (value: string): boolean => /^[^/?#\\\s]+\/?$/.test(value);
 
+// Non-special URL schemes percent-encode Unicode names rather than applying IDNA.
+const normalizeProxyHostname = (url: URL): string => {
+  if (!url.protocol.startsWith('socks') || url.hostname.startsWith('[')) {
+    return url.hostname;
+  }
+  const decoded = decodeURIComponent(url.hostname);
+  if (/[\s/@?#\\%:]/.test(decoded)) {
+    throw new Error('Invalid proxy hostname');
+  }
+  const hostname = domainToASCII(decoded);
+  if (!hostname) {
+    throw new Error('Invalid proxy hostname');
+  }
+
+  return hostname;
+};
+
 const fromSystemUrl = (value: string): ProxyConfig => {
   // getSystemProxy normalizes omitted schemes. Keep this boundary defensive for OS values.
   if (!isProxyAuthority(value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''))) {
@@ -168,7 +186,7 @@ const fromSystemUrl = (value: string): ProxyConfig => {
 
   return {
     protocol: url.protocol.slice(0, -1),
-    hostname: url.hostname,
+    hostname: normalizeProxyHostname(url),
     port: url.port ? Number(url.port) : null,
     auth: { username: decodeURIComponent(url.username), password: decodeURIComponent(url.password) }
   };
@@ -287,6 +305,8 @@ const resolvePacProxy = async (
       if (url.port === '0' || !url.hostname || (url.pathname !== '' && url.pathname !== '/') || url.search || url.hash) {
         return undefined;
       }
+
+      url.hostname = normalizeProxyHostname(url);
 
       return url;
     } catch {

@@ -20,5 +20,7 @@ export const toSystemProxyDisplay = (config: SystemProxyConfig): SystemProxyEnvV
   http_proxy: displayEndpoint(config.http_proxy),
   https_proxy: displayEndpoint(config.https_proxy),
   no_proxy: config.no_proxy ?? undefined,
-  pacConfigured: Boolean(config.pac_url?.trim())
+  pacConfigured: Boolean(config.pac_url?.trim()),
+  // An environment-only fallback cannot establish a confirmed OS snapshot.
+  ...(config.source === 'environment' && { discoveryError: true })
 });

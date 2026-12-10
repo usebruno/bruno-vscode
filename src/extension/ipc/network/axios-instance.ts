@@ -200,28 +200,26 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     let target: URL | undefined;
     if (options.proxyMode !== undefined && (requestConfig.url || requestConfig.baseURL)) {
       try {
-        new URL(instance.getUri({ ...requestConfig, params: null }));
+        target = new URL(instance.getUri({ ...requestConfig, params: null }));
       } catch {
         throw new AxiosError('An absolute request URL or a valid baseURL is required', AxiosError.ERR_INVALID_URL, requestConfig);
       }
-      let serialized: string;
-      try {
-        serialized = instance.getUri(requestConfig);
-      } catch (error) {
-        throw AxiosError.from(error, AxiosError.ERR_BAD_REQUEST, requestConfig);
-      }
-      try {
-        target = new URL(serialized);
-        if (target.protocol === 'http:' || target.protocol === 'https:') {
-          // Dispatch the same serialized URL that PAC sees, including custom
-          // serializer output. Do not append params again in the adapter.
-          requestConfig.url = serialized;
-          requestConfig.baseURL = undefined;
-          requestConfig.params = undefined;
+      if (target.protocol === 'http:' || target.protocol === 'https:') {
+        let serialized: string;
+        try {
+          serialized = instance.getUri(requestConfig);
+        } catch (error) {
+          throw AxiosError.from(error, AxiosError.ERR_BAD_REQUEST, requestConfig);
         }
-      } catch {
-        // Without an absolute target we cannot make an explicit routing decision.
-        throw new AxiosError('An absolute request URL or a valid baseURL is required', AxiosError.ERR_INVALID_URL, requestConfig);
+        try {
+          target = new URL(serialized);
+        } catch {
+          throw new AxiosError('An absolute request URL or a valid baseURL is required', AxiosError.ERR_INVALID_URL, requestConfig);
+        }
+        // Non-network URLs retain Axios's own handling of parameters.
+        requestConfig.url = serialized;
+        requestConfig.baseURL = undefined;
+        requestConfig.params = undefined;
       }
     }
     const isNetworkTarget = target && (target.protocol === 'http:' || target.protocol === 'https:');

@@ -40,7 +40,7 @@ export class PacLoaderBusyError extends Error {
     this.name = 'PacLoaderBusyError';
   }
 }
-const localReads = new Map<string, Promise<string | undefined>>();
+const localReads = new Map<string, { result: Promise<string | undefined>; expiresAt: number }>();
 
 const readLocalPac = async (source: string, signal: AbortSignal): Promise<string | undefined> => {
   // A FIFO can block during open, before a stream observes its abort signal.
@@ -82,21 +82,22 @@ const getLocalPac = (source: string): Promise<string | undefined> => {
   const key = fileURLToPath(source);
   const pending = localReads.get(key);
   if (pending) {
-    return pending;
+    return monotonicNow() >= pending.expiresAt ? Promise.reject(new PacLoaderBusyError()) : pending.result;
   }
   if (localReads.size >= MAX_PENDING_LOCAL_READS) {
     return Promise.reject(new PacLoaderBusyError());
   }
 
   const controller = new AbortController();
-  const deadline = createRequestDeadline(DOWNLOAD_TIMEOUT_MS);
+  const deadline = createRequestDeadline(DOWNLOAD_TIMEOUT_MS)!;
   const operation = readLocalPac(source, controller.signal);
   const result = waitForProxyResolution(() => operation, undefined, deadline)
     .catch((): undefined => undefined)
     .finally(() => controller.abort());
-  localReads.set(key, result);
+  const reservation = { result, expiresAt: deadline.expiresAt };
+  localReads.set(key, reservation);
   const release = () => {
-    if (localReads.get(key) === result) {
+    if (localReads.get(key) === reservation) {
       localReads.delete(key);
     }
   };

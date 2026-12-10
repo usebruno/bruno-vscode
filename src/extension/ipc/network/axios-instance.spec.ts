@@ -1311,9 +1311,12 @@ describe('axios-instance connection log', () => {
     const discovery = vi.spyOn(proxyUtils, 'getSystemProxyConfig');
     const resolution = vi.spyOn(proxyUtils, 'resolveProxyRoute');
     try {
+      const serialize = vi.fn(() => { throw new Error('data URL must not serialize params'); });
       const response = await createAxiosInstance({ proxyMode, proxyConfig: {} }).request({
-        url: 'data:text/plain,hello', method: 'get', responseType: 'text'
+        url: 'data:text/plain,hello', method: 'get', responseType: 'text',
+        params: { unused: 1 }, paramsSerializer: { serialize }
       });
+      expect(serialize).not.toHaveBeenCalled();
       expect(response.status).toBe(200);
       expect(response.data).toBe('hello');
       expect(discovery).not.toHaveBeenCalled();

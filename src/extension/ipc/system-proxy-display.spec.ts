@@ -29,6 +29,12 @@ describe('system proxy display payload', () => {
     });
   });
 
+  it('reports an unconfirmed OS lookup while preserving environment endpoints', () => {
+    expect(toSystemProxyDisplay({ source: 'environment', http_proxy: 'http://proxy.example:8080' }))
+      .toMatchObject({ discoveryError: true, http_proxy: 'http://proxy.example:8080' });
+    expect(toSystemProxyDisplay({ source: 'system' }).discoveryError).toBeUndefined();
+  });
+
   it('reports PAC-only configuration without exposing its URL', () => {
     expect(toSystemProxyDisplay({ pac_url: 'file:///private/proxy.pac' })).toEqual({
       http_proxy: undefined, https_proxy: undefined, no_proxy: undefined, pacConfigured: true

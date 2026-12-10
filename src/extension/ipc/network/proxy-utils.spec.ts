@@ -158,6 +158,10 @@ describe('proxy routing using the shared requests package', () => {
     expect(await resolveProxyRoute(printer, 'system', undefined, system)).toEqual({ kind: 'direct' });
     expect((await resolveProxyRoute(new URL('http://unrelated.test/'), 'system', undefined, system)).kind).toBe('proxy');
     expect((await resolveProxyRoute(printer, 'system', undefined, { ...system, windowsBypass: false })).kind).toBe('proxy');
+    const ipSystem = { ...system, no_proxy: '192.168.*' };
+    expect(await resolveProxyRoute(new URL('http://192.168.1.10/'), 'system', undefined, ipSystem)).toEqual({ kind: 'direct' });
+    expect((await resolveProxyRoute(new URL('http://192.169.1.10/'), 'system', undefined, ipSystem)).kind).toBe('proxy');
+    expect((await resolveProxyRoute(new URL('http://192.168.1.10/'), 'system', undefined, { ...ipSystem, windowsBypass: false })).kind).toBe('proxy');
   });
 
   it('distinguishes no system route from explicit direct routing', async () => {
@@ -405,6 +409,25 @@ describe('proxy routing using the shared requests package', () => {
     });
     expect(result?.href).toBe('socks5h://a%40b:x%3Ay@proxy.example.com:1080');
   });
+
+  it('normalizes Unicode system SOCKS hostnames without losing authentication', async () => {
+    const route = await resolveProxyRoute(new URL('https://example.test'), 'system', undefined,
+      { https_proxy: 'socks5h://a%40b:x%3Ay@bücher.example:1080' });
+    expect(route).toEqual({ kind: 'proxy', url: new URL('socks5h://a%40b:x%3Ay@xn--bcher-kva.example:1080') });
+  });
+
+  it('normalizes Unicode SOCKS PAC hostnames', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-idna-'));
+    try {
+      const pacPath = join(directory, 'proxy.pac');
+      await writeFile(pacPath, 'function FindProxyForURL() { return "SOCKS5 bücher.example:1080"; }');
+      const route = await resolveProxyRoute(new URL('https://example.test'), 'system', undefined,
+        { pac_url: pathToFileURL(pacPath).href }, {}, undefined, createRequestDeadline(8000));
+      expect(route).toEqual({ kind: 'proxy', url: new URL('socks5://xn--bcher-kva.example:1080') });
+    } finally {
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }, 10000);
 
   it('uses unbracketed IPv6 socket hosts without modifying the SOCKS proxy URL', () => {
     for (const target of ['http://example.com', 'https://example.com']) {
@@ -666,8 +689,9 @@ describe('proxy routing using the shared requests package', () => {
       downloads++;
       res.end('function FindProxyForURL(url, host) { return host === "direct.test" ? "DIRECT" : "PROXY proxy.example.com:8080"; }');
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
       const system = { pac_url: 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/proxy.pac' };
       const resolve = (url: string) => resolveProxyUrl(new URL(url), 'system', undefined, system, {}, undefined, createRequestDeadline(8000));
       const [direct, proxied] = await Promise.all([resolve('http://direct.test'), resolve('https://proxied.test')]);
@@ -676,7 +700,9 @@ describe('proxy routing using the shared requests package', () => {
       expect((await resolve('http://another.test'))?.href).toBe('http://proxy.example.com:8080/');
       expect(downloads).toBe(1);
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (server.listening) {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     }
   }, 12000);
 

@@ -316,14 +316,14 @@ export const waitForOutgoingRequest = async (
  * callers must instead use waitForOutgoingRequest: a token must not be
  * persisted when its request upload failed.
  */
-export const ERROR_RESPONSE_UPLOAD_GRACE_MS = 5000;
+export const RESPONSE_UPLOAD_GRACE_MS = 5000;
 
-export const waitForResponseUpload = async (request: unknown, signal: RequestSignal, timeline?: NetworkLogEntry[], errorResponse = false): Promise<void> => {
+export const waitForResponseUpload = async (request: unknown, signal: RequestSignal, timeline?: NetworkLogEntry[]): Promise<void> => {
   try {
-    // Successful untimed uploads retain their unlimited budget. A complete
-    // HTTP rejection must not be withheld indefinitely by a rejected upload.
-    const grace = errorResponse && request instanceof ClientRequest && !outgoingDeadlines.has(request)
-      ? createRequestDeadline(ERROR_RESPONSE_UPLOAD_GRACE_MS) : undefined;
+    // A complete response must not be withheld indefinitely by an unfinished
+    // upload. Timed requests retain their original budget.
+    const grace = request instanceof ClientRequest && !outgoingDeadlines.has(request)
+      ? createRequestDeadline(RESPONSE_UPLOAD_GRACE_MS) : undefined;
     await waitForOutgoingRequest(request, signal, grace);
   } catch (error) {
     const failure = error as AxiosError;

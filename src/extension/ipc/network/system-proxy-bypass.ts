@@ -164,7 +164,7 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null, windows
     }
     // WinINet permits embedded/trailing wildcard patterns. Keep this separate
     // from the environment grammar and avoid backtracking regular expressions.
-    if (windowsBypass && parsed.host.includes('*') && !net.isIP(host) && /^[a-z0-9_.*-]+$/i.test(parsed.host)) {
+    if (windowsBypass && parsed.host.includes('*') && net.isIP(host) !== 6 && /^[a-z0-9_.*-]+$/i.test(parsed.host)) {
       const parts = parsed.host.toLowerCase().split('*');
       const first = parts.shift()!;
       const last = parts.pop() ?? '';

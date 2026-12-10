@@ -3,7 +3,7 @@ import { AxiosError } from 'axios';
 import { PassThrough } from 'stream';
 import { ClientRequest } from 'http';
 import { EventEmitter } from 'events';
-import { createRequestDeadline, MAX_TIMER_DELAY_MS, ERROR_RESPONSE_UPLOAD_GRACE_MS, readResponseBody, observeOutgoingRequest, normalizeResponseBodyError, recordResponseCompletion, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
+import { createRequestDeadline, MAX_TIMER_DELAY_MS, RESPONSE_UPLOAD_GRACE_MS, readResponseBody, observeOutgoingRequest, normalizeResponseBodyError, recordResponseCompletion, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
 import type { NetworkLogEntry } from '@bruno-types';
 
 describe('waitForProxyResolution', () => {
@@ -334,13 +334,13 @@ describe('waitForOutgoingRequest', () => {
     expect(destroy).toHaveBeenCalledTimes(1);
   });
 
-  it('bounds only an untimed rejected upload after a complete error response', async () => {
+  it('bounds an untimed upload after a complete response', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
     try {
       const { request, destroy } = pendingRequest();
       const timeline: NetworkLogEntry[] = [];
-      const waiting = waitForResponseUpload(request, undefined, timeline, true);
-      await vi.advanceTimersByTimeAsync(ERROR_RESPONSE_UPLOAD_GRACE_MS);
+      const waiting = waitForResponseUpload(request, undefined, timeline);
+      await vi.advanceTimersByTimeAsync(RESPONSE_UPLOAD_GRACE_MS);
       await waiting;
       expect(destroy).toHaveBeenCalledTimes(1);
       expect(timeline).toContainEqual(expect.objectContaining({ type: 'error', message: expect.stringContaining('timeout') }));
@@ -349,14 +349,14 @@ describe('waitForOutgoingRequest', () => {
     }
   });
 
-  it('keeps an untimed upload active after an early response until it finishes', async () => {
+  it('allows an untimed upload to finish within the response grace period', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
     try {
       const { request, destroy } = pendingRequest();
       const timeline: NetworkLogEntry[] = [];
       observeOutgoingRequest(request);
       const waiting = waitForResponseUpload(request, undefined, timeline);
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(RESPONSE_UPLOAD_GRACE_MS - 1);
       expect(destroy).not.toHaveBeenCalled();
       Object.defineProperty(request, 'writableFinished', { value: true });
       request.emit('finish');
