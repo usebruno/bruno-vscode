@@ -1,8 +1,9 @@
 import { stripDirtyMarker } from './dirty-marker';
-import { load } from 'js-yaml';
+import { join } from 'path';
+import { Worker } from 'worker_threads';
 
-const { bruToJsonV2 } = require('@usebruno/lang') as {
-  bruToJsonV2: (source: string) => { meta?: { timeout?: string | number } };
+const { hasExplicitZeroTimeout } = require('./parse-timeout-probe.js') as {
+  hasExplicitZeroTimeout: (source: string, format?: string) => boolean;
 };
 
 const {
@@ -35,51 +36,122 @@ interface ParsedRequest {
 // Collection files go through these wrappers so a marker persisted by an older build still
 // parses. See dirty-marker.ts.
 /**
- * The pinned parsers supply zero when an HTTP request has settings but omits
- * timeout. Recover inheritance from the source before the value reaches the
- * request builder; a deliberate numeric zero remains unlimited.
+ * The pinned parsers supply zero when settings omit timeout. Preserve the
+ * user's explicit zero, and distinguish it from the inherited default.
  */
-const restoreOmittedTimeout = (source: string, format: string | undefined, item: any): any => {
-  if (!['http-request', 'graphql-request'].includes(item?.type) || item.settings?.timeout !== 0) {
+const needsTimeoutRecovery = (item: any): boolean =>
+  ['http-request', 'graphql-request'].includes(item?.type) && item.settings?.timeout === 0;
+
+const restoreOmittedTimeout = (format: string | undefined, item: any, explicitZero: boolean): any => {
+  if (explicitZero) {
     return item;
   }
   if (format === 'yml') {
-    const raw = load(source) as { settings?: { timeout?: unknown } } | undefined;
-    if (raw?.settings?.timeout === 0) {
-      return item;
-    }
-    // The filestore serializer materializes an omitted YAML timeout as zero.
-    // Use the explicit inheritance sentinel, which survives serialization.
+    // The shared serializer materializes omission as zero. Keep the sentinel.
     return { ...item, settings: { ...item.settings, timeout: 'inherit' } };
-  } else {
-    // The shared grammar's meta and settings tags accept the same dictionary,
-    // but meta preserves raw keys without defaulting timeout. For this probe
-    // only, move settings into meta and move the original meta out of its way.
-    // Embedded occurrences remain inside their original grammar blocks.
-    // This performs at most one extra full parse, independent of candidate count.
-    const probeSource = source.replace(/\b(meta|settings)(?=[ \t]*\{)/g,
-      (_match, tag: string) => tag === 'settings' ? 'meta' : 'app');
-    const timeout = bruToJsonV2(probeSource).meta?.timeout;
-    if (timeout !== undefined && parseInt(String(timeout), 10) === 0) {
-      return item;
-    }
   }
-
   const { timeout: _omitted, ...settings } = item.settings;
 
   return { ...item, settings };
 };
 
+// The shared worker returns a defaulted item, losing raw timeout presence.
+// Serialize only the exceptional recovery probes on a reusable worker; the
+// normal shared parsing lanes remain unchanged. Retire it when idle.
+const PROBE_WORKER_IDLE_MS = 30_000;
+let probeWorker: Worker | undefined;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+let probeQueue: Promise<void> = Promise.resolve();
+
+const retireWorker = (worker: Worker): void => {
+  if (probeWorker === worker) {
+    probeWorker = undefined;
+    clearTimeout(idleTimer);
+  }
+  void worker.terminate().catch(() => undefined);
+};
+
+const getProbeWorker = (): Worker => {
+  clearTimeout(idleTimer);
+  if (!probeWorker) {
+    const worker = new Worker(join(__dirname, 'parse-timeout-worker.js'));
+    probeWorker = worker;
+    // Also observe infrastructure failures between tasks.
+    worker.on('error', () => {
+      if (probeWorker === worker) probeWorker = undefined;
+    });
+    worker.on('exit', () => {
+      if (probeWorker === worker) probeWorker = undefined;
+    });
+  }
+
+  return probeWorker;
+};
+
+const probeTimeoutViaWorker = (source: string, format?: string): Promise<boolean> => {
+  const result = probeQueue.then(async () => {
+    const worker = getProbeWorker();
+    worker.ref();
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const cleanup = () => {
+          worker.off('message', onMessage);
+          worker.off('error', onError);
+          worker.off('exit', onExit);
+        };
+        const onMessage = (message: { explicitZero?: boolean; error?: string }) => {
+          cleanup();
+          if (typeof message.explicitZero === 'boolean') {
+            resolve(message.explicitZero);
+          } else {
+            reject(new Error(message.error || 'Timeout recovery worker returned no result'));
+          }
+        };
+        const onError = (error: Error) => {
+          cleanup();
+          reject(error);
+        };
+        const onExit = () => onError(new Error('Timeout recovery worker exited before returning a result'));
+        worker.once('message', onMessage);
+        worker.once('error', onError);
+        worker.once('exit', onExit);
+        try {
+          worker.postMessage({ source, format });
+        } catch (error) {
+          onError(error instanceof Error ? error : new Error('Unable to send timeout recovery task'));
+        }
+      });
+    } catch (error) {
+      retireWorker(worker);
+      throw error;
+    } finally {
+      if (probeWorker === worker) {
+        worker.unref();
+        idleTimer = setTimeout(() => retireWorker(worker), PROBE_WORKER_IDLE_MS);
+        idleTimer.unref();
+      }
+    }
+  });
+  probeQueue = result.then(() => undefined, () => undefined);
+
+  return result;
+};
+
 export const parseRequest = (content: string, options?: ParseOptions): any => {
   const source = stripDirtyMarker(content);
+  const item = parseRequestFile(source, options);
+  if (!needsTimeoutRecovery(item)) return item;
 
-  return restoreOmittedTimeout(source, options?.format, parseRequestFile(source, options));
+  return restoreOmittedTimeout(options?.format, item, hasExplicitZeroTimeout(source, options?.format));
 };
 
 export const parseRequestViaWorker = async (content: string, options?: ParseOptions): Promise<any> => {
   const source = stripDirtyMarker(content);
+  const item = await parseRequestFileViaWorker(source, options);
+  if (!needsTimeoutRecovery(item)) return item;
 
-  return restoreOmittedTimeout(source, options?.format, await parseRequestFileViaWorker(source, options));
+  // Never reparse a full document on the extension host after the shared worker.
+  return restoreOmittedTimeout(options?.format, item, await probeTimeoutViaWorker(source, options?.format));
 };
 
 export const parseCollection = (content: string, options?: ParseOptions): any =>
