@@ -503,13 +503,20 @@ describe('logConnection', () => {
     }
   });
 
-  it('does not abort once the upload and response headers have finished', () => {
+  it.each([true, false])('keeps the deadline until the response body settles (complete=%s)', (complete) => {
     vi.useFakeTimers();
     const recorder = createRecorder();
     const transport = createConnectionLoggingTransport({ log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 1_000 });
     const responded = createClientRequest({}, { destroy: vi.fn(), writableFinished: true });
-    const httpSpy = vi.spyOn(http, 'request').mockImplementation(((_options: unknown, callback: () => void) => {
-      setTimeout(callback, 10);
+    const response = new EventEmitter() as unknown as http.IncomingMessage;
+    const httpSpy = vi.spyOn(http, 'request').mockImplementation(((_options: unknown, callback: (response: http.IncomingMessage) => void) => {
+      setTimeout(() => {
+        callback(response);
+        if (complete) {
+          response.emit('end');
+        }
+      }, 10);
+
       return responded;
     }) as never);
 
@@ -517,7 +524,11 @@ describe('logConnection', () => {
       transport.request({ protocol: 'http:', host: 'slow.invalid', port: 80, path: '/' });
       vi.advanceTimersByTime(2_000);
 
-      expect(responded.destroy).not.toHaveBeenCalled();
+      if (complete) {
+        expect(responded.destroy).not.toHaveBeenCalled();
+      } else {
+        expect(responded.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      }
     } finally {
       httpSpy.mockRestore();
       vi.useRealTimers();

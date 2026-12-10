@@ -147,8 +147,9 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
         const deadline = monotonicNow() + DOWNLOAD_TIMEOUT_MS;
         // Bound file reads, DNS, connection establishment, response body and redirects.
         const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
-        if (source.startsWith('file://')) {
-          return await getLocalPac(source);
+        let url = new URL(source);
+        if (url.protocol === 'file:') {
+          return await getLocalPac(url.href);
         }
         // An HTTP PAC source can redirect to HTTPS. Configure trust before
         // the first request so every HTTPS hop uses the same policy.
@@ -163,7 +164,6 @@ export const getPacScript = (source: string, tlsOptions: https.AgentOptions): Pr
               ? https.request({ ...options, ...trust }, callback)
               : http.request(options, callback)
         };
-        let url = new URL(source);
         for (let redirects = 0; ; redirects++) {
           if (url.protocol !== 'http:' && url.protocol !== 'https:') {
             return undefined;

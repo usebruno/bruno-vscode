@@ -75,9 +75,8 @@ describe('proxy routing using the shared requests package', () => {
       let finishDiscovery!: (snapshot: { no_proxy: string }) => void;
       vi.mocked(discoverSystemProxy).mockImplementationOnce(() => new Promise((resolve) => { finishDiscovery = resolve; }));
       const first = getSystemProxyConfig();
-      const provisional = getSystemProxyConfig(new URL('https://example.test'));
-      expect(provisional).not.toBe(first);
-      expect(await provisional).toMatchObject({ https_proxy: 'https://secure.example:8443', source: 'environment-pending' });
+      expect(getSystemProxyConfig(new URL('https://example.test'))).toBe(first);
+      expect(getSystemProxyConfig(new URL('http://printer/'))).toBe(first);
       expect(getSystemProxyConfig()).toBe(first);
       finishDiscovery({ no_proxy: 'printer' });
       let system = await first;
@@ -86,7 +85,7 @@ describe('proxy routing using the shared requests package', () => {
       expect(system.https_proxy).toBe('https://secure.example:8443');
       expect(system.no_proxy).toBe('printer');
 
-      vi.stubEnv('no_proxy', '   ');
+      vi.stubEnv('no_proxy', ' , ;  ');
       const refreshed = getSystemProxyConfig();
       expect(getSystemProxyConfig(new URL('http://printer/'))).toBe(refreshed);
       expect((await refreshed).no_proxy).toBe('printer');
@@ -136,6 +135,22 @@ describe('proxy routing using the shared requests package', () => {
       vi.unstubAllEnvs();
     }
   }, 60_000);
+
+  it('does not discard a known PAC on an environment-only discovery failure', async () => {
+    const discover = vi.mocked(discoverSystemProxy);
+    try {
+      vi.stubEnv('http_proxy', 'http://first.test:8080');
+      discover.mockResolvedValueOnce({ pac_url: 'https://pac.test/proxy.pac', source: 'system' });
+      expect((await getSystemProxyConfig()).pac_url).toBe('https://pac.test/proxy.pac');
+      vi.stubEnv('http_proxy', 'http://next.test:8080');
+      discover.mockResolvedValueOnce({ source: 'environment' });
+      await expect(getSystemProxyConfig(new URL('http://example.test'))).rejects.toThrow('discovery failed');
+      discover.mockResolvedValueOnce({ source: 'system', pac_url: null });
+      expect((await getSystemProxyConfig()).pac_url).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('distinguishes no system route from explicit direct routing', async () => {
     const target = new URL('https://example.test');

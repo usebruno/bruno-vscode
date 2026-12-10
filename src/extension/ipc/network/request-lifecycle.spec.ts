@@ -314,9 +314,10 @@ describe('waitForOutgoingRequest', () => {
       controller.abort();
     } else {
       controller.abort();
+      finish();
     }
     await assertion;
-    expect(destroy).toHaveBeenCalledTimes(order === 'finish-first' ? 0 : 1);
+    expect(destroy).not.toHaveBeenCalled();
   });
 
   it('keeps an untimed upload active after an early response until it finishes', async () => {

@@ -45,16 +45,9 @@ const { getHttpHttpsAgents } = require('@usebruno/requests') as {
 };
 
 const SYSTEM_PROXY_TTL_MS = 30_000;
-type SystemProxyEntry = {
-  key: string;
-  expiresAt: number;
-  result: Promise<SystemProxyConfig>;
-  snapshot?: SystemProxyConfig;
-  bypassMasked: boolean;
-  requiresOsBypass: boolean;
-};
+type SystemProxyEntry = { key: string; expiresAt: number; result: Promise<SystemProxyConfig> };
 let discovery: SystemProxyEntry | undefined;
-let lastSystem: (Pick<SystemProxyConfig, 'pac_url' | 'no_proxy'> & { bypassMasked: boolean }) | undefined;
+let knownPac: string | null | undefined;
 
 const environmentProxy = (values: Array<string | undefined>, protocol: 'http' | 'https'): string | undefined => {
   const value = values.map((candidate) => candidate?.trim()).find(Boolean);
@@ -65,13 +58,11 @@ const environmentProxy = (values: Array<string | undefined>, protocol: 'http' | 
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : protocol + '://' + value;
 };
 
-/**
- * UI callers await the complete shared snapshot. A request with a usable
- * environment endpoint need not wait for a cold OS lookup: use that explicit
- * configuration provisionally until discovery completes. Never override a
- * previously discovered PAC with this shortcut. Re-evaluate on the next hop.
- */
-export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> => {
+const environmentBypass = (...values: Array<string | undefined>): string | undefined =>
+  values.map((value) => value?.split(/[,;\s]+/).filter(Boolean).join(',')).find(Boolean);
+
+/** Share only complete discovery results; a provisional route cannot establish OS policy. */
+export const getSystemProxyConfig = (_target?: URL): Promise<SystemProxyConfig> => {
   const { http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY } = process.env;
   const key = createHash('sha256').update(JSON.stringify([
     http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY
@@ -79,36 +70,31 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
   const environment = {
     http_proxy: environmentProxy([http_proxy, HTTP_PROXY, all_proxy, ALL_PROXY], 'http'),
     https_proxy: environmentProxy([https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY], 'https'),
-    no_proxy: no_proxy?.trim() || NO_PROXY?.trim()
+    no_proxy: environmentBypass(no_proxy, NO_PROXY)
   };
   if (!discovery || discovery.key !== key || discovery.expiresAt <= monotonicNow()) {
     const entry: SystemProxyEntry = {
       key, expiresAt: Infinity,
-      bypassMasked: Boolean(environment.no_proxy),
-      requiresOsBypass: !environment.no_proxy && Boolean(discovery?.bypassMasked || discovery?.requiresOsBypass || lastSystem?.bypassMasked),
       result: discoverSystemProxy().then((system) => {
-        // The shared resolver merges the untrimmed environment before OS
-        // settings. Correct that result without mutating process.env.
+        // The shared resolver returns source=environment on OS lookup failure.
+        // Never interpret that fallback as confirmation that a known PAC was removed.
+        if (system.source === 'environment' && knownPac) {
+          throw new Error('System proxy discovery failed; retry to refresh PAC configuration');
+        }
         const snapshot = {
           ...system,
           http_proxy: environment.http_proxy || (http_proxy || HTTP_PROXY || all_proxy || ALL_PROXY ? null : system.http_proxy),
           https_proxy: environment.https_proxy || (https_proxy || HTTPS_PROXY || all_proxy || ALL_PROXY ? null : system.https_proxy),
           no_proxy: environment.no_proxy || system.no_proxy?.trim()
         };
-        entry.snapshot = snapshot;
-        entry.expiresAt = monotonicNow() + SYSTEM_PROXY_TTL_MS;
-        if (discovery === entry) {
-          // Retain only OS-derived data, not a previous environment's bypass
-          // list. Removing NO_PROXY must take effect on the very next request.
-          lastSystem = {
-            pac_url: system.pac_url,
-            no_proxy: environment.no_proxy ? undefined : snapshot.no_proxy,
-            bypassMasked: Boolean(environment.no_proxy)
-          };
+        // An environment-only fallback is retryable, even without a known PAC.
+        entry.expiresAt = system.source === 'environment' ? 0 : monotonicNow() + SYSTEM_PROXY_TTL_MS;
+        if (discovery === entry && system.source !== 'environment') {
+          knownPac = system.pac_url;
         }
 
         return snapshot;
-      }, (error) => {
+      }).catch((error) => {
         if (discovery === entry) {
           discovery = undefined;
         }
@@ -116,22 +102,7 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
       })
     };
     discovery = entry;
-    // A request may take the provisional path; observe discovery rejection
-    // even if nobody awaits the refresh.
     void entry.result.catch((): undefined => undefined);
-  }
-  const endpoint = target?.protocol === 'https:' ? environment.https_proxy : environment.http_proxy;
-  // Invalid provisional values must not preempt a valid OS PAC. An expired
-  // OS bypass may never grant DIRECT; refresh before using a matching rule.
-  const validEndpoint = endpoint && isValidSystemEndpoint(endpoint);
-  const needsOsBypass = target && !environment.no_proxy &&
-    (discovery.requiresOsBypass || lastSystem?.bypassMasked || matchesSystemBypass(target, lastSystem?.no_proxy));
-  if (target && validEndpoint && !discovery.snapshot && !lastSystem?.pac_url && !needsOsBypass) {
-    return Promise.resolve({
-      ...environment,
-      no_proxy: environment.no_proxy,
-      source: 'environment-pending'
-    });
   }
 
   return discovery.result;

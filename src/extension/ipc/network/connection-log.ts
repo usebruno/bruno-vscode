@@ -236,21 +236,32 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     };
     const deadline = options.deadline || createRequestDeadline(options.timeout, options.timeoutPolicy);
     const onResponse = (response: http.IncomingMessage) => {
-      // A response can arrive while an upload is still blocked on backpressure.
-      // Keep the existing deadline until both sending and response headers finish.
+      // The deadline covers the entire exchange, not just response headers.
+      // Keep it active until both the response and upload have settled.
       if (deadline && requestTimeLeft(deadline) <= 0) {
         clearRequestTimeout?.();
-        request.destroy(requestTimeoutError(deadline.timeout, deadline.policy));
+        const error = requestTimeoutError(deadline.timeout, deadline.policy);
+        recordResponseTeardownTimeout(request, error);
+        request.destroy(error);
         response.destroy();
 
         return;
       }
-      if (request.writableFinished) {
-        clearRequestTimeout?.();
-      } else {
-        request.once('finish', () => clearRequestTimeout?.());
+      let responseEnded = response.readableEnded;
+      const clearIfComplete = () => {
+        if (responseEnded && request.writableFinished) {
+          clearRequestTimeout?.();
+        }
+      };
+      response.once('end', () => {
+        responseEnded = true;
+        clearIfComplete();
+      });
+      if (!request.writableFinished) {
+        request.once('finish', clearIfComplete);
         preserveOutgoingBackpressure(request, response);
       }
+      clearIfComplete();
       callback?.(response);
     };
     // VS Code may replace the supplied agent in its patched http(s).request. Bypass that

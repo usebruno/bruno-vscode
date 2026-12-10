@@ -555,6 +555,20 @@ describe('axios-instance connection log', () => {
     }
   });
 
+  it('serializes parameters once for both routing and dispatch', async () => {
+    const instance = createAxiosInstance({ proxyMode: 'off' });
+    const serialize = vi.fn(() => 'nonce=one');
+    const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
+    try {
+      await instance.get('/ping', { baseURL: 'http://example.test', params: { nonce: 'one' }, paramsSerializer: { serialize }, adapter });
+      expect(serialize).toHaveBeenCalledTimes(1);
+      expect(adapter.mock.calls[0][0].url).toBe('http://example.test/ping?nonce=one');
+      expect(adapter.mock.calls[0][0].params).toBeUndefined();
+    } finally {
+      instance.dispose();
+    }
+  });
+
   it('selects a manual proxy for a baseURL-only request', async () => {
     const instance = createAxiosInstance({ proxyMode: 'on', proxyConfig: { hostname: 'manual.test', port: 8080 } });
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
@@ -880,13 +894,17 @@ describe('axios-instance connection log', () => {
     const adapter = vi.fn(createStubAdapter([{ status: 200 }]));
     try {
       const canceled = instance.request({ url: 'http://example.com', signal: controller.signal, adapter });
-      const cancellation = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      let settled = false;
+      const cancellation = expect(canceled).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED }).then(() => { settled = true; });
       const other = instance.request({ url: 'http://example.com', adapter });
       const [response] = await Promise.all([
         other,
         Promise.all([
-          cancellation,
-          vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(2)).then(() => controller.abort())
+          vi.waitFor(() => expect(discovery).toHaveBeenCalledTimes(2)).then(async () => {
+            controller.abort();
+            await vi.waitFor(() => expect(settled).toBe(true), { timeout: 1000 });
+            await cancellation;
+          })
         ]).then(() => {
           expect(adapter).not.toHaveBeenCalled();
           finishDiscovery({});

@@ -232,6 +232,7 @@ describe('PAC download cache', () => {
   });
 
   it('rejects a saturated local loader and retries after a slot is released', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-saturated-'));
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
     const open = vi.mocked(fsPromises.open).mockClear();
     const releases: Array<(value: { bytesRead: number; buffer: Buffer }) => void> = [];
@@ -242,7 +243,6 @@ describe('PAC download cache', () => {
       close
     }) as unknown as Awaited<ReturnType<typeof fsPromises.open>>;
     open.mockResolvedValueOnce(handle()).mockResolvedValueOnce(handle());
-    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-saturated-'));
     const sources = ['a', 'b', 'c'].map((name) => pathToFileURL(join(directory, name)).href);
     try {
       const pending = sources.slice(0, 2).map((source) => getPacScript(source, {}));
@@ -262,6 +262,18 @@ describe('PAC download cache', () => {
       await vi.advanceTimersByTimeAsync(0);
       open.mockReset();
       vi.useRealTimers();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('loads a local PAC with an uppercase URL scheme', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-scheme-'));
+    try {
+      const file = join(directory, 'proxy.pac');
+      const script = 'function FindProxyForURL() { return "DIRECT"; }';
+      await writeFile(file, script);
+      expect(await getPacScript(pathToFileURL(file).href.replace(/^file:/, 'FILE:'), {})).toBe(script);
+    } finally {
       await rm(directory, { recursive: true, force: true });
     }
   });

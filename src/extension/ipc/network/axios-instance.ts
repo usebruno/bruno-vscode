@@ -200,7 +200,15 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): ManagedAxiosIn
     let target: URL | undefined;
     if (options.proxyMode !== undefined && (requestConfig.url || requestConfig.baseURL)) {
       try {
-        target = new URL(instance.getUri(requestConfig));
+        const serialized = instance.getUri(requestConfig);
+        target = new URL(serialized);
+        if (target.protocol === 'http:' || target.protocol === 'https:') {
+          // Dispatch the same serialized URL that PAC sees, including custom
+          // serializer output. Do not append params again in the adapter.
+          requestConfig.url = serialized;
+          requestConfig.baseURL = undefined;
+          requestConfig.params = undefined;
+        }
       } catch {
         // Without an absolute target we cannot make an explicit routing decision.
         throw new AxiosError('An absolute request URL or a valid baseURL is required', AxiosError.ERR_INVALID_URL, requestConfig);

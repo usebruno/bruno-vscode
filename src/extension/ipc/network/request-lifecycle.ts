@@ -164,14 +164,39 @@ export const normalizeResponseBodyError = (request: unknown, error: unknown): un
   return error;
 };
 /** Consume a complete body, retaining the actual timeout on transport teardown. */
-export const readResponseBody = async (stream: Readable, request: unknown): Promise<Buffer> => {
+export const readResponseBody = async (stream: Readable, request: unknown, signal?: RequestSignal): Promise<Buffer> => {
   const chunks: Buffer[] = [];
-  try {
+  const cancellation = new CanceledError();
+  let canceled = false;
+  const abort = () => {
+    if (stream.readableEnded) {
+      return;
+    }
+    canceled = true;
+    stream.destroy(cancellation);
+    if (request instanceof ClientRequest && !request.destroyed) {
+      request.destroy(cancellation);
+    }
+  };
+  // Attach the iterator before destruction so its error handler owns abort.
+  const reading = (async () => {
     for await (const chunk of stream) {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
+  })();
+  signal?.addEventListener?.('abort', abort, { once: true });
+  try {
+    if (signal?.aborted) {
+      abort();
+    }
+    await reading;
+    if (canceled) {
+      throw cancellation;
+    }
   } catch (error) {
-    throw normalizeResponseBodyError(request, error);
+    throw canceled ? cancellation : normalizeResponseBodyError(request, error);
+  } finally {
+    signal?.removeEventListener?.('abort', abort);
   }
 
   return Buffer.concat(chunks);
@@ -278,11 +303,15 @@ export const waitForOutgoingRequest = async (
  * callers must instead use waitForOutgoingRequest: a token must not be
  * persisted when its request upload failed.
  */
-export const waitForResponseUpload = async (request: unknown, signal: RequestSignal, timeline?: NetworkLogEntry[]): Promise<void> => {
+export const ERROR_RESPONSE_UPLOAD_GRACE_MS = 5000;
+
+export const waitForResponseUpload = async (request: unknown, signal: RequestSignal, timeline?: NetworkLogEntry[], errorResponse = false): Promise<void> => {
   try {
-    // Respect the configured transport deadline. With timeout disabled,
-    // the upload remains cancellable without imposing a new time limit.
-    await waitForOutgoingRequest(request, signal);
+    // Successful untimed uploads retain their unlimited budget. A complete
+    // HTTP rejection must not be withheld indefinitely by a rejected upload.
+    const grace = errorResponse && request instanceof ClientRequest && !outgoingDeadlines.has(request)
+      ? createRequestDeadline(ERROR_RESPONSE_UPLOAD_GRACE_MS) : undefined;
+    await waitForOutgoingRequest(request, signal, grace);
   } catch (error) {
     const failure = error as AxiosError;
     const cancelled = failure?.name === 'AbortError' || failure?.name === 'CanceledError' || failure?.code === AxiosError.ERR_CANCELED;

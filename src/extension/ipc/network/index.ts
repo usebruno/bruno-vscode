@@ -522,7 +522,7 @@ const executeRequest = async (
     });
 
     // Node's http module automatically decompresses gzip/deflate/brotli
-    const rawBuffer = await readResponseBody(response.data as Readable, response.request);
+    const rawBuffer = await readResponseBody(response.data as Readable, response.request, abortController.signal);
     await waitForResponseUpload(response.request, abortController.signal, timeline);
     const responseSize = rawBuffer.length;
 
@@ -577,7 +577,7 @@ const executeRequest = async (
       let responseBodyRead = true;
       if (axiosError.response.data) {
         try {
-          errorRawBuffer = await readResponseBody(axiosError.response.data as Readable, axiosError.response.request);
+          errorRawBuffer = await readResponseBody(axiosError.response.data as Readable, axiosError.response.request, abortController.signal);
           errorSize = errorRawBuffer.length;
           const contentType = responseHeaders['content-type'] || '';
           const parsed = parseDataFromResponse(
@@ -600,7 +600,7 @@ const executeRequest = async (
         // A non-2xx response is still a real HTTP response. Allow the upload
         // to finish before disposal, just as for 2xx. If sending fails after
         // receiving the response, retain the HTTP result and record the failure.
-        await waitForResponseUpload(axiosError.response.request, abortController.signal, timeline);
+        await waitForResponseUpload(axiosError.response.request, abortController.signal, timeline, true);
 
         // The interceptor logs the status line and headers, but cannot read the body without consuming
         // the stream, so it lands in the network log here.
