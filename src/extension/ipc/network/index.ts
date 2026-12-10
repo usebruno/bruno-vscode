@@ -18,13 +18,14 @@ import { resolveAwsV4Credentials, addAwsV4Interceptor, AwsV4Config } from './aws
 import { saveCancelToken, deleteCancelToken, cancelTokens } from '../../utils/cancel-token';
 import { cookiesStore } from '../../store/cookies';
 import { getCookieStringForUrl, saveCookies } from '../../utils/cookies';
-import { createFormData, formatMultipartData } from '../../utils/form-data';
+import { createFormData, formatMultipartData, releaseFormData } from '../../utils/form-data';
 import { readFileBody, getSelectedFileBodyEntry, DEFAULT_FILE_BODY_CONTENT_TYPE } from '../../utils/file-body';
 import { safeStringifyJSON } from '../../utils/common';
 import { getPreferences, preferencesUtil } from '../../store/preferences';
 import { getProcessEnvVars } from '../../store/process-env';
 import { getRuntimeVariables, setRuntimeVariables } from '../../store/runtime-variables';
 import { getCertsAndProxyConfig } from './cert-utils';
+import { readResponseBody, waitForResponseUpload } from './request-lifecycle';
 import {
   getEnvVars,
   getTreePathFromCollectionToItem,
@@ -52,7 +53,7 @@ import {
   OnFailHandler,
   OAuth2CredentialRequest
 } from '../../utils/script-runner';
-import { RequestCancelledError } from '../../utils/errors';
+import { RequestCancelledError, toScriptNetworkError } from '../../utils/errors';
 import { registerWsEventHandlers } from './ws-event-handlers';
 import { registerGrpcEventHandlers } from './grpc-event-handlers';
 
@@ -81,24 +82,6 @@ const getJsSandboxRuntime = (collection: Record<string, unknown>): string => {
 
   // default runtime is `quickjs`
   return 'quickjs';
-};
-
-const promisifyStream = async (stream: Readable): Promise<Buffer> => {
-  const chunks: Buffer[] = [];
-
-  return new Promise((resolve, reject) => {
-    stream.on('data', (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-
-    stream.on('end', () => {
-      resolve(Buffer.concat(chunks));
-    });
-
-    stream.on('error', (err) => {
-      reject(err);
-    });
-  });
 };
 
 /**
@@ -248,7 +231,7 @@ const handleNetworkFailure = async (
 ): Promise<void> => {
   const networkError = networkErrors.get(result);
   if (networkError && result.error) {
-    result.error = await runOnFailHandler(scriptRequest, networkError, result.error, scriptContext);
+    result.error = await runOnFailHandler(scriptRequest, toScriptNetworkError(networkError, result.error), result.error, scriptContext);
   }
 };
 
@@ -318,6 +301,14 @@ interface RunFolderContext {
 
 const runningFolders = new Map<string, RunFolderContext>();
 
+const normalizeRequestFailure = (error: unknown): unknown => {
+  if ((error as Error)?.name === 'AbortError' || (error as Error)?.name === 'CanceledError') {
+    return new RequestCancelledError(error);
+  }
+
+  return error;
+};
+
 const executeRequest = async (
   request: BrunoRequest,
   context: RequestContext,
@@ -326,6 +317,8 @@ const executeRequest = async (
   const startTime = Date.now();
   const timeline: NetworkLogEntry[] = [];
   let requestSent: RequestSent | undefined;
+  let axiosInstance: ReturnType<typeof createAxiosInstance> | undefined;
+  let multipartForm: ReturnType<typeof createFormData> | undefined;
 
   const cancelTokenUid = context.cancelTokenUid || uuidv4();
   const existingController = cancelTokens[cancelTokenUid];
@@ -422,9 +415,9 @@ const executeRequest = async (
         value: f.value,
         contentType: f.contentType
       }));
-      const formData = createFormData(multipartFields, context.collectionPath);
-      preparedRequest.data = formData;
-      const formHeaders = formData.getHeaders();
+      multipartForm = createFormData(multipartFields, context.collectionPath);
+      preparedRequest.data = multipartForm;
+      const formHeaders = multipartForm.getHeaders();
       preparedRequest.headers = { ...preparedRequest.headers, ...formHeaders };
       (preparedRequest as unknown as { _originalMultipartData?: unknown })._originalMultipartData = multipartFields;
       (preparedRequest as unknown as { collectionPath?: string }).collectionPath = context.collectionPath;
@@ -454,7 +447,7 @@ const executeRequest = async (
     }
 
     const axiosOptions: AxiosInstanceOptions = {
-      timeout: request.timeout || request.settings?.timeout || preferences?.request?.timeout || 0,
+      timeout: preparedRequest.timeout ?? request.settings?.timeout ?? preferences?.request?.timeout ?? 0,
       ...axiosOptionsFromCertsAndProxyConfig(certsAndProxyConfig),
       requestMaxRedirects,
       digestConfig: request.digestConfig,
@@ -506,7 +499,7 @@ const executeRequest = async (
 
     requestSent = buildRequestSnapshot(preparedRequest);
 
-    const axiosInstance = createAxiosInstance(axiosOptions);
+    axiosInstance = createAxiosInstance(axiosOptions);
 
     if (request.awsv4config) {
       request.awsv4config = await resolveAwsV4Credentials(request);
@@ -517,15 +510,7 @@ const executeRequest = async (
 
     preparedRequest.signal = abortController.signal;
 
-    let response: AxiosResponse;
-    try {
-      response = await axiosInstance.request(preparedRequest);
-    } catch (error) {
-      if ((error as Error).name === 'AbortError' || (error as Error).name === 'CanceledError') {
-        throw new RequestCancelledError(error);
-      }
-      throw error;
-    }
+    const response: AxiosResponse = await axiosInstance.request(preparedRequest);
 
     const responseHeaders: Record<string, string> = {};
     Object.entries(response.headers).forEach(([key, value]) => {
@@ -537,7 +522,8 @@ const executeRequest = async (
     });
 
     // Node's http module automatically decompresses gzip/deflate/brotli
-    const rawBuffer = await promisifyStream(response.data as Readable);
+    const rawBuffer = await readResponseBody(response.data as Readable, response.request, abortController.signal);
+    await waitForResponseUpload(response.request, abortController.signal, timeline);
     const responseSize = rawBuffer.length;
 
     const responseContentType = responseHeaders['content-type'] || '';
@@ -570,9 +556,9 @@ const executeRequest = async (
     };
 
     return result;
-  } catch (error) {
-    const axiosError = error as AxiosError;
-    const duration = Date.now() - startTime;
+  } catch (caught) {
+    let error = normalizeRequestFailure(caught);
+    let axiosError = error as AxiosError;
 
     // If we have a response (4xx, 5xx), return it as a valid response
     // This matches bruno-electron behavior - error responses are shown as data, not as errors
@@ -588,9 +574,10 @@ const executeRequest = async (
       let errorDataString = '';
       let errorRawBuffer: Buffer = Buffer.alloc(0);
       let errorSize = 0;
+      let responseBodyRead = true;
       if (axiosError.response.data) {
         try {
-          errorRawBuffer = await promisifyStream(axiosError.response.data as Readable);
+          errorRawBuffer = await readResponseBody(axiosError.response.data as Readable, axiosError.response.request, abortController.signal);
           errorSize = errorRawBuffer.length;
           const contentType = responseHeaders['content-type'] || '';
           const parsed = parseDataFromResponse(
@@ -600,34 +587,42 @@ const executeRequest = async (
           );
           errorData = parsed.data;
           errorDataString = parsed.dataBuffer;
-        } catch {
-          // Stream already consumed or not available
-          errorData = null;
-          errorDataString = '';
-          errorRawBuffer = Buffer.alloc(0);
+        } catch (bodyError) {
+          // An incomplete HTTP response is a transport failure, not a complete
+          // HTTP result. Preserve a timeout that caused the stream teardown.
+          responseBodyRead = false;
+          error = normalizeRequestFailure(bodyError);
+          axiosError = error as AxiosError;
         }
       }
 
-      // The interceptor logs the status line and headers, but cannot read the body without consuming
-      // the stream, so it lands in the network log here.
-      if (errorRawBuffer.length) {
-        timeline.push({ timestamp: new Date(), type: 'error', message: safeStringifyJSON(errorRawBuffer.toString()) });
-      }
+      if (responseBodyRead) {
+        // A non-2xx response is still a real HTTP response. Allow the upload
+        // to finish before disposal, just as for 2xx. If sending fails after
+        // receiving the response, retain the HTTP result and record the failure.
+        await waitForResponseUpload(axiosError.response.request, abortController.signal, timeline);
 
-      // Don't include 'error' property - this is a valid HTTP response with data
-      // The status code (e.g. 400, 500) indicates the error, but the response body should be shown
-      return {
-        status: axiosError.response.status,
-        statusText: axiosError.response.statusText,
-        headers: responseHeaders,
-        data: errorData,
-        dataBuffer: errorDataString,
-        rawBuffer: errorRawBuffer,
-        size: errorSize,
-        duration,
-        timeline,
-        requestSent
-      };
+        // The interceptor logs the status line and headers, but cannot read the body without consuming
+        // the stream, so it lands in the network log here.
+        if (errorRawBuffer.length) {
+          timeline.push({ timestamp: new Date(), type: 'error', message: safeStringifyJSON(errorRawBuffer.toString()) });
+        }
+
+        // Don't include 'error' property - this is a valid HTTP response with data
+        // The status code (e.g. 400, 500) indicates the error, but the response body should be shown
+        return {
+          status: axiosError.response.status,
+          statusText: axiosError.response.statusText,
+          headers: responseHeaders,
+          data: errorData,
+          dataBuffer: errorDataString,
+          rawBuffer: errorRawBuffer,
+          size: errorSize,
+          duration: Date.now() - startTime,
+          timeline,
+          requestSent
+        };
+      }
     }
 
     // Network error or other failure
@@ -641,7 +636,7 @@ const executeRequest = async (
       dataBuffer: '',
       rawBuffer: Buffer.alloc(0),
       size: 0,
-      duration,
+      duration: Date.now() - startTime,
       timeline,
       requestSent,
       error: errorMessage
@@ -652,6 +647,9 @@ const executeRequest = async (
 
     return networkErrorResult;
   } finally {
+    axiosInstance?.dispose();
+    // Also cover failures before Axios is created or its interceptor runs.
+    releaseFormData(multipartForm);
     if (!existingController) {
       deleteCancelToken(cancelTokenUid);
     }

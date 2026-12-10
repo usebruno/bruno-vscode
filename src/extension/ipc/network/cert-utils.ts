@@ -7,6 +7,12 @@ import { get } from 'lodash';
 import { preferencesUtil } from '../../store/preferences';
 import { getBrunoConfig } from '../../store/bruno-config';
 import { interpolateString, InterpolationOptions } from './interpolate-string';
+import type { ProxyConfig } from './proxy-utils';
+
+// The shared converter handles legacy collection proxy/auth settings.
+const { transformProxyConfig } = require('@usebruno/requests') as {
+  transformProxyConfig: (config: object) => object;
+};
 
 interface Collection {
   promptVariables?: Record<string, string>;
@@ -35,17 +41,6 @@ interface HttpsAgentFields {
   key?: Buffer;
   pfx?: Buffer;
   passphrase?: string;
-}
-
-interface ProxyConfig {
-  protocol?: string;
-  hostname?: string;
-  port?: number;
-  auth?: {
-    username?: string;
-    password?: string;
-  };
-  bypassProxy?: string[];
 }
 
 interface CertsAndProxyConfigParams {
@@ -289,7 +284,15 @@ const getCertsAndProxyConfig = async ({
   let proxyMode: 'off' | 'on' | 'system' = 'off';
   let proxyConfig: ProxyConfig = {};
 
-  const collectionProxyConfig = get(brunoConfig, 'proxy', {}) as {
+  const collectionProxy = get(brunoConfig, 'proxy', {});
+  // The shared legacy converter calls proxy.hasOwnProperty('enabled').
+  // Forward only supported own fields so arbitrary JSON properties cannot
+  // shadow that method. Keep legacy enabled separate from modern disabled.
+  const collectionProxyFields = ['enabled', 'disabled', 'inherit', 'config', 'protocol', 'hostname', 'port', 'auth', 'bypassProxy'];
+  const supportedProxy = collectionProxy && typeof collectionProxy === 'object'
+    ? Object.fromEntries(Object.entries(collectionProxy).filter(([name]) => collectionProxyFields.includes(name)))
+    : {};
+  const collectionProxyConfig = transformProxyConfig(supportedProxy) as {
     disabled?: boolean;
     inherit?: boolean;
     config?: ProxyConfig;

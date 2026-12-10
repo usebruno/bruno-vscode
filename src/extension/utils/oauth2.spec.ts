@@ -1,5 +1,8 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
+import http from 'http';
+import { once } from 'events';
+import { preferencesUtil } from '../store/preferences';
 import {
   isTokenExpired,
   applyAdditionalParameters,
@@ -7,7 +10,9 @@ import {
   generateCodeChallenge,
   placeOAuth2Token,
   getOAuth2TokenUsingClientCredentials,
-  getOAuth2TokenUsingPasswordCredentials
+  getOAuth2TokenUsingPasswordCredentials,
+  refreshOauth2Token,
+  oauth2Store
 } from './oauth2';
 
 /**
@@ -661,5 +666,246 @@ describe('OAuth2 Helper - TLS and proxy settings', () => {
     });
 
     expect(getCapturedConfig().httpsAgent.options.rejectUnauthorized).toBe(true);
+  });
+});
+
+describe('OAuth2 token upload lifecycle', () => {
+  test.each([0, 3_000_000_000])('uses a Node-safe finite token timeout for preference %d', async (preference) => {
+    const originalAdapter = axios.defaults.adapter;
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(preference);
+    const { adapter, getCapturedConfig } = createMockAdapter();
+    axios.defaults.adapter = adapter;
+    try {
+      const result = await getOAuth2TokenUsingClientCredentials({
+        request: { oauth2: { grantType: 'client_credentials',
+          accessTokenUrl: 'https://auth.example.com/token', clientId: 'id' } },
+        collectionUid: 'timeout-default', forceFetch: true
+      });
+      expect(result.credentials?.access_token).toBe('test-token');
+      const limit = preference === 0 ? 30_000 : 2_147_483_647;
+      expect(getCapturedConfig().timeout).toBeLessThanOrEqual(limit);
+      expect(getCapturedConfig().timeout).toBeGreaterThan(limit - 1000);
+    } finally {
+      axios.defaults.adapter = originalAdapter;
+      configuredTimeout.mockRestore();
+    }
+  });
+
+  test('bounds the complete response even when the token server keeps sending bytes', async () => {
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1000);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    let sent = 0;
+    let clientDisconnected = false;
+    const local = http.createServer((req, res) => {
+      req.resume();
+      req.once('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.write('{"access_token":"');
+        interval = setInterval(() => {
+          sent++;
+          res.write('a');
+        }, 50);
+        res.once('close', () => {
+          clearInterval(interval);
+        });
+      });
+    });
+    local.on('connection', (socket) => {
+      socket.once('close', () => { clientDisconnected = true; });
+    });
+    try {
+      local.listen(0, '127.0.0.1');
+      await once(local, 'listening');
+      const result = await getOAuth2TokenUsingClientCredentials({
+        request: { oauth2: { grantType: 'client_credentials',
+          accessTokenUrl: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/token',
+          clientId: 'id' } },
+        collectionUid: 'trickled-token', forceFetch: true
+      });
+      expect(sent).toBeGreaterThan(0);
+      expect(result.credentials).toBeNull();
+      expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+      await vi.waitFor(() => expect(clientDisconnected).toBe(true), { timeout: 2000 });
+    } finally {
+      clearInterval(interval);
+      configuredTimeout.mockRestore();
+      local.closeAllConnections();
+      await new Promise<void>((resolve) => local.close(() => resolve()));
+    }
+  }, 5000);
+
+  test('bounds certificate and proxy discovery before token dispatch', async () => {
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(100);
+    const originalAdapter = axios.defaults.adapter;
+    const adapter = vi.fn(createMockAdapter().adapter);
+    axios.defaults.adapter = adapter;
+    try {
+      const result = await getOAuth2TokenUsingClientCredentials({
+        request: { oauth2: { grantType: 'client_credentials',
+          accessTokenUrl: 'https://auth.example.com/token', clientId: 'id' } },
+        collectionUid: 'stalled-token-discovery', forceFetch: true,
+        resolveCertsAndProxyConfig: () => new Promise(() => {})
+      });
+      expect(result.credentials).toBeNull();
+      expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+      expect(adapter).not.toHaveBeenCalled();
+    } finally {
+      axios.defaults.adapter = originalAdapter;
+      configuredTimeout.mockRestore();
+    }
+  });
+
+  test.each([200, 400])('keeps the correct refresh result after an early %i response and upload timeout', async (status) => {
+    const configuredTimeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1500);
+    const read = vi.spyOn(oauth2Store, 'getCredentialsForCollection').mockReturnValue({
+      access_token: 'old-access', refresh_token: 'a'.repeat(16 * 1024 * 1024)
+    });
+    const clear = vi.spyOn(oauth2Store, 'clearCredentialsForCollection').mockReturnValue(undefined);
+    const update = vi.spyOn(oauth2Store, 'updateCredentialsForCollection').mockReturnValue(undefined);
+    const sockets = new Set<import('net').Socket>();
+    let responded = false;
+    let incoming: http.IncomingMessage | undefined;
+    const local = http.createServer((req, res) => {
+      incoming = req;
+      req.once('data', () => {
+        req.pause();
+        responded = true;
+        const body = JSON.stringify(status === 200 ? { access_token: 'must-not-persist' } : { error: 'invalid_grant' });
+        res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Connection: 'keep-alive' });
+        res.end(body);
+      });
+    });
+    local.on('connection', (socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+    try {
+      local.listen(0, '127.0.0.1');
+      await once(local, 'listening');
+      const result = await refreshOauth2Token({
+        requestCopy: { oauth2: {
+          accessTokenUrl: 'http://127.0.0.1:' + (local.address() as { port: number }).port + '/token',
+          clientId: 'id' } },
+        collectionUid: 'early-token-' + status
+      });
+      expect(responded).toBe(true);
+      expect(result.credentials).toBeNull();
+      expect(update).not.toHaveBeenCalled();
+      expect(clear).toHaveBeenCalledTimes(status === 400 ? 1 : 0);
+      expect(result.debugInfo?.data[0]).toMatchObject(status === 400
+        ? { response: { status: 400, data: { error: 'invalid_grant' } } }
+        : { response: { statusText: AxiosError.ECONNABORTED } });
+      // Allow the peer to consume buffered TCP data and observe the client's
+      // close; do not destroy server-side sockets before checking client cleanup.
+      incoming?.resume();
+      await vi.waitFor(() => expect(sockets.size).toBe(0), { timeout: 3000 });
+    } finally {
+      configuredTimeout.mockRestore();
+      read.mockRestore();
+      clear.mockRestore();
+      update.mockRestore();
+      sockets.forEach((socket) => socket.destroy());
+      await new Promise<void>((resolve) => local.close(() => resolve()));
+    }
+  }, 10000);
+});
+
+describe('OAuth2 refresh credential lifecycle', () => {
+  test.each(['timeout', 'temporarily_unavailable', 'invalid_grant', 'success'] as const)(
+    'handles refresh outcome %s without discarding credentials on transient failure', async (outcome) => {
+      const previous = { access_token: 'old-access', refresh_token: 'old-refresh' };
+      const replacement = { access_token: 'new-access', refresh_token: 'new-refresh' };
+      const originalAdapter = axios.defaults.adapter;
+      const timeout = vi.spyOn(preferencesUtil, 'getRequestTimeout').mockReturnValue(1000);
+      const read = vi.spyOn(oauth2Store, 'getCredentialsForCollection').mockReturnValue(previous);
+      const clear = vi.spyOn(oauth2Store, 'clearCredentialsForCollection').mockReturnValue(undefined);
+      const update = vi.spyOn(oauth2Store, 'updateCredentialsForCollection').mockReturnValue(undefined);
+      try {
+        axios.defaults.adapter = async (config) => {
+          if (outcome === 'timeout') {
+            throw new AxiosError('token timeout', AxiosError.ECONNABORTED, config);
+          }
+          const response = {
+            status: outcome === 'success' ? 200 : 400,
+            statusText: outcome === 'success' ? 'OK' : 'Bad Request',
+            headers: { 'content-type': 'application/json' },
+            config,
+            data: Buffer.from(JSON.stringify(outcome === 'success' ? replacement : { error: outcome }))
+          };
+          if (outcome !== 'success') {
+            throw new AxiosError('token request failed', AxiosError.ERR_BAD_REQUEST, config, undefined, response);
+          }
+
+          return response;
+        };
+        const result = await refreshOauth2Token({
+          requestCopy: { oauth2: { accessTokenUrl: 'https://auth.example.com/token', clientId: 'id' } },
+          collectionUid: 'refresh-lifecycle'
+        });
+        if (outcome === 'success') {
+          expect(result.credentials).toEqual(replacement);
+          expect(update).toHaveBeenCalledWith(expect.objectContaining({
+            credentials: expect.objectContaining(replacement)
+          }));
+        } else {
+          expect(result.credentials).toBeNull();
+          expect(update).not.toHaveBeenCalled();
+        }
+        expect(clear).toHaveBeenCalledTimes(outcome === 'invalid_grant' ? 1 : 0);
+        if (outcome !== 'success') {
+          expect(result.credentialsRetained).toBe(outcome !== 'invalid_grant');
+        }
+        if (outcome === 'timeout') {
+          expect(result.debugInfo?.data[0]).toMatchObject({ response: { statusText: AxiosError.ECONNABORTED } });
+        }
+      } finally {
+        axios.defaults.adapter = originalAdapter;
+        timeout.mockRestore();
+        read.mockRestore();
+        clear.mockRestore();
+        update.mockRestore();
+      }
+    }
+  );
+
+  test.each([true, false])('keeps refresh failure distinct from fresh grant (auto-fetch=%s)', async (autoFetchToken) => {
+    const previous = { access_token: 'expired', refresh_token: 'retained', expires_in: 1, created_at: 1 };
+    const replacement = { access_token: 'new-access', refresh_token: 'new-refresh' };
+    const originalAdapter = axios.defaults.adapter;
+    const read = vi.spyOn(oauth2Store, 'getCredentialsForCollection').mockReturnValue(previous);
+    const clear = vi.spyOn(oauth2Store, 'clearCredentialsForCollection').mockReturnValue(undefined);
+    const update = vi.spyOn(oauth2Store, 'updateCredentialsForCollection').mockReturnValue(undefined);
+    const adapter = vi.fn(async (config) => {
+      const refresh = String(config.data).includes('grant_type=refresh_token');
+      const response = {
+        status: refresh ? 400 : 200,
+        statusText: refresh ? 'Bad Request' : 'OK',
+        headers: { 'content-type': 'application/json' },
+        config,
+        data: Buffer.from(JSON.stringify(refresh ? { error: 'invalid_request' } : replacement))
+      };
+      if (refresh) {
+        throw new AxiosError('refresh failed', AxiosError.ERR_BAD_REQUEST, config, undefined, response);
+      }
+
+      return response;
+    });
+    try {
+      axios.defaults.adapter = adapter;
+      const result = await getOAuth2TokenUsingClientCredentials({
+        collectionUid: 'automatic-refresh-fallback',
+        request: { oauth2: { grantType: 'client_credentials', accessTokenUrl: 'https://auth.example.com/token',
+          clientId: 'id', autoRefreshToken: true, autoFetchToken } }
+      });
+      expect(adapter).toHaveBeenCalledTimes(autoFetchToken ? 2 : 1);
+      expect(result.credentials).toEqual(autoFetchToken ? replacement : null);
+      expect(clear).not.toHaveBeenCalled();
+      expect(update).toHaveBeenCalledTimes(autoFetchToken ? 1 : 0);
+    } finally {
+      axios.defaults.adapter = originalAdapter;
+      read.mockRestore();
+      clear.mockRestore();
+      update.mockRestore();
+    }
   });
 });

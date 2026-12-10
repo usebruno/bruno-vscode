@@ -9,6 +9,7 @@ import { saveCollectionSettings } from 'providers/ReduxStore/slices/collections/
 import { get } from 'lodash';
 import toast from 'react-hot-toast';
 import Button from 'ui/Button';
+import { proxyPortSchema } from '../../Preferences/ProxySettings/proxy-port-schema';
 
 interface ProxySettingsProps {
   collection: React.ReactNode;
@@ -95,7 +96,13 @@ const ProxySettings = ({
     }));
   };
 
-  const handleSave = () => dispatch(saveCollectionSettings(collection.uid));
+  const handleSave = () => {
+    if (currentProxyConfig.inherit === false && !currentProxyConfig.disabled && !proxyPortSchema.isValidSync(currentProxyConfig.config?.port)) {
+      toast.error('Specify port between 1 and 65535');
+      return;
+    }
+    dispatch(saveCollectionSettings(collection.uid));
+  };
 
   const handleEnabledChange = (e: any) => {
     const value = e.target.value;
@@ -336,7 +343,11 @@ const ProxySettings = ({
                 autoCapitalize="off"
                 spellCheck="false"
                 onChange={handlePortChange}
-                value={currentProxyConfig.config?.port || ''}
+                value={currentProxyConfig.config?.port ?? ''}
+                min={1}
+                max={65535}
+                step={1}
+                aria-invalid={!proxyPortSchema.isValidSync(currentProxyConfig.config?.port)}
               />
             </div>
             <div className="mb-3 flex items-center">

@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter, once } from 'events';
 import http from 'http';
 import https from 'https';
 import type { ClientRequest } from 'http';
 import type { NetworkLogEntry } from '@bruno-types';
 import { AxiosError } from 'axios';
 import { createConnectionLoggingTransport, logConnection, logRequestHeaders } from './connection-log';
+import { createRequestDeadline } from './request-lifecycle';
+import { createRequestAgent } from './proxy-utils';
+import { proxyTestTls } from './proxy-test-tls.fixture';
 
 const PROXY_MODE_MESSAGE = 'Proxy mode: off';
 
@@ -123,6 +126,78 @@ describe('logConnection', () => {
     expect(recorder.messages()).toContain('SSL certificate verification skipped (rejectUnauthorized: false).');
   });
 
+  it('logs TLS diagnostics for a fresh tunnel and cleans up its listeners', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest({}, { reusedSocket: false });
+    const socket = createConnectingSocket({
+      connecting: false,
+      encrypted: true,
+      remoteAddress: '127.0.0.1',
+      remotePort: 8080,
+      authorized: false,
+      getProtocol: () => 'TLSv1.3',
+      getCipher: () => ({ name: 'TLS_AES_128_GCM_SHA256', version: 'TLSv1.3' }),
+      getPeerCertificate: () => ({ subject: { CN: 'api.example.com' } })
+    });
+    logConnection(request, { host: 'proxy.local', port: 8080, isHttps: true }, {
+      log: recorder.log, proxyModeMessage: 'Proxy mode: on', useExplicitAgent: true, proxyEndpoint: { host: 'proxy.local', port: 8080 }
+    });
+    request.emit('socket', socket);
+    expect(recorder.messages().slice(0, 2)).toEqual([
+      'SSL validation: enabled',
+      'Connected to proxy.local (127.0.0.1) port 8080'
+    ]);
+    // For explicit routes, Trying is emitted by the agent before socket assignment.
+    expect(recorder.messages()).not.toContain('Trying proxy.local:8080...');
+    expect(recorder.messages().some((message) => message.startsWith('ALPN: offers'))).toBe(false);
+    expect(recorder.messages()).toContain('CA Certificates: 0 root, 0 system, 0 extra, 0 custom');
+    expect(socket.listenerCount('secureConnect')).toBe(1);
+    socket.emit('secureConnect');
+    expect(recorder.messages()).toContain(' subject: CN=api.example.com');
+    request.emit('close');
+    expect(socket.listenerCount('secureConnect')).toBe(0);
+    expect(socket.listenerCount('error')).toBe(0);
+  });
+
+  it('does not log a late TLS handshake after the tunnel request closes', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest({}, { reusedSocket: false });
+    const socket = createConnectingSocket({
+      connecting: false, encrypted: true, authorized: false,
+      remoteAddress: '127.0.0.1', remotePort: 8080,
+      getProtocol: () => 'TLSv1.3',
+      getPeerCertificate: () => ({ subject: { CN: 'api.example.com' } })
+    });
+    logConnection(request, { host: 'proxy.local', port: 8080, isHttps: true }, {
+      log: recorder.log, proxyModeMessage: 'Proxy mode: on', useExplicitAgent: true, proxyEndpoint: { host: 'proxy.local', port: 8080 }
+    });
+    request.emit('socket', socket);
+    expect(socket.listenerCount('secureConnect')).toBe(1);
+    const beforeClose = recorder.messages();
+    request.emit('close');
+    expect(socket.listenerCount('secureConnect')).toBe(0);
+    expect(socket.listenerCount('error')).toBe(0);
+    socket.emit('secureConnect');
+    expect(recorder.messages()).toEqual(beforeClose);
+  });
+
+  it('logs a tunnel that completed its TLS handshake before socket assignment', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest({}, { reusedSocket: false });
+    const socket = createConnectingSocket({
+      connecting: false, encrypted: true, authorized: true,
+      getProtocol: () => 'TLSv1.3',
+      getCipher: () => ({ name: 'TLS_AES_128_GCM_SHA256', version: 'TLSv1.3' }),
+      getPeerCertificate: () => ({ subject: { CN: 'api.example.com' } })
+    });
+    logConnection(request, { host: 'proxy.local', port: 8080, isHttps: true }, {
+      log: recorder.log, proxyModeMessage: 'Proxy mode: on', useExplicitAgent: true, proxyEndpoint: { host: 'proxy.local', port: 8080 }
+    });
+    request.emit('socket', socket);
+    expect(recorder.messages()).toContain('SSL certificate verify ok.');
+    request.emit('close');
+  });
+
   it('logs only the connection for a plain http request', () => {
     const recorder = createRecorder();
     const request = new EventEmitter() as unknown as ClientRequest;
@@ -148,6 +223,102 @@ describe('logConnection', () => {
     request.emit('socket', Object.assign(new EventEmitter(), { connecting: false }));
 
     expect(recorder.messages()).toEqual([]);
+  });
+
+  it('does not log a fresh connection when the transport reuses an HTTP or HTTPS proxy socket', () => {
+    for (const protocol of ['http:', 'https:']) {
+      const recorder = createRecorder();
+      const request = createClientRequest();
+      const socket = createConnectingSocket({
+        connecting: false, encrypted: protocol === 'https:',
+        remoteAddress: '127.0.0.1', remotePort: 8080
+      });
+      const requestSpy = vi.spyOn(protocol === 'https:' ? https : http, 'request').mockReturnValue(request);
+      try {
+        const transport = createConnectionLoggingTransport({
+          log: recorder.log, proxyModeMessage: 'Proxy mode: on',
+          proxyEndpoint: { host: 'proxy.local', port: 8080 }
+        });
+        transport.request({ protocol, host: 'api.example.com', path: '/x' });
+        // Reuse is decided by the agent, not at transport creation.
+        request.reusedSocket = true;
+        request.emit('socket', socket);
+        expect(recorder.messages().filter((message) => /^(Trying |Connected to |ALPN:|CA Certificates:|SSL connection)/.test(message))).toEqual([]);
+        expect(socket.listenerCount('secureConnect')).toBe(0);
+        expect(socket.listenerCount('error')).toBe(0);
+      } finally {
+        requestSpy.mockRestore();
+      }
+    }
+  });
+
+  it('reports negotiated TLS for a real explicit HTTPS forward proxy', async () => {
+    const recorder = createRecorder();
+    const proxy = https.createServer(proxyTestTls, (req, res) => {
+      req.resume();
+      res.end('ok');
+    });
+    let agent: http.Agent | undefined;
+    try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      const port = (proxy.address() as { port: number }).port;
+      agent = createRequestAgent(new URL('http://api.example.com/x'),
+        new URL('https://127.0.0.1:' + port), { rejectUnauthorized: false });
+      const hostRequest = vi.spyOn(http, 'request');
+      try {
+        const transport = createConnectionLoggingTransport({
+          log: recorder.log, proxyModeMessage: 'Proxy mode: on', useExplicitAgent: true,
+          tlsOptions: { rejectUnauthorized: false },
+          proxyEndpoint: { host: '127.0.0.1', port, secure: true },
+          forwardProxyOrigin: 'http://api.example.com'
+        });
+        await new Promise<void>((resolve, reject) => {
+          const request = transport.request({ protocol: 'http:', host: 'api.example.com', path: '/x', agent }, (response) => {
+            response.on('error', reject);
+            response.on('end', resolve);
+            response.resume();
+          });
+          request.on('error', reject);
+          request.end();
+        });
+        expect(hostRequest).not.toHaveBeenCalled();
+        expect(recorder.messages()).toContain('TLS peer: HTTPS proxy');
+        expect(recorder.messages()).toContain('Trying 127.0.0.1:' + port + '...');
+        expect(recorder.messages().some((message) => message.startsWith('ALPN: offers'))).toBe(false);
+        expect(recorder.messages()).toContain('ALPN: server accepted None');
+        expect(recorder.messages()).toContain('SSL validation: disabled');
+        expect(recorder.messages().some((message) => /^SSL connection using TLS/.test(message))).toBe(true);
+      } finally {
+        hostRequest.mockRestore();
+      }
+    } finally {
+      agent?.destroy();
+      proxy.closeAllConnections?.();
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  });
+
+  it('logs a fresh, already-connected HTTP proxy socket exactly once', () => {
+    const recorder = createRecorder();
+    const request = createClientRequest({}, { reusedSocket: false });
+    const requestSpy = vi.spyOn(http, 'request').mockReturnValue(request);
+    try {
+      const transport = createConnectionLoggingTransport({
+        log: recorder.log, proxyModeMessage: 'Proxy mode: on',
+        proxyEndpoint: { host: 'proxy.local', port: 8080 }
+      });
+      transport.request({ protocol: 'http:', host: 'api.example.com', path: '/x' });
+      request.emit('socket', createConnectingSocket({
+        connecting: false, remoteAddress: '127.0.0.1', remotePort: 8080
+      }));
+      expect(recorder.messages().filter((message) => /^(Trying |Connected to )/.test(message))).toEqual([
+        'Trying proxy.local:8080...',
+        'Connected to proxy.local (127.0.0.1) port 8080'
+      ]);
+    } finally {
+      requestSpy.mockRestore();
+    }
   });
 
   it('sends over the module the request options ask for, not the one the URL implies', () => {
@@ -213,13 +384,139 @@ describe('logConnection', () => {
     }
   });
 
-  it('does not abort once the response has started', () => {
+  it('does not expire a long transport timeout at 1ms', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const recorder = createRecorder();
+    const timeout = 2_147_483_647 + 100;
+    const transport = createConnectionLoggingTransport({ log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout });
+    const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
+    const httpSpy = vi.spyOn(http, 'request').mockReturnValue(stalled);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/' });
+      await vi.advanceTimersByTimeAsync(2_147_483_647);
+      expect(stalled.destroy).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(stalled.destroy).toHaveBeenCalledTimes(1);
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+    } finally {
+      httpSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not extend the deadline by time spent constructing the request', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
+    const recorder = createRecorder();
+    const transport = createConnectionLoggingTransport({
+      log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100,
+      deadline: createRequestDeadline(100)
+    });
+    const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
+    const httpSpy = vi.spyOn(http, 'request').mockImplementation((() => {
+      vi.advanceTimersByTime(75);
+
+      return stalled;
+    }) as never);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/' });
+      vi.advanceTimersByTime(24);
+      expect(stalled.destroy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(stalled.destroy).toHaveBeenCalledTimes(1);
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+    } finally {
+      httpSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('delivers an expired construction budget without arming a timer', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
+    const recorder = createRecorder();
+    const transport = createConnectionLoggingTransport({
+      log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100,
+      deadline: createRequestDeadline(100)
+    });
+    const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
+    const httpSpy = vi.spyOn(http, 'request').mockImplementation((() => {
+      vi.advanceTimersByTime(101);
+
+      return stalled;
+    }) as never);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/' });
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      httpSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the configured timeout code and message in the transport timer', async () => {
+    vi.useFakeTimers();
+    const recorder = createRecorder();
+    const transport = createConnectionLoggingTransport({
+      log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100,
+      timeoutPolicy: { timeoutErrorMessage: 'custom timeout', transitional: { clarifyTimeoutError: true } }
+    });
+    const stalled = createClientRequest({}, { destroy: vi.fn() }) as unknown as ClientRequest & { destroy: Mock };
+    const httpSpy = vi.spyOn(http, 'request').mockReturnValue(stalled);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/' });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({
+        code: AxiosError.ETIMEDOUT, message: 'custom timeout'
+      }));
+    } finally {
+      httpSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])('rejects late response headers before the timeout callback (upload finished=%s)', (writableFinished) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const recorder = createRecorder();
+    const transport = createConnectionLoggingTransport({ log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 100 });
+    const request = createClientRequest({}, { destroy: vi.fn(), writableFinished });
+    const response = { destroy: vi.fn() } as unknown as http.IncomingMessage;
+    const callback = vi.fn();
+    let deliver!: (response: http.IncomingMessage) => void;
+    const httpSpy = vi.spyOn(http, 'request').mockImplementation(((_options: unknown, cb: typeof deliver) => {
+      deliver = cb;
+
+      return request;
+    }) as never);
+    try {
+      transport.request({ protocol: 'http:', host: 'example.test' }, callback);
+      clock.mockReturnValue(101);
+      deliver(response);
+      expect(request.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      expect(response.destroy).toHaveBeenCalledTimes(1);
+      expect(callback).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      httpSpy.mockRestore();
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])('keeps the deadline until the response body settles (complete=%s)', (complete) => {
     vi.useFakeTimers();
     const recorder = createRecorder();
     const transport = createConnectionLoggingTransport({ log: recorder.log, proxyModeMessage: PROXY_MODE_MESSAGE, timeout: 1_000 });
-    const responded = createClientRequest({}, { destroy: vi.fn() });
-    const httpSpy = vi.spyOn(http, 'request').mockImplementation(((_options: unknown, callback: () => void) => {
-      setTimeout(callback, 10);
+    const responded = createClientRequest({}, { destroy: vi.fn(), writableFinished: true });
+    const response = new EventEmitter() as unknown as http.IncomingMessage;
+    const httpSpy = vi.spyOn(http, 'request').mockImplementation(((_options: unknown, callback: (response: http.IncomingMessage) => void) => {
+      setTimeout(() => {
+        callback(response);
+        if (complete) {
+          response.emit('end');
+        }
+      }, 10);
+
       return responded;
     }) as never);
 
@@ -227,7 +524,11 @@ describe('logConnection', () => {
       transport.request({ protocol: 'http:', host: 'slow.invalid', port: 80, path: '/' });
       vi.advanceTimersByTime(2_000);
 
-      expect(responded.destroy).not.toHaveBeenCalled();
+      if (complete) {
+        expect(responded.destroy).not.toHaveBeenCalled();
+      } else {
+        expect(responded.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      }
     } finally {
       httpSpy.mockRestore();
       vi.useRealTimers();

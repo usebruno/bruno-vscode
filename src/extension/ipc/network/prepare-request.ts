@@ -310,7 +310,8 @@ const prepareRequest = (brunoRequest: BrunoRequest): PreparedRequest => {
     url: brunoRequest.url,
     method: brunoRequest.method.toLowerCase(),
     headers,
-    timeout: brunoRequest.timeout || 0
+    // Omission inherits the instance timeout; an explicit zero disables it.
+    ...(brunoRequest.timeout != null && { timeout: brunoRequest.timeout })
   };
 
   // If so, use it directly instead of rebuilding from body

@@ -1,10 +1,13 @@
-import { AxiosError, AxiosRequestConfig, ResponseType } from 'axios';
+import { AxiosError, AxiosRequestConfig, AxiosResponse, ResponseType } from 'axios';
 import crypto from 'crypto';
 import qs from 'qs';
 import Oauth2Store from '../store/oauth2';
 import { createAxiosInstance, axiosOptionsFromCertsAndProxyConfig } from '../ipc/network/axios-instance';
+import { createRequestDeadline, remainingRequestTime, requestTimeoutError, waitForOutgoingRequest, waitForProxyResolution } from '../ipc/network/request-lifecycle';
+import { preferencesUtil } from '../store/preferences';
 import type { CertsAndProxyConfigResult } from '../ipc/network/cert-utils';
-import type { OAuth2, OAuthAdditionalParameter } from '@bruno-types/common/auth';
+import type { OAuth2, OAuthAdditionalParameter, OAuth2TokenResult } from '@bruno-types/common/auth';
+export type { OAuth2TokenResult } from '@bruno-types/common/auth';
 import {
   getOAuth2AuthorizationCode,
   getOAuth2ImplicitToken,
@@ -12,18 +15,13 @@ import {
 } from '../ipc/network/authorize-user-in-system-browser';
 
 const BRUNO_OAUTH2_CALLBACK_URL = 'https://oauth.usebruno.com/vscode/callback';
+// Token acquisition is a prerequisite for other requests; never wait forever.
+const DEFAULT_TOKEN_REQUEST_TIMEOUT_MS = 30_000;
+// Node timers above this signed 32-bit limit fire after 1ms instead.
+const MAX_TOKEN_REQUEST_TIMEOUT_MS = 2_147_483_647;
 
 const oauth2Store = new Oauth2Store();
 
-
-export interface OAuth2TokenResult {
-  collectionUid: string;
-  url: string;
-  credentials: Record<string, unknown> | null;
-  credentialsId: string;
-  error?: string;
-  debugInfo?: { data: unknown[] };
-}
 
 /** Resolves the TLS and proxy settings for a token request's URL. */
 export type ResolveCertsAndProxyConfig = (url: string) => Promise<CertsAndProxyConfigResult>;
@@ -149,14 +147,46 @@ const fetchTokenFromUrl = async (
 ): Promise<{ credentials: Record<string, unknown> | null; requestDetails: Record<string, unknown> }> => {
   let requestDetails: Record<string, unknown> = { request: {}, response: {} };
   let parsedResponseData: Record<string, unknown> | null = null;
+  let instance: ReturnType<typeof createAxiosInstance> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutController = new AbortController();
+  let httpError: AxiosError | undefined;
 
   try {
-    const certsAndProxyConfig = resolveCertsAndProxyConfig && await resolveCertsAndProxyConfig(requestConfig.url);
-    const instance = createAxiosInstance({
+    const configuredTimeout = preferencesUtil.getRequestTimeout();
+    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0
+      ? Math.min(Math.ceil(configuredTimeout), MAX_TOKEN_REQUEST_TIMEOUT_MS) : DEFAULT_TOKEN_REQUEST_TIMEOUT_MS;
+    const deadline = createRequestDeadline(timeout)!;
+    const signal = timeoutController.signal;
+    timer = setTimeout(() => timeoutController.abort(requestTimeoutError(timeout)), timeout);
+    const certsAndProxyConfig = resolveCertsAndProxyConfig && await waitForProxyResolution(
+      () => resolveCertsAndProxyConfig(requestConfig.url), signal, deadline
+    );
+    instance = createAxiosInstance({
       ...(certsAndProxyConfig && axiosOptionsFromCertsAndProxyConfig(certsAndProxyConfig)),
+      timeout,
       disableCookies: true
     });
-    const response = await instance(requestConfig as AxiosRequestConfig);
+    const config: AxiosRequestConfig = { ...requestConfig, timeout: Math.ceil(remainingRequestTime(deadline)), signal };
+    let response: AxiosResponse;
+    try {
+      response = await waitForProxyResolution(() => instance!(config), signal, deadline);
+    } catch (error) {
+      httpError = error as AxiosError;
+      if (!httpError?.response) {
+        throw error;
+      }
+      response = httpError.response;
+    }
+    // Buffered responses are already consumed, but the request can still be
+    // sending. Bound that remaining wait even if a custom transport detached
+    // its timer on response headers, and do not persist a token on upload failure.
+    await waitForOutgoingRequest(response.request, signal, deadline);
+    remainingRequestTime(deadline);
+    signal.throwIfAborted();
+    if (httpError) {
+      throw httpError;
+    }
     parsedResponseData = safeParseJSONBuffer(response.data);
     requestDetails = {
       request: {
@@ -177,8 +207,15 @@ const fetchTokenFromUrl = async (
       completed: true
     };
   } catch (error: unknown) {
-    const axiosError = error as AxiosError;
-    if (axiosError.response) {
+    const failure = (timeoutController.signal.aborted ? timeoutController.signal.reason : error) as AxiosError;
+    // Stop a pending upload on timeout, but retain a complete server rejection
+    // for classification (especially invalid_grant on a refresh request).
+    if (!timeoutController.signal.aborted &&
+        (failure?.code === AxiosError.ECONNABORTED || failure?.code === AxiosError.ETIMEDOUT)) {
+      timeoutController.abort(failure);
+    }
+    const axiosError = httpError?.response ? httpError : failure;
+    if (axiosError?.response) {
       const errorData = safeParseJSONBuffer(axiosError.response.data);
       requestDetails = {
         request: {
@@ -199,7 +236,8 @@ const fetchTokenFromUrl = async (
         fromCache: false,
         completed: true
       };
-      parsedResponseData = errorData;
+      // Error responses must never be accepted as successful credentials.
+      parsedResponseData = errorData?.error ? errorData : null;
     } else {
       requestDetails = {
         request: {
@@ -218,6 +256,9 @@ const fetchTokenFromUrl = async (
         completed: true
       };
     }
+  } finally {
+    clearTimeout(timer);
+    instance?.dispose();
   }
 
   return { credentials: parsedResponseData, requestDetails };
@@ -297,11 +338,17 @@ const resolveStoredCredentials = async ({
     if (autoRefreshToken && storedCredentials.refresh_token && requestCopy) {
       try {
         const refreshed = await refreshOauth2Token({ requestCopy, collectionUid, resolveCertsAndProxyConfig });
-        return { shouldFetch: false, result: { collectionUid, url, credentials: refreshed.credentials, credentialsId } };
+        if (!refreshed.credentials && autoFetchToken) {
+          return { shouldFetch: true };
+        }
+
+        return { shouldFetch: false, result: { ...refreshed, url, credentialsId } };
       } catch {
-        clearOauth2Credentials({ collectionUid, url, credentialsId });
-        if (autoFetchToken) return { shouldFetch: true };
-        return { shouldFetch: false, result: { collectionUid, url, credentials: storedCredentials, credentialsId } };
+        if (autoFetchToken) {
+          return { shouldFetch: true };
+        }
+
+        return { shouldFetch: false, result: { collectionUid, url, credentials: null, credentialsId, credentialsRetained: true } };
       }
     } else if (autoRefreshToken && !storedCredentials.refresh_token) {
       if (autoFetchToken) {
@@ -670,9 +717,15 @@ export const refreshOauth2Token = async ({ requestCopy, collectionUid, resolveCe
   const { credentials: newCredentials, requestDetails } = await fetchTokenFromUrl(requestConfig, resolveCertsAndProxyConfig);
   debugInfo.data.push(requestDetails);
 
-  if (!newCredentials || newCredentials.error) {
-    clearOauth2Credentials({ collectionUid, url, credentialsId: credentialsId || 'default' });
-    return { collectionUid, url, credentials: null, credentialsId: credentialsId || 'default', debugInfo };
+  if (!newCredentials?.access_token || newCredentials.error) {
+    // A failed exchange (including timeout) does not establish that the
+    // stored refresh token is invalid. Only invalid_grant confirms that.
+    const credentialsRetained = newCredentials?.error !== 'invalid_grant';
+    if (!credentialsRetained) {
+      clearOauth2Credentials({ collectionUid, url, credentialsId: credentialsId || 'default' });
+    }
+
+    return { collectionUid, url, credentials: null, credentialsId: credentialsId || 'default', credentialsRetained, debugInfo };
   }
 
   persistOauth2Credentials({ collectionUid, url, credentials: newCredentials, credentialsId: credentialsId || 'default' });

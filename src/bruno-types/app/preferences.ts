@@ -46,10 +46,17 @@ export interface ProxyAuthConfig {
 export interface ProxyConfig {
   protocol?: 'http' | 'https' | 'socks4' | 'socks5';
   hostname?: string;
-  port?: number;
+  port?: number | null;
   auth?: ProxyAuthConfig;
   bypassProxy?: string;
 }
+
+/** Input accepted by the runtime, including legacy serialized collection settings. */
+export type ProxyConfigInput = Omit<ProxyConfig, 'protocol' | 'port' | 'bypassProxy'> & {
+  protocol?: string;
+  port?: number | string | null;
+  bypassProxy?: string | string[];
+};
 
 export interface ProxyPreferences {
   disabled?: boolean;
@@ -76,6 +83,8 @@ export interface SystemProxyEnvVariables {
   http_proxy?: string;
   https_proxy?: string;
   no_proxy?: string;
+  pacConfigured?: boolean;
+  discoveryError?: boolean;
 }
 
 export interface AppState {

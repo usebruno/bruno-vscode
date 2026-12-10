@@ -1,9 +1,13 @@
 import http from 'http';
 import https from 'https';
-import { AxiosError } from 'axios';
+import { CanceledError, type AxiosRequestConfig } from 'axios';
+import { HttpProxyAgent } from 'http-proxy-agent';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { SocksProxyAgent } from 'socks-proxy-agent';
+import { createRequestDeadline, observeOutgoingRequest, recordResponseCompletion, recordResponseTeardownTimeout, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, scheduleRequestDeadline, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
-import type { Socket } from 'net';
+import { isIP, type Socket } from 'net';
 import type { NetworkLogEntry } from '@bruno-types';
 import type { CACertificatesCount } from './cert-utils';
 
@@ -12,10 +16,19 @@ type LogEntry = (type: NetworkLogEntry['type'], message: string) => void;
 export interface ConnectionLogOptions {
   log: LogEntry;
   timeout?: number;
+  deadline?: RequestDeadline;
+  timeoutPolicy?: TimeoutPolicy;
+  signal?: AxiosRequestConfig['signal'];
   caCertificatesCount?: Partial<CACertificatesCount>;
   proxyModeMessage: string;
-  /** Set on every https request, since VS Code's proxy agent drops the ones set on the agent. */
+  /** Destination TLS options, applied per HTTPS request even when VS Code owns the agent. */
   tlsOptions?: https.AgentOptions;
+  useExplicitAgent?: boolean;
+  /** URL destination hostname, independent of the HTTP Host header. */
+  destinationHostname?: string;
+  /** Origin from the request URL, not the potentially overridden Host header. */
+  forwardProxyOrigin?: string;
+  proxyEndpoint?: { host: string; port: number; secure?: boolean };
 }
 
 export const sslValidationMessage = (rejectUnauthorized?: boolean): string =>
@@ -32,7 +45,7 @@ const DEFAULT_ALPN_PROTOCOLS = ['h2', 'http/1.1'];
 
 const MASK_CHAR = '*';
 
-/** Proxy credentials are put on the request by axios, not by the user, so the name is logged and the value never is. */
+/** Proxy credentials may be injected by the agent; never log their value. */
 const maskProxyCredential = (name: string, value: string): string =>
   name.toLowerCase() === 'proxy-authorization' ? MASK_CHAR.repeat(value.length) : value;
 
@@ -88,30 +101,52 @@ export const logRequestHeaders = (request: ClientRequest, log: LogEntry): void =
 };
 
 /**
- * VS Code's proxy agent drops the `agent` an extension passes for any non-localhost request, so these
- * events are read off the request's own socket rather than from a custom agent.
+ * Observe the actual request socket for both VS Code-managed connections and explicit Bruno
+ * proxy agents, including tunnels and pooled sockets.
  */
 export const logConnection = (
   request: ClientRequest,
   { host, port, isHttps }: ConnectionTarget,
-  { log, tlsOptions, caCertificatesCount }: ConnectionLogOptions
+  { log, tlsOptions, caCertificatesCount, proxyEndpoint, useExplicitAgent }: ConnectionLogOptions
 ): void => {
   if (isHttps) {
     log('info', sslValidationMessage(tlsOptions?.rejectUnauthorized));
   }
 
   request.on('socket', (socket: Socket) => {
-    // A pooled socket is already connected and emits none of the events below.
-    if (!socket.connecting) {
+    // Node marks a pooled request before assigning its socket.
+    if (request.reusedSocket) {
+      return;
+    }
+
+    // Explicit proxy agents log the attempt when connect() starts, including
+    // attempts that fail before socket assignment.
+    if (proxyEndpoint && !useExplicitAgent) {
+      log('info', `Trying ${host}:${port}...`);
+    }
+    const tlsSocket = socket as TLSSocket;
+    const tunneledTls = Boolean(proxyEndpoint && isHttps && tlsSocket.encrypted);
+    if (!socket.connecting && proxyEndpoint && socket.remoteAddress) {
+      log('info', `Connected to ${host} (${socket.remoteAddress}) port ${socket.remotePort || port}`);
+    }
+    if (!socket.connecting && !tunneledTls) {
       return;
     }
 
     if (isHttps) {
-      log('tls', `ALPN: offers ${DEFAULT_ALPN_PROTOCOLS.join(', ')}`);
+      // Explicit Node proxy transports do not configure a destination ALPN
+      // offer, and HTTPS forward proxies do not configure one either.
+      // Preserve the legacy VS Code-managed trace; report the negotiated result
+      // from the TLS socket for explicit routes without inventing an offer.
+      if (!proxyEndpoint && !useExplicitAgent) {
+        log('tls', `ALPN: offers ${DEFAULT_ALPN_PROTOCOLS.join(', ')}`);
+      }
       const { root = 0, system = 0, extra = 0, custom = 0 } = caCertificatesCount || {};
       log('tls', `CA Certificates: ${root} root, ${system} system, ${extra} extra, ${custom} custom`);
     }
-    log('info', `Trying ${host}:${port}...`);
+    if (!proxyEndpoint) {
+      log('info', `Trying ${host}:${port}...`);
+    }
 
     const onLookup = (error: Error | null, address: string, _family: unknown, lookupHost: string) => {
       log(error ? 'error' : 'info', error
@@ -124,9 +159,16 @@ export const logConnection = (
     const onSecureConnect = () => logSecureConnection(socket as TLSSocket, log);
     const onError = (error: Error) => log('error', `Socket error: ${error.message}`);
 
-    socket.on('lookup', onLookup);
-    socket.on('connect', onConnect);
-    socket.on('secureConnect', onSecureConnect);
+    if (socket.connecting) {
+      socket.on('lookup', onLookup);
+      socket.on('connect', onConnect);
+    }
+    // The proxy agent may hand off a TLS socket before or after verification.
+    if (tunneledTls && (tlsSocket.authorized || tlsSocket.authorizationError)) {
+      onSecureConnect();
+    } else {
+      socket.once('secureConnect', onSecureConnect);
+    }
     socket.on('error', onError);
 
     // A kept-alive socket outlives the request; late events must not reach a finished timeline.
@@ -140,34 +182,128 @@ export const logConnection = (
 };
 
 /**
- * axios arms this timer only for its own transport and, like the desktop app's `timeout`, lets it run
- * until the response starts rather than stopping it at connect. Substituting the transport has to bring
- * the same timer along, or `timeout` would stop covering a request that hangs before any data arrives.
+ * Axios arms its own transport timer until the response starts. Keep that
+ * deadline for connection setup, and for the remaining upload when a final
+ * response arrives before the request finishes sending.
  */
-const armRequestTimeout = (request: ClientRequest, timeout: number): (() => void) => {
-  const timer = setTimeout(() => {
-    request.destroy(new AxiosError(`timeout of ${timeout}ms exceeded`, AxiosError.ECONNABORTED));
-  }, timeout);
-  const clear = () => clearTimeout(timer);
+const armRequestTimeout = (
+  request: ClientRequest, deadline: RequestDeadline, pendingConnection?: AbortController
+): (() => void) => {
+  const expire = () => {
+    const error = requestTimeoutError(deadline.timeout, deadline.policy);
+    // Before socket assignment the agent owns the connection. Its rejection is delivered
+    // through agent-base's createSocket callback; destroy() alone cannot close that socket.
+    if (pendingConnection && pendingProxyConnections.has(request)) {
+      pendingConnection.abort(error);
+    } else {
+      recordResponseTeardownTimeout(request, error);
+      request.destroy(error);
+    }
+  };
+  // Construction may have consumed the budget. Deliver the error through
+  // the request/agent rather than throwing with an orphaned request.
+  const cancel = scheduleRequestDeadline(deadline, expire);
+  const clear = () => {
+    cancel();
+    request.off('close', clear);
+  };
   request.once('close', clear);
+
   return clear;
 };
 
-/** Sending still goes through the stock http/https module, so proxy and TLS behaviour are untouched. */
+/** Use the Node transport for logging and preserve explicit Bruno routing when selected. */
 export const createConnectionLoggingTransport = (options: ConnectionLogOptions) => ({
   request: (requestOptions: RequestOptions, callback?: (response: http.IncomingMessage) => void): ClientRequest => {
-    // axios rewrites the protocol to the proxy's, so follow the options, not the request URL.
+    // Select the transport from the adapter's request options. Explicit proxy agents own the route.
     const isHttps = (requestOptions.protocol || '').startsWith('https');
     const transport = isHttps ? https : http;
 
+    // Reject an already-expired deadline before constructing a request.
+    if (options.deadline) {
+      remainingRequestTime(options.deadline);
+    }
     let clearRequestTimeout: (() => void) | undefined;
-    const sendOptions = isHttps ? { ...requestOptions, ...options.tlsOptions } : requestOptions;
-    const request = transport.request(sendOptions, (response) => {
-      clearRequestTimeout?.();
+    // HttpProxyAgent resolves relative paths against the Host header. Give it an
+    // absolute request-target instead, preserving the user-supplied Host header.
+    const hostname = options.destinationHostname?.replace(/^\[|\]$/g, '');
+    const sendOptions = isHttps ? {
+      ...requestOptions, ...options.tlsOptions,
+      ...(options.useExplicitAgent && hostname && { servername: isIP(hostname) ? '' : hostname })
+    } : {
+      ...requestOptions,
+      ...(options.forwardProxyOrigin && { path: options.forwardProxyOrigin + (requestOptions.path || '/') })
+    };
+    const deadline = options.deadline || createRequestDeadline(options.timeout, options.timeoutPolicy);
+    const onResponse = (response: http.IncomingMessage) => {
+      // The deadline covers the entire exchange, not just response headers.
+      // Keep it active until both the response and upload have settled.
+      if (deadline && requestTimeLeft(deadline) <= 0) {
+        clearRequestTimeout?.();
+        const error = requestTimeoutError(deadline.timeout, deadline.policy);
+        recordResponseTeardownTimeout(request, error);
+        request.destroy(error);
+        response.destroy();
+
+        return;
+      }
+      let responseEnded = response.readableEnded;
+      const clearIfComplete = () => {
+        if (responseEnded && request.writableFinished) {
+          clearRequestTimeout?.();
+        }
+      };
+      response.once('end', () => {
+        recordResponseCompletion(request, deadline);
+        responseEnded = true;
+        clearIfComplete();
+      });
+      if (!request.writableFinished) {
+        request.once('finish', clearIfComplete);
+        preserveOutgoingBackpressure(request, response);
+      }
+      clearIfComplete();
       callback?.(response);
-    });
-    if (options.timeout && options.timeout > 0) {
-      clearRequestTimeout = armRequestTimeout(request, options.timeout);
+    };
+    // VS Code may replace the supplied agent in its patched http(s).request. Bypass that
+    // patch for explicit Bruno routes, including direct connections with proxy disabled.
+    const request = options.useExplicitAgent && sendOptions.agent
+      ? new http.ClientRequest(sendOptions, onResponse)
+      : transport.request(sendOptions, onResponse);
+    observeOutgoingRequest(request, deadline);
+    // Every explicit proxy agent can hold a socket before ClientRequest owns it.
+    const pendingConnection = options.useExplicitAgent && (
+      sendOptions.agent instanceof HttpProxyAgent || sendOptions.agent instanceof HttpsProxyAgent || sendOptions.agent instanceof SocksProxyAgent
+    ) ? new AbortController() : undefined;
+    if (pendingConnection) {
+      pendingProxyConnections.set(request, {
+        signal: pendingConnection.signal,
+        onStart: () => {
+          if (options.proxyEndpoint) {
+            options.log('info', `Trying ${options.proxyEndpoint.host}:${options.proxyEndpoint.port}...`);
+          }
+        }
+      });
+      const onAbort = () => pendingConnection.abort(new CanceledError());
+      const clearPending = () => {
+        pendingProxyConnections.delete(request);
+        options.signal?.removeEventListener?.('abort', onAbort);
+        request.off('socket', clearPending);
+        request.off('close', onClose);
+      };
+      const onClose = () => {
+        onAbort();
+        clearPending();
+      };
+      options.signal?.addEventListener?.('abort', onAbort, { once: true });
+      if (options.signal?.aborted) {
+        onAbort();
+      }
+      request.once('socket', clearPending);
+      request.once('close', onClose);
+    }
+    if (deadline) {
+      clearRequestTimeout = armRequestTimeout(request, deadline, pendingConnection);
     }
 
     logRequestHeaders(request, options.log);
@@ -175,10 +311,19 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     // Sits between the header block and the connection trace, where the desktop app puts it.
     options.log('info', options.proxyModeMessage);
 
-    const host = requestOptions.hostname || requestOptions.host;
+    const host = options.proxyEndpoint?.host || requestOptions.hostname || requestOptions.host;
     if (host && !requestOptions.socketPath) {
-      logConnection(request, { host, port: Number(requestOptions.port) || (isHttps ? 443 : 80), isHttps }, options);
+      const port = options.proxyEndpoint?.port || Number(requestOptions.port) || (isHttps ? 443 : 80);
+      // A forward HTTPS proxy is the TLS peer even for an HTTP destination.
+      // CONNECT exposes the destination's TLS socket only; do not claim to
+      // have inspected the proxy's separate TLS handshake in that case.
+      const forwardProxyTls = !isHttps && Boolean(options.proxyEndpoint?.secure);
+      if (forwardProxyTls) {
+        options.log('info', 'TLS peer: HTTPS proxy');
+      }
+      logConnection(request, { host, port, isHttps: isHttps || forwardProxyTls }, options);
     }
+
     return request;
   }
 });

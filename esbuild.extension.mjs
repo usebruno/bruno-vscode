@@ -158,9 +158,13 @@ const bypassPnPPlugin = {
 };
 
 const buildOptions = {
-  entryPoints: ['./src/extension/extension.ts'],
+  entryPoints: {
+    extension: './src/extension/extension.ts',
+    'pac-worker': './src/extension/ipc/network/pac-worker.js',
+    'parse-timeout-worker': './src/extension/utils/parse-timeout-worker.js'
+  },
   bundle: true,
-  outfile: 'dist/extension.js',
+  outdir: 'dist',
   format: 'cjs',
   platform: 'node',
   target: 'node18',

@@ -243,6 +243,32 @@ describe('collectionAddOauth2CredentialsByUrl', () => {
     });
   });
 
+  test('keeps the existing credential and records a failed refresh in the timeline', () => {
+    const state = makeState([makeItem('req-1')]);
+    const payload = {
+      collectionUid: 'col-1', itemUid: 'req-1', url: 'http://token', credentialsId: 'default'
+    };
+    const previous = { access_token: 'old', refresh_token: 'refresh' };
+    const saved = collectionsReducer(state, collectionAddOauth2CredentialsByUrl({
+      ...payload, credentials: previous
+    }));
+    const debugInfo = { data: [{ response: { statusText: 'ECONNABORTED' } }] };
+    const failed = collectionsReducer(saved, collectionAddOauth2CredentialsByUrl({
+      ...payload, credentials: null, credentialsRetained: true, debugInfo
+    }));
+    expect(failed.collections[0].oauth2Credentials).toEqual(saved.collections[0].oauth2Credentials);
+    expect(failed.collections[0].timeline).toHaveLength(1);
+    expect(failed.collections[0].timeline[0].data).toMatchObject({ debugInfo: debugInfo.data });
+    const rejected = collectionsReducer(failed, collectionAddOauth2CredentialsByUrl({
+      ...payload, credentials: null, credentialsRetained: false
+    }));
+    expect(rejected.collections[0].oauth2Credentials[0].credentials).toBeNull();
+    const refreshed = collectionsReducer(failed, collectionAddOauth2CredentialsByUrl({
+      ...payload, credentials: { access_token: 'new' }
+    }));
+    expect(refreshed.collections[0].oauth2Credentials[0].credentials).toEqual({ access_token: 'new' });
+  });
+
   test('adds no entry when there is no debug info', () => {
     const state = makeState([makeItem('req-1')]);
 
