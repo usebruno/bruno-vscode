@@ -97,6 +97,22 @@ describe('proxy routing using the shared requests package', () => {
       expect(getSystemProxyConfig(new URL('http://printer/'))).toBe(restored);
       expect((await restored).no_proxy).toBe('printer');
 
+      // Removing a bypass while its masked discovery is still pending must
+      // also wait for the new OS snapshot, rather than selecting a proxy.
+      let finishMasked!: (snapshot: { no_proxy: string }) => void;
+      vi.mocked(discoverSystemProxy).mockImplementationOnce(() => new Promise((resolve) => { finishMasked = resolve; }));
+      vi.stubEnv('no_proxy', 'pending.test');
+      const masked = getSystemProxyConfig();
+      vi.stubEnv('no_proxy', '');
+      const unmasked = getSystemProxyConfig();
+      try {
+        expect(getSystemProxyConfig(new URL('http://printer/'))).toBe(unmasked);
+        expect((await unmasked).no_proxy).toBe('printer');
+      } finally {
+        finishMasked({ no_proxy: 'pending.test' });
+        await masked;
+      }
+
       vi.stubEnv(httpsKey, 'http://proxy.example:8080/path');
       const invalid = getSystemProxyConfig();
       expect(getSystemProxyConfig(new URL('https://example.test'))).toBe(invalid);
@@ -474,6 +490,62 @@ describe('proxy routing using the shared requests package', () => {
       await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 10000);
+
+  it('propagates PAC cancellation before a delayed termination settles', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-cancel-cleanup-'));
+    const first = workers.length;
+    const controller = new AbortController();
+    let release!: () => void;
+    terminationGate.started = false;
+    terminationGate.wait = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      const file = join(directory, 'proxy.pac');
+      await writeFile(file, 'function FindProxyForURL() { while (true) {} }');
+      const pending = resolveProxyRoute(new URL('http://cancel-cleanup.test'), 'system', undefined,
+        { pac_url: pathToFileURL(file).href }, {}, controller.signal);
+      const assertion = expect(pending).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      await vi.waitFor(() => expect(workers[first]?.online).toBe(true), { timeout: 3000 });
+      controller.abort();
+      await vi.waitFor(() => expect(terminationGate.started).toBe(true));
+      await assertion;
+    } finally {
+      controller.abort();
+      release();
+      terminationGate.wait = undefined;
+      await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }, 10000);
+
+  it('evicts a failed PAC before cancellation during termination', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-failed-cleanup-'));
+    const first = workers.length;
+    const controller = new AbortController();
+    let release!: () => void;
+    terminationGate.started = false;
+    terminationGate.wait = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      const file = join(directory, 'proxy.pac');
+      const system = { pac_url: pathToFileURL(file).href };
+      const target = new URL('http://repair-cleanup.test');
+      await writeFile(file, 'function FindProxyForURL( {');
+      const pending = resolveProxyRoute(target, 'system', undefined, system, {}, controller.signal);
+      const assertion = expect(pending).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      await vi.waitFor(() => expect(terminationGate.started).toBe(true), { timeout: 3000 });
+      controller.abort();
+      await assertion;
+      release();
+      terminationGate.wait = undefined;
+      await writeFile(file, 'function FindProxyForURL() { return "PROXY proxy.example.com:8080"; }');
+      expect((await resolveProxyUrl(target, 'system', undefined, system))?.href).toBe('http://proxy.example.com:8080/');
+    } finally {
+      controller.abort();
+      release();
+      terminationGate.wait = undefined;
+      await Promise.all(workers.slice(first).map(({ worker }) => worker.terminate()));
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }, 15000);
 
   it.each([2500, 0])('terminates a non-yielding PAC worker with request timeout %d', async (timeout) => {
     const directory = await mkdtemp(join(tmpdir(), 'bruno-pac-timeout-'));

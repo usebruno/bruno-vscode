@@ -1045,6 +1045,7 @@ describe('axios-instance connection log', () => {
       );
       expect(error).toBeInstanceOf(Error);
       expect(error).not.toHaveProperty('options');
+      expect(error.cause).toBeInstanceOf(Error);
       expect(error.cause).not.toHaveProperty('options');
       expect(error.message).not.toContain(password);
       expect((error.cause as Error | undefined)?.message || '').not.toContain(password);

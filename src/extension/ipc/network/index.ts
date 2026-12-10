@@ -53,7 +53,7 @@ import {
   OnFailHandler,
   OAuth2CredentialRequest
 } from '../../utils/script-runner';
-import { RequestCancelledError } from '../../utils/errors';
+import { RequestCancelledError, toScriptNetworkError } from '../../utils/errors';
 import { registerWsEventHandlers } from './ws-event-handlers';
 import { registerGrpcEventHandlers } from './grpc-event-handlers';
 
@@ -231,7 +231,7 @@ const handleNetworkFailure = async (
 ): Promise<void> => {
   const networkError = networkErrors.get(result);
   if (networkError && result.error) {
-    result.error = await runOnFailHandler(scriptRequest, networkError, result.error, scriptContext);
+    result.error = await runOnFailHandler(scriptRequest, toScriptNetworkError(networkError, result.error), result.error, scriptContext);
   }
 };
 

@@ -45,7 +45,14 @@ const { getHttpHttpsAgents } = require('@usebruno/requests') as {
 };
 
 const SYSTEM_PROXY_TTL_MS = 30_000;
-type SystemProxyEntry = { key: string; expiresAt: number; result: Promise<SystemProxyConfig>; snapshot?: SystemProxyConfig };
+type SystemProxyEntry = {
+  key: string;
+  expiresAt: number;
+  result: Promise<SystemProxyConfig>;
+  snapshot?: SystemProxyConfig;
+  bypassMasked: boolean;
+  requiresOsBypass: boolean;
+};
 let discovery: SystemProxyEntry | undefined;
 let lastSystem: (Pick<SystemProxyConfig, 'pac_url' | 'no_proxy'> & { bypassMasked: boolean }) | undefined;
 
@@ -77,6 +84,8 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
   if (!discovery || discovery.key !== key || discovery.expiresAt <= monotonicNow()) {
     const entry: SystemProxyEntry = {
       key, expiresAt: Infinity,
+      bypassMasked: Boolean(environment.no_proxy),
+      requiresOsBypass: !environment.no_proxy && Boolean(discovery?.bypassMasked || discovery?.requiresOsBypass || lastSystem?.bypassMasked),
       result: discoverSystemProxy().then((system) => {
         // The shared resolver merges the untrimmed environment before OS
         // settings. Correct that result without mutating process.env.
@@ -116,7 +125,7 @@ export const getSystemProxyConfig = (target?: URL): Promise<SystemProxyConfig> =
   // OS bypass may never grant DIRECT; refresh before using a matching rule.
   const validEndpoint = endpoint && isValidSystemEndpoint(endpoint);
   const needsOsBypass = target && !environment.no_proxy &&
-    (lastSystem?.bypassMasked || matchesSystemBypass(target, lastSystem?.no_proxy));
+    (discovery.requiresOsBypass || lastSystem?.bypassMasked || matchesSystemBypass(target, lastSystem?.no_proxy));
   if (target && validEndpoint && !discovery.snapshot && !lastSystem?.pac_url && !needsOsBypass) {
     return Promise.resolve({
       ...environment,
