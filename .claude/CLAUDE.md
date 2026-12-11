@@ -24,7 +24,7 @@ what to flag: `.claude/rules/extension-host.md`, `.claude/rules/webview.md` and
 
 ```bash
 npm run build            # extension (esbuild) + webview (rsbuild: the full app and the light screens) into dist/
-npm run dev              # both in watch mode (POSIX shells; on Windows run dev:extension and the two halves of dev:webview in separate terminals); then F5 "Run Bruno Extension"
+npm run dev              # both in watch mode (POSIX shells; on Windows run dev:extension, dev:webview:app and dev:webview:screens in separate terminals); then F5 "Run Bruno Extension"
 npm run typecheck        # tsc for src/ and for tests/e2e (CI runs this)
 npm run test             # vitest unit tests, src/**/*.{spec,test}.ts (CI runs this)
 npm run test:e2e -- tests/e2e/sidebar/sidebar-actions.test.ts   # one Playwright spec
@@ -57,7 +57,7 @@ read by hand against `CODING_STANDARDS.md`: match the surrounding file.
 - **Persistence**: `src/extension/store/*` on `ExtensionContext.globalState` and
   `globalStorageUri`, the electron-store replacement. Collections stay on disk as `.bru` / `.yml`,
   parsed and written by `@usebruno/filestore`.
-- **Shared code**: `src/utils` and `src/bruno-types` (`@bruno-types`). A type or helper both sides
+- **Shared code**: `src/utils` (`@bruno-utils/…` in the webview) and `src/bruno-types` (`@bruno-types`). A type or helper both sides
   use is defined once, there.
 - **Webview**: React 19, Redux Toolkit **1.x**, react-redux **7**, styled-components **5**,
   Tailwind 3, CodeMirror **5**; rsbuild aliases (`components/`, `utils/`, …) and `@usebruno/*`

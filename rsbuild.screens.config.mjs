@@ -1,6 +1,7 @@
 // Builds the light webview screens in src/webview/screens, apart from the full webview app: each
 // entry becomes exactly dist/screens/<screen>.js and <screen>.css, which is what
-// WebviewHelper.getHtmlForScreen loads. None of the full app's plugins, aliases or shims apply.
+// WebviewHelper.getHtmlForScreen loads. Of the full app's plugins, aliases and shims, only the
+// alias for the code shared with the extension host applies.
 import { defineConfig } from '@rsbuild/core';
 import { pluginReact } from '@rsbuild/plugin-react';
 
@@ -9,6 +10,11 @@ export default defineConfig({
   source: {
     entry: {
       'global-environments': './src/webview/screens/global-environments/index.tsx'
+    }
+  },
+  resolve: {
+    alias: {
+      '@bruno-utils': './src/utils'
     }
   },
   output: {

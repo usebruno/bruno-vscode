@@ -14,7 +14,7 @@ attaches to these files but describes the full app; where the two differ, this f
 - **Build**: one folder per screen with `index.tsx` as the entry; `rsbuild.screens.config.mjs`
   emits exactly `dist/screens/<screen>.js` and `.css`, which `WebviewHelper.getHtmlForScreen`
   loads. A new screen is added in both places.
-- **Imports**: `src/utils`, `@bruno-types` (types only), `@usebruno/*`, and a full-app module
+- **Imports**: `src/utils` (as `@bruno-utils/…`), `@bruno-types` (types only), `@usebruno/*`, and a full-app module
   whose imports reach no store, styled-components or component (`utils/codemirror/autocomplete.ts`),
   by relative path. Never `src/extension`. Shared pieces sit beside the screens (`ipc.ts`,
   `editor/` for CodeMirror).

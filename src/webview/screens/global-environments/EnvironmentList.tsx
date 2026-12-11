@@ -24,7 +24,7 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
   const environmentNameButtons = useRef(new Map<UID, HTMLButtonElement>());
 
   const filteredEnvironments = environments.filter(({ name }) => {
-    return name.toLowerCase().includes(searchText.toLowerCase())
+    return name.toLowerCase().includes(searchText.toLowerCase());
   });
 
   const handleSelect = (environmentUid: UID) => {
@@ -98,7 +98,11 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
           >
             <button
               ref={(button) => {
-                button ? environmentNameButtons.current.set(uid, button) : environmentNameButtons.current.delete(uid);
+                if (button) {
+                  environmentNameButtons.current.set(uid, button);
+                } else {
+                  environmentNameButtons.current.delete(uid);
+                }
               }}
               type="button"
               className="min-w-0 flex-1 cursor-pointer truncate rounded-md px-2 py-1 text-left focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-focusBorder"

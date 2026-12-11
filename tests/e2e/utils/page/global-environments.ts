@@ -16,6 +16,11 @@ const STORE_SETTLE_MS = 500;
 
 export type ExportFormat = 'Single JSON file' | 'Separate files in folder';
 
+/** The export button's picker starts with every environment ticked, a row menu's with that row's only. */
+type ExportOptions =
+  | { includeOnly?: string[]; format?: ExportFormat; useContextMenuFor?: undefined }
+  | { useContextMenuFor: string; format?: ExportFormat; includeOnly?: undefined };
+
 /**
  * The Global Environments screen driver. The screen is a small webview that draws what the host
  * sends; its prompts, confirmations, file dialogs and notifications are VS Code's own, in the
@@ -224,7 +229,7 @@ export class GlobalEnvironments {
     return question;
   }
 
-  /** Fill the table's blank row. `name` is the variable's name in kebab case, as its test ids carry it. */
+  /** Fill the table's blank row. */
   async addVariable(name: string, value: string): Promise<void> {
     const ui = await this.locators();
 
@@ -276,12 +281,12 @@ export class GlobalEnvironments {
 
   /**
    * Export into `directory`: every environment, `includeOnly` the ones named, or the one whose
-   * row's right-click menu is used (`rowMenuOf`). `format` answers the question the host asks
+   * row's right-click menu is used (`useContextMenuFor`). `format` answers the question the host asks
    * when more than one is exported.
    */
   async export(
     directory: string,
-    { includeOnly, format, useContextMenuFor }: { includeOnly?: string[]; format?: ExportFormat; useContextMenuFor?: string } = {}
+    { includeOnly, format, useContextMenuFor }: ExportOptions = {}
   ): Promise<void> {
     const ui = await this.locators();
     const { notificationToasts, quickInput, quickPickItem, quickPickToggleAll } = this.workbench;

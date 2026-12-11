@@ -15,7 +15,7 @@ import store from 'providers/ReduxStore';
 import { defineCodeMirrorBrunoVariablesMode } from 'utils/common/codemirror';
 import { MaskedEditor } from 'utils/common/masked-editor';
 import { setupAutoComplete } from 'utils/codemirror/autocomplete';
-import { VARIABLE_NAME_REGEX } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 
 // Extended element interface for CodeMirror wrapper elements
 interface ExtendedElement extends Element {

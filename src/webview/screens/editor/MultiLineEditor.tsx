@@ -7,7 +7,7 @@ import 'codemirror/addon/mode/overlay';
 import { IconEye, IconEyeOff } from '@tabler/icons';
 import { setupAutoComplete } from '../../utils/codemirror/autocomplete';
 import { defineCodeMirrorBrunoVariablesMode } from '../../utils/common/codemirror';
-import { VARIABLE_REFERENCE_REGEX } from '../../../utils/regex';
+import { VARIABLE_REFERENCE_REGEX } from '@bruno-utils/regex';
 import VariableInfo from './VariableInfo';
 import type { ShownReference, Variables } from './VariableInfo';
 import '../styles/codemirror.css';
@@ -73,13 +73,13 @@ const createEditor = (element: HTMLDivElement, setup: EditorSetup) => {
     // ['{{host}}', 'host', index: 7], index is where `{{` starts
     const referencedVariable = Array.from(editor.getLine(line).matchAll(VARIABLE_REFERENCE_REGEX))
       .find(({ 0: text, index }) => {
-        return index <= ch && ch <= index + text.length
+        return index <= ch && ch <= index + text.length;
       });
 
     if (
-      !isMaskedRef.current &&
-      referencedVariable &&
-      /variable-(valid|invalid)/.test(
+      !isMaskedRef.current
+      && referencedVariable
+      && /variable-(valid|invalid)/.test(
         editor.getTokenTypeAt({ line, ch: referencedVariable.index + 1 })
       )
     ) {
@@ -106,7 +106,7 @@ const createEditor = (element: HTMLDivElement, setup: EditorSetup) => {
     specialCharPlaceholder: (character) => {
       return (isMaskedRef.current
         ? createMaskedCharacter()
-        : CodeMirror.defaults.specialCharPlaceholder(character))
+        : CodeMirror.defaults.specialCharPlaceholder(character));
     },
     lineWrapping: true,
     // Every line is rendered, so the editor is as tall as its text
@@ -234,7 +234,7 @@ const MultiLineEditor = ({ label, value, placeholder = '', isSecret = false, var
       variablesRef,
       onChangeRef,
       onShowVariable: showVariable,
-      onHideVariable: () => setReferencedVariable(null),
+      onHideVariable: () => closeVariable(false),
       onPointerLeave: closeHoveredVariable
     });
 
@@ -303,7 +303,7 @@ const MultiLineEditor = ({ label, value, placeholder = '', isSecret = false, var
       {isSecret && (
         <button
           type="button"
-          className="flex rounded p-0.5 text-icon-foreground hover:bg-toolbar-hoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
+          className="flex rounded p-0.5 text-icon-foreground outline-1 outline-contrastActiveBorder hover:bg-toolbar-hoverBackground hover:outline-dashed focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
           title={isMasked ? 'Show value' : 'Hide value'}
           aria-label={`Show ${label}`}
           aria-pressed={!isMasked}

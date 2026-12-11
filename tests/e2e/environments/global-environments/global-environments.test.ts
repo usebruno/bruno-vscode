@@ -5,7 +5,7 @@ import type { FrameLocator, Page } from '@playwright/test';
 import { createSetup, type Workspace } from '../../e2e-helper';
 
 import { expect, test } from '../../utils/fixtures';
-import { activeEditor, closeAllEditors, closeEditorTab, openRequestEditor, removeCollection, runCommand } from '../../utils/page/actions';
+import { activeEditor, closeAllEditors, closeEditorTab, openRequestEditor, removeCollection, runCommand, selectEnvironment } from '../../utils/page/actions';
 import { GlobalEnvironments } from '../../utils/page/global-environments';
 import { buildCommonLocators } from '../../utils/page/locators';
 import { TEST_SERVER_LOCAL_URL } from '../../utils/urls';
@@ -50,6 +50,7 @@ async function verifyEmptyScreen(screen: GlobalEnvironments) {
   await expect(ui.emptyState()).toContainText('No Global Environments');
 
   await test.step("Verify create environment button", async () => {
+    // With no environment yet, the screen offers to create one or import one.
     await expect(ui.create()).toBeVisible();
   });
   await test.step("Verify import environment button", async () => {
@@ -146,6 +147,18 @@ async function verifyUsageOfEnvironment(page: Page, screen: GlobalEnvironments, 
     expect(await readVariableInUrl(editor, VARIABLES.token.key)).toBe(VARIABLES.token.value);
   });
 
+  await test.step("Verify the request page's selector switches the global environment", async () => {
+    // The selector's Global tab picks the active environment; the screen and the request page follow each other.
+    await selectEnvironment(editor, 'Local', 'global');
+
+    const ui = await screen.open();
+    await expect(ui.activeCheckmark('Local')).toBeVisible();
+
+    await screen.activate('Staging');
+    await workbench.editorTab('uses-token').click();
+    await expect(buildCommonLocators(editor).environments.activeGlobalName()).toHaveText('Staging');
+  });
+
   await test.step("Verify a variable marked secret is masked in the request", async () => {
     // Once secret, the hover card shows asterisks in place of the value.
     await screen.open();
@@ -175,6 +188,7 @@ async function verifyActions(page: Page, screen: GlobalEnvironments) {
   });
 
   await test.step("Verify copy", async () => {
+    // The copy takes the saved variables and is selected; the active environment stays active.
     await screen.copy('Staging', 'Prod');
 
     await expect(toast(page, 'Global environment copied')).toBeVisible();
@@ -193,6 +207,7 @@ async function verifyActions(page: Page, screen: GlobalEnvironments) {
   });
 
   await test.step("Verify delete", async () => {
+    // The question says what deleting does, and more for the active environment. Cancel keeps it; Delete removes it.
     await test.step("Verify delete message of an inactive environment and cancel delete", async () => {
       const question = await screen.delete('Prod', 'Cancel');
 
@@ -201,7 +216,7 @@ async function verifyActions(page: Page, screen: GlobalEnvironments) {
       await expect(ui.item('Prod')).toBeVisible();
     })
 
-    await test.step("Active environment to delete", async () => {
+    await test.step('Activate the environment to delete', async () => {
       await screen.activate('Prod');
     })
 
@@ -270,11 +285,13 @@ async function verifyExport(page: Page, screen: GlobalEnvironments, directory: s
   });
 
   await test.step("Verify an export from a row's menu takes that environment, and does not overwrite a file", async () => {
+    // Only the row's environment is ticked, and a name that is taken on disk gets a suffix.
     await screen.export(directory, { useContextMenuFor: 'Staging' });
     await expect(toast(page, 'Exported successfully to Staging copy.json')).toBeVisible();
   });
 
   await test.step("Verify several environments are exported into one file", async () => {
+    // More than one environment brings the format question; this answer writes them all to one file.
     await screen.export(directory, { format: 'Single JSON file' });
     await expect(toast(page, 'Exported successfully to bruno-global-environments.json')).toBeVisible();
 
@@ -284,6 +301,7 @@ async function verifyExport(page: Page, screen: GlobalEnvironments, directory: s
   });
 
   await test.step("Verify several environments are exported as a file each, in a folder", async () => {
+    // The other answer writes a folder with a file per environment.
     await screen.export(directory, { format: 'Separate files in folder' });
     await expect(toast(page, 'Environments exported successfully to bruno-global-environments folder')).toBeVisible();
 
@@ -326,6 +344,7 @@ async function verifyImport(page: Page, screen: GlobalEnvironments, directory: s
   });
 
   await test.step("Verify importing a Postman environment", async () => {
+    // The format is read from the file; the environment keeps its Postman name and values.
     await screen.importFile(POSTMAN_ENVIRONMENT);
     await expect(toast(page, 'Environment imported successfully')).toBeVisible();
 
@@ -369,6 +388,7 @@ async function verifyUnsavedChanges(page: Page, screen: GlobalEnvironments) {
   });
 
   await test.step("Verify Don't Save drops the edit", async () => {
+    // The screen closes, and comes back with the saved value.
     await screen.close('Don\'t Save');
     ui = await screen.open();
     await screen.select('Staging');
@@ -378,6 +398,7 @@ async function verifyUnsavedChanges(page: Page, screen: GlobalEnvironments) {
   });
 
   await test.step("Verify Save keeps the edit", async () => {
+    // The edit is saved as the screen closes, whichever environment was shown.
     await screen.setVariableValue('host', 'saved.example');
     await screen.select('Dev');
     await expect(ui.unsavedMark('Staging')).toBeVisible();

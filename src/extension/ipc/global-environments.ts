@@ -63,7 +63,7 @@ export const broadcastGlobalEnvironments = (): void => {
 
 const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceEnvironmentsManager): void => {
   // Helper: broadcast current global environments state to all webviews
-  const broadcastGlobalEnvironments = async (workspacePath?: string) => {
+  const broadcastWorkspaceGlobalEnvironments = async (workspacePath?: string) => {
     const globalEnvironments = workspacePath && workspaceEnvironmentsManager
       ? (await workspaceEnvironmentsManager.getGlobalEnvironmentsByPath(workspacePath)).globalEnvironments
       : globalEnvironmentsStore.getGlobalEnvironments();
@@ -95,7 +95,7 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
           name: uniqueName,
           variables
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
         return result;
       }
 
@@ -124,7 +124,7 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
           environmentUid,
           variables
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
         return { success: true };
       }
 
@@ -146,7 +146,7 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
           environmentUid,
           name
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
         return { success: true };
       }
 
@@ -167,7 +167,7 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
         await workspaceEnvironmentsManager.deleteGlobalEnvironmentByPath(workspacePath, {
           environmentUid
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
         return { success: true };
       }
 
@@ -188,7 +188,7 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
         await workspaceEnvironmentsManager.selectGlobalEnvironmentByPath(workspacePath, {
           environmentUid
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
       } else {
         globalEnvironmentsStore.selectGlobalEnvironment({ environmentUid });
       }

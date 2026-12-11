@@ -24,7 +24,8 @@ import {
   scriptErrorContextField
 } from '@bruno-types';
 import { getSubdirectoriesFromRoot } from 'utils/common/platform';
-import { uuid, generateUidBasedOnHash } from 'utils/common';
+import { generateUidBasedOnHash } from 'utils/common';
+import { uuid } from '@bruno-utils/uuid';
 import { splitOnFirst, parsePathParams } from 'utils/url';
 import { parseQueryParams, getDataTypeFromValue } from '@usebruno/common/utils';
 // @ts-expect-error - @usebruno/common/utils may not export buildQueryString in types

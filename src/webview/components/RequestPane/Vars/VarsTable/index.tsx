@@ -9,7 +9,7 @@ import EditableTable from 'components/EditableTable';
 import VarsDataTypeSelector from 'components/DataTypeSelector/VarsDataTypeSelector';
 import StyledWrapper from './StyledWrapper';
 import toast from 'react-hot-toast';
-import { VARIABLE_NAME_REGEX } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 import { valueToString } from '@usebruno/common/utils';
 
 interface VarsTableProps {

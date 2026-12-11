@@ -3,8 +3,8 @@ import { useFormik } from 'formik';
 import toast from 'react-hot-toast';
 import type { DotEnvVariable } from '@bruno-types';
 import { useTheme } from 'providers/Theme';
-import { uuid } from 'utils/common';
-import { VARIABLE_NAME_REGEX } from 'utils/common/regex';
+import { uuid } from '@bruno-utils/uuid';
+import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 import useDeferredLoading from 'hooks/useDeferredLoading';
 
 import StyledWrapper from './StyledWrapper';
@@ -72,7 +72,7 @@ const DotEnvFileEditor = ({
       });
       return Object.keys(errors).length > 0 ? errors : {};
     },
-    onSubmit: () => { }
+    onSubmit: () => {}
   });
 
   const formikRef = useRef(formik);

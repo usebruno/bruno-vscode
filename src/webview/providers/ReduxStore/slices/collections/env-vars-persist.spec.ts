@@ -3,7 +3,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 vi.mock('vscode', () => ({}));
 
 const { mergeAndPersistEnvironment } = await import('./actions');
-const { uuid } = await import('../../../../utils/common/index');
+const { uuid } = await import('@bruno-utils/uuid');
 
 const invoke = vi.fn().mockResolvedValue(undefined);
 

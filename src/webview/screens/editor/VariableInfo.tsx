@@ -5,7 +5,7 @@ import { IconCheck, IconCopy, IconEye, IconEyeOff } from '@tabler/icons';
 import { interpolate, mockDataFunctions } from '@usebruno/common';
 import { valueToString } from '@usebruno/common/utils';
 
-import { VARIABLE_REFERENCE_REGEX, VARIABLE_NAME_REGEX } from '../../../utils/regex';
+import { VARIABLE_REFERENCE_REGEX, VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 
 /** What `{{name}}` can refer to in a text. */
 export interface Variables {
@@ -167,7 +167,7 @@ const VariableInfo = ({ variables, referencedVariable, onClose, onMouseEnter, on
           {isSecret && (
             <button
               type="button"
-              className="flex rounded p-0.5 text-icon-foreground hover:bg-toolbar-hoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
+              className="flex rounded p-0.5 text-icon-foreground outline-1 outline-contrastActiveBorder hover:bg-toolbar-hoverBackground hover:outline-dashed focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
               title={isMasked ? 'Show value' : 'Hide value'}
               aria-label={`Show value of ${name}`}
               aria-pressed={!isMasked}
@@ -182,7 +182,7 @@ const VariableInfo = ({ variables, referencedVariable, onClose, onMouseEnter, on
           )}
           <button
             type="button"
-            className="flex rounded p-0.5 text-icon-foreground hover:bg-toolbar-hoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
+            className="flex rounded p-0.5 text-icon-foreground outline-1 outline-contrastActiveBorder hover:bg-toolbar-hoverBackground hover:outline-dashed focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
             title="Copy value"
             aria-label={isCopied ? 'Copied' : `Copy value of ${name}`}
             onClick={copyValue}

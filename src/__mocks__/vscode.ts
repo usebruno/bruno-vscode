@@ -58,7 +58,14 @@ export class EventEmitter<T> {
   };
 
   fire(value: T): void {
-    this.listeners.forEach((listener) => listener(value));
+    // As VS Code does: a listener that throws does not keep the event from the others
+    this.listeners.forEach((listener) => {
+      try {
+        listener(value);
+      } catch (error) {
+        console.error(error);
+      }
+    });
   }
 
   dispose(): void {

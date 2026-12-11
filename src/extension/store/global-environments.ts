@@ -23,13 +23,29 @@ class GlobalEnvironmentsStore {
    * first moment a change made elsewhere can be seen here.
    */
   watchOtherWindows(): vscode.Disposable {
-    this.lastAnnounced = this.getStorage();
+    this.lastAnnounced = this.readStoredSnapshot();
 
     return vscode.window.onDidChangeWindowState(({ focused }) => {
-      if (focused && this.getStorage() !== this.lastAnnounced) {
+      if (focused && this.readStoredSnapshot() !== this.lastAnnounced) {
         this.announce();
       }
     });
+  }
+
+  private getFromStorage<T>(key: string, defaultValue: T): T {
+    if (!extensionContext) {
+      return defaultValue;
+    }
+    return extensionContext.globalState.get<T>(key, defaultValue);
+  }
+
+  private setInStorage<T>(key: string, value: T): void {
+    if (!extensionContext) {
+      console.error('Extension context not set');
+      return;
+    }
+    extensionContext.globalState.update(key, value);
+    this.announce();
   }
 
   filterValidEnvironments(environments: GlobalEnvironment[]): GlobalEnvironment[] {
@@ -171,7 +187,7 @@ class GlobalEnvironmentsStore {
     this.setGlobalEnvironments(globalEnvironments);
   }
 
-  private getStorage(): string {
+  private readStoredSnapshot(): string {
     return JSON.stringify([
       this.getFromStorage('global-environments.environments', []),
       this.getFromStorage('global-environments.activeUid', null)
@@ -179,24 +195,8 @@ class GlobalEnvironmentsStore {
   }
 
   private announce(): void {
-    this.lastAnnounced = this.getStorage();
+    this.lastAnnounced = this.readStoredSnapshot();
     this._onDidChange.fire();
-  }
-
-  private getFromStorage<T>(key: string, defaultValue: T): T {
-    if (!extensionContext) {
-      return defaultValue;
-    }
-    return extensionContext.globalState.get<T>(key, defaultValue);
-  }
-
-  private setInStorage<T>(key: string, value: T): void {
-    if (!extensionContext) {
-      console.error('Extension context not set');
-      return;
-    }
-    extensionContext.globalState.update(key, value);
-    this.announce();
   }
 }
 

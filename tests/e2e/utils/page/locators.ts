@@ -45,6 +45,7 @@ const buildLocators = (frame: FrameLike) => ({
     activeName: () => frame.getByTestId('active-collection-environment'),
     activeGlobalName: () => frame.getByTestId('active-global-environment'),
     inactiveLabel: () => frame.getByTestId('no-active-environment'),
+    scopeTab: (scope: 'collection' | 'global') => frame.getByTestId(`env-tab-${scope}`),
     dropdownItem: (name: string) => frame.getByTestId(`environment-dropdown-item-${name}`),
     noEnvironmentOption: () => frame.getByTestId('environment-list-no-environment'),
     emptyState: () => frame.getByTestId('environment-list-empty-state'),
@@ -72,7 +73,6 @@ const buildLocators = (frame: FrameLike) => ({
     unsavedMark: (name: string) => frame.getByTestId(`environment-unsaved-${name}`),
     title: () => frame.getByTestId('environment-title'),
     action: (action: 'rename' | 'copy' | 'delete') => frame.getByTestId(`${action}-global-environment`),
-    // A variable's ids carry its name in kebab case.
     newVariableName: () => frame.getByTestId('env-var-name-new'),
     variableRow: (name: string) => frame.getByTestId(`env-var-row-${name}`),
     variableValue: (name: string) => frame.getByTestId(`env-var-value-${name}`).locator('.CodeMirror'),

@@ -1,4 +1,3 @@
-import { customAlphabet } from 'nanoid';
 import xmlFormat from 'xml-formatter';
 import { JSONPath } from 'jsonpath-plus';
 import fastJsonFormat from 'fast-json-format';
@@ -11,15 +10,6 @@ declare global {
 
 export const isPlaywright = (): boolean => {
   return typeof window !== 'undefined' && window.isPlaywright === true;
-};
-
-// a customized version of nanoid without using _ and -
-export const uuid = (): string => {
-  // https://github.com/ai/nanoid/blob/main/url-alphabet/index.js
-  const urlAlphabet = 'useandom26T198340PX75pxJACKVERYMINDBUSHWOLFGQZbfghjklqvwyzrict';
-  const customNanoId = customAlphabet(urlAlphabet, 21);
-
-  return customNanoId();
 };
 
 export const simpleHash = (str: string): string => {
@@ -441,7 +431,7 @@ export const formatResponse = (
   return safeStringifyJSON(data, !isVeryLargeResponse) ?? '';
 };
 
-export { prettifyJsonString } from '../../../utils/json';
+export { prettifyJsonString } from '@bruno-utils/json';
 
 /**
  * Returns the given string value converted to title case.

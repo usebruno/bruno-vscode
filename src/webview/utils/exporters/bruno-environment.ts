@@ -1,4 +1,4 @@
-import { buildEnvVariable } from '../../../utils/environment';
+import { buildEnvVariable } from '@bruno-utils/environment';
 
 export const exportBrunoEnvironment = async ({
   environments,

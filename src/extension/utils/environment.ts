@@ -213,7 +213,7 @@ export function prepareEnvironmentsForImport(
       variables
     };
 
-    // The store drops an environment that fails the schema without a word, so throw an error here to understand what happened
+    // The store drops an environment that fails the schema without a word
     if (!environmentSchema.isValidSync(environment)) {
       throw new Error(`"${name}" is not a valid environment`);
     }
@@ -222,7 +222,7 @@ export function prepareEnvironmentsForImport(
 
     return environment;
   });
-};
+}
 
 export type EnvironmentExportFormat = 'single-object' | 'single-file' | 'folder';
 
@@ -293,4 +293,4 @@ export function buildEnvironmentExport(
   }
 
   return { folder: newFolder, files };
-};
+}

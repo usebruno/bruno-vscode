@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { Locator, Page, expect } from '@playwright/test';
+import { buildCommonLocators } from './locators';
 
 /**
  * VS Code's own prompts, which the host opens for the sidebar and for the light screens: the
@@ -7,7 +8,7 @@ import { Locator, Page, expect } from '@playwright/test';
  * workbench, not part of any webview.
  */
 
-const quickInputBox = (page: Page): Locator => page.locator('.quick-input-widget .quick-input-box input');
+const quickInputBox = (page: Page): Locator => buildCommonLocators(page).workbench.quickInputBox();
 
 /**
  * Type into the input box asking `prompt` and accept it. VS Code reuses one
@@ -16,7 +17,7 @@ const quickInputBox = (page: Page): Locator => page.locator('.quick-input-widget
  */
 export async function answerInputBox(page: Page, prompt: string, text: string): Promise<void> {
   // The prompt is the widget's message line; the input itself carries no text to match.
-  await page.locator('.quick-input-widget .quick-input-message').filter({ hasText: prompt }).waitFor({ timeout: 15_000 });
+  await buildCommonLocators(page).workbench.quickInputMessage().filter({ hasText: prompt }).waitFor({ timeout: 15_000 });
   await quickInputBox(page).fill(text);
   await page.keyboard.press('Enter');
 }

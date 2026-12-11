@@ -7,7 +7,7 @@ import styled from 'styled-components';
 import { IconPlus, IconCaretDown } from '@tabler/icons';
 import get from 'lodash/get';
 import { newHttpRequest, newGrpcRequest, newWsRequest } from 'providers/ReduxStore/slices/collections/actions';
-import { sanitizeName, validateName, validateNameError } from 'utils/common/regex';
+import { sanitizeName, validateName, validateNameError } from '@bruno-utils/regex';
 import { getRequestFromCurlCommand } from 'utils/curl';
 import { ipcRenderer } from 'utils/ipc';
 import HttpMethodSelector from 'components/RequestPane/QueryUrl/HttpMethodSelector';

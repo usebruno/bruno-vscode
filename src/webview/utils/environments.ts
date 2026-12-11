@@ -1,5 +1,5 @@
 import isEqual from 'lodash/isEqual';
-import { uuid } from './common/index';
+import { uuid } from '@bruno-utils/uuid';
 import type { BrunoVariableDataType } from '@bruno-types';
 
 interface ScriptVarEntry {

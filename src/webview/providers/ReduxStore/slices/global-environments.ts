@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { uuid } from 'utils/common/index';
+import { uuid } from '@bruno-utils/uuid';
 import { environmentSchema } from '@usebruno/schema';
 import { getDataTypeFromValue } from '@usebruno/common/utils';
 import { applyScriptVars, getScriptModifiedKeys } from 'utils/environments';

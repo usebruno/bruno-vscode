@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import styled from 'styled-components';
 import { IconPlus, IconFolder, IconChevronDown, IconChevronUp } from '@tabler/icons';
 import { browseDirectory, createCollection } from 'providers/ReduxStore/slices/collections/actions';
-import { sanitizeName, validateName, validateNameError } from 'utils/common/regex';
+import { sanitizeName, validateName, validateNameError } from '@bruno-utils/regex';
 import { multiLineMsg } from 'utils/common';
 import { formatIpcError } from 'utils/common/error';
 import { ipcRenderer } from 'utils/ipc';

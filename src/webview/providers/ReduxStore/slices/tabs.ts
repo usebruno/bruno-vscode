@@ -50,8 +50,7 @@ export const tabsSlice = createSlice({
         'collection-runner',
         'collection-settings',
         'folder-settings',
-        'environment-settings',
-        'global-environment-settings'
+        'environment-settings'
       ];
 
       const existingTab = find(state.tabs, (tab) => tab.uid === uid);

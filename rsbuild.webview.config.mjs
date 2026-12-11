@@ -22,6 +22,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      // Code shared with the extension host
+      '@bruno-utils': './src/utils',
       // Webview path aliases
       components: './src/webview/components',
       providers: './src/webview/providers',

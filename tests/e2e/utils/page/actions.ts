@@ -464,18 +464,26 @@ export function findFilesWithName(dir: string, fileName: string): string[] {
 
 
 /**
- * Pick an environment from the collection toolbar's environment selector.
+ * Pick an environment from the collection toolbar's environment selector, on its Collection or its Global tab.
  */
-export async function selectEnvironment(frame: Frame | FrameLocator, name: string | null): Promise<void> {
+export async function selectEnvironment(
+  frame: Frame | FrameLocator,
+  name: string | null,
+  scope: 'collection' | 'global' = 'collection'
+): Promise<void> {
   const env = buildCommonLocators(frame).environments;
   await env.selectorTrigger().click();
+
+  if (scope === 'global') {
+    await env.scopeTab('global').click();
+  }
 
   const option = name ? env.dropdownItem(name) : env.noEnvironmentOption();
   await expect(option).toBeVisible();
   await option.click();
 
   if (name) {
-    await expect(env.activeName()).toHaveText(name);
+    await expect(scope === 'global' ? env.activeGlobalName() : env.activeName()).toHaveText(name);
   } else {
     await expect(env.inactiveLabel()).toBeVisible();
   }

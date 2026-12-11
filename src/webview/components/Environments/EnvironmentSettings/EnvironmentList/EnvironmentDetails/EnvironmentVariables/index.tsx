@@ -8,10 +8,10 @@ import { valueToString, BRUNO_VARIABLE_DATATYPES } from '@usebruno/common/utils'
 import MultiLineEditor from 'components/MultiLineEditor/index';
 import DataTypeSelector from 'components/DataTypeSelector';
 import StyledWrapper from './StyledWrapper';
-import { uuid } from 'utils/common';
+import { uuid } from '@bruno-utils/uuid';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
-import { VARIABLE_NAME_REGEX } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 import toast from 'react-hot-toast';
 import { saveEnvironment } from 'providers/ReduxStore/slices/collections/actions';
 import { setEnvironmentsDraft, clearEnvironmentsDraft } from 'providers/ReduxStore/slices/collections';
@@ -164,7 +164,7 @@ const EnvironmentVariables = ({
       });
       return Object.keys(errors).length > 0 ? errors : {};
     },
-    onSubmit: () => { }
+    onSubmit: () => {}
   });
 
   useEffect(() => {
@@ -255,22 +255,22 @@ const EnvironmentVariables = ({
 
     const hasEmptyLastRow
       = filteredValues.length > 0
-      && (!filteredValues[filteredValues.length - 1].name
-        || filteredValues[filteredValues.length - 1].name.trim() === '');
+        && (!filteredValues[filteredValues.length - 1].name
+          || filteredValues[filteredValues.length - 1].name.trim() === '');
 
     const newValues = hasEmptyLastRow
       ? filteredValues
       : [
-        ...filteredValues,
-        {
-          uid: uuid(),
-          name: '',
-          value: '',
-          type: 'text',
-          secret: false,
-          enabled: true
-        }
-      ];
+          ...filteredValues,
+          {
+            uid: uuid(),
+            name: '',
+            value: '',
+            type: 'text',
+            secret: false,
+            enabled: true
+          }
+        ];
 
     formik.setValues(newValues);
   }, [formik.values]);

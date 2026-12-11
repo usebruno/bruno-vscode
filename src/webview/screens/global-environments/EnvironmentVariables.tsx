@@ -1,14 +1,15 @@
 import clsx from 'clsx';
-import kebabCase from 'lodash/kebabCase';
 import { IconTrash } from '@tabler/icons';
 import { BRUNO_VARIABLE_DATATYPES, parseValueByDataType, validateDataTypeValue, valueToString } from '@usebruno/common/utils';
 import type { BrunoVariableDataType, EnvironmentVariable, GlobalEnvironmentsScreenMessage, UID } from '@bruno-types';
-import { VARIABLE_NAME_REGEX } from '../../../utils/regex';
+import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 import MultiLineEditor from '../editor/MultiLineEditor';
 import type { Variables } from '../editor/VariableInfo';
 import { postToHost } from '../ipc';
 
 interface EnvironmentVariablesProps {
+  /** The environment the table shows, which Save and Reset act on. */
+  environmentUid: UID;
   /** The table's rows. The last one is blank, for the next variable. */
   variables: EnvironmentVariable[];
   /** The active environment's variables, which a value can refer to as `{{name}}`. */
@@ -26,9 +27,9 @@ function getNameError(name: string): string | null {
   }
 
   return null;
-};
+}
 
-const EnvironmentVariables = ({ variables, activeVariables, onChange }: EnvironmentVariablesProps) => {
+const EnvironmentVariables = ({ environmentUid, variables, activeVariables, onChange }: EnvironmentVariablesProps) => {
   const updateVariable = (uid: UID, changes: Partial<EnvironmentVariable>) => {
     onChange(variables.map(
       (variable) => {
@@ -36,7 +37,7 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
           variable.uid === uid
             ? { ...variable, ...changes }
             : variable
-        )
+        );
       }
     ));
   };
@@ -67,10 +68,9 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
               const isBlankRow = index === variables.length - 1 && !name.trim();
               const nameError = isBlankRow ? null : getNameError(name);
               const typeError = validateDataTypeValue(parseValueByDataType(value, dataType), dataType);
-              const normalisedName = kebabCase(name)
 
               return (
-                <tr key={uid} data-testid={isBlankRow ? 'env-var-row-new' : `env-var-row-${normalisedName}`}>
+                <tr key={uid} data-testid={isBlankRow ? 'env-var-row-new' : `env-var-row-${name}`}>
                   <td className="border-r px-2.5 py-1 text-center align-middle">
                     {!isBlankRow && (
                       <input
@@ -82,7 +82,7 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
                           { enabled: event.target.checked }
                         )}
                         aria-label={`${name} enabled`}
-                        data-testid={`env-var-enabled-${normalisedName}`}
+                        data-testid={`env-var-enabled-${name}`}
                       />
                     )}
                   </td>
@@ -99,10 +99,10 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
                       autoComplete="off"
                       autoCapitalize="off"
                       spellCheck={false}
-                      data-testid={isBlankRow ? 'env-var-name-new' : `env-var-name-${normalisedName}`}
+                      data-testid={isBlankRow ? 'env-var-name-new' : `env-var-name-${name}`}
                     />
                     {nameError && (
-                      <p id={`name-error-${uid}`} className="text-xs text-errorForeground" data-testid={`env-var-name-error-${normalisedName}`}>
+                      <p id={`name-error-${uid}`} className="text-xs text-errorForeground" data-testid={`env-var-name-error-${name}`}>
                         {nameError}
                       </p>
                     )}
@@ -115,8 +115,8 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
                         placeholder={isBlankRow ? 'Value' : ''}
                         isSecret={secret}
                         variables={activeVariables}
-                        onChange={(value) => updateVariable(uid, { value })}
-                        testId={isBlankRow ? 'env-var-value-new' : `env-var-value-${normalisedName}`}
+                        onChange={(edited) => updateVariable(uid, { value: edited })}
+                        testId={isBlankRow ? 'env-var-value-new' : `env-var-value-${name}`}
                       />
                       {!isBlankRow && (
                         <select
@@ -133,7 +133,7 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
                           )}
                           aria-label={`${name} data type`}
                           aria-describedby={typeError ? `type-error-${uid}` : undefined}
-                          data-testid={`datatype-selector-${normalisedName}`}
+                          data-testid={`datatype-selector-${name}`}
                         >
                           {BRUNO_VARIABLE_DATATYPES.map((type) => (
                             <option key={type} value={type}>{type}</option>
@@ -155,7 +155,7 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
                         checked={secret}
                         onChange={(event) => updateVariable(uid, { secret: event.target.checked })}
                         aria-label={`${name} secret`}
-                        data-testid={`env-var-secret-${normalisedName}`}
+                        data-testid={`env-var-secret-${name}`}
                       />
                     )}
                   </td>
@@ -163,11 +163,11 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
                     {!isBlankRow && (
                       <button
                         type="button"
-                        className="inline-flex rounded p-0.5 align-middle text-icon-foreground hover:bg-toolbar-hoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
+                        className="inline-flex rounded p-0.5 align-middle text-icon-foreground outline-1 outline-contrastActiveBorder hover:bg-toolbar-hoverBackground hover:outline-dashed focus-visible:outline focus-visible:outline-1 focus-visible:outline-focusBorder"
                         title="Delete"
                         aria-label={`Delete ${name}`}
                         onClick={(event) => removeVariable(uid, event.currentTarget.closest('tr'))}
-                        data-testid={`env-var-delete-${normalisedName}`}
+                        data-testid={`env-var-delete-${name}`}
                       >
                         <IconTrash size={16} strokeWidth={1.5} aria-hidden="true" />
                       </button>
@@ -188,7 +188,7 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
             'hover:bg-button-hoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focusBorder'
           )}
           onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
-            { channel: 'global-environments:save' }
+            { channel: 'global-environments:save', environmentUid }
           )}
           title="Save changes"
           data-testid="save-env"
@@ -202,7 +202,7 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
             'hover:bg-button-secondaryHoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focusBorder'
           )}
           onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
-            { channel: 'global-environments:reset' }
+            { channel: 'global-environments:reset', environmentUid }
           )}
           title="Reset changes"
           data-testid="reset-env"
