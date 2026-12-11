@@ -90,6 +90,11 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
                 : 'hover:bg-list-hoverBackground hover:outline-dashed'
             )}
             data-testid={`environment-item-${name}`}
+            data-vscode-context={JSON.stringify({
+              webviewSection: 'environment',
+              environmentUid: uid,
+              preventDefaultContextMenuItems: true
+            })}
           >
             <button
               ref={(button) => {

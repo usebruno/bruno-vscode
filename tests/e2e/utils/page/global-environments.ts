@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { closeEditorTab, runCommand, saveFileByKeyboard } from './actions';
 import { buildCommonLocators } from './locators';
 import { answerFileDialog, answerInputBox, pickQuickItem } from './prompts';
-import { openBrunoSidebar } from './sidebar';
+import { focusContextMenuItem, openBrunoSidebar } from './sidebar';
 import { getWebviewByTitle } from './webviews';
 
 const PANEL_TITLE = 'Global Environments';
@@ -92,6 +93,40 @@ export class GlobalEnvironments {
     return question;
   }
 
+  private async openContextMenu(name: string): Promise<void> {
+    const ui = await this.locators();
+
+    await ui.itemName(name).click({ button: 'right', timeout: 3_000 });
+    await this.workbench.contextMenu().waitFor({ timeout: 3_000 });
+  }
+
+  /** The entries of an environment row's right-click menu. */
+  async readContextMenu(name: string): Promise<string[]> {
+    const { contextMenu } = this.workbench;
+
+    await this.openContextMenu(name);
+
+    const entries = await contextMenu().getByRole('menuitem').allInnerTexts();
+
+    await this.page.keyboard.press('Escape');
+    await contextMenu().waitFor({ state: 'hidden', timeout: 15_000 });
+
+    return entries.filter(Boolean);
+  }
+
+  /** Run an entry of an environment row's right-click menu. What it opens is the caller's to answer. */
+  private async pickFromContextMenu(name: string, entry: string): Promise<void> {
+    const { contextMenu, contextMenuItem } = this.workbench;
+
+    // A menu can close before its entry is reached, as in the sidebar
+    await expect(async () => {
+      await this.openContextMenu(name);
+      await focusContextMenuItem(this.page, contextMenu(), contextMenuItem(entry));
+      await this.page.keyboard.press('Enter');
+      await contextMenu().waitFor({ state: 'hidden', timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+  }
+
   /** Show an environment's variables. */
   async select(name: string): Promise<void> {
     const ui = await this.locators();
@@ -131,14 +166,24 @@ export class GlobalEnvironments {
     });
   }
 
-  /** Copy an environment; the copy is selected when this resolves. */
-  async copy(name: string, copyName: string): Promise<void> {
-    await this.select(name);
+  /**
+   * Copy an environment, from the button over its variables or from its row's right-click menu;
+   * the copy is selected when this resolves.
+   */
+  async copy(name: string, copyName: string, from: 'button' | 'row menu' = 'button'): Promise<void> {
+    if (from === 'button') {
+      await this.select(name);
+    }
 
     await this.afterStoreSettles(async () => {
       const ui = await this.locators();
 
-      await ui.action('copy').click();
+      if (from === 'button') {
+        await ui.action('copy').click();
+      } else {
+        await this.pickFromContextMenu(name, 'Copy');
+      }
+
       await answerInputBox(this.page, 'New environment name', copyName);
       await ui.selectedItemName(copyName).waitFor({ timeout: 15_000 });
     });
@@ -230,10 +275,14 @@ export class GlobalEnvironments {
   }
 
   /**
-   * Export into `directory`: every environment, or `only` the ones named. `format` answers the
-   * question the host asks when more than one is exported.
+   * Export into `directory`: every environment, `includeOnly` the ones named, or the one whose
+   * row's right-click menu is used (`rowMenuOf`). `format` answers the question the host asks
+   * when more than one is exported.
    */
-  async export(directory: string, { includeOnly, format }: { includeOnly?: string[]; format?: ExportFormat } = {}): Promise<void> {
+  async export(
+    directory: string,
+    { includeOnly, format, useContextMenuFor }: { includeOnly?: string[]; format?: ExportFormat; useContextMenuFor?: string } = {}
+  ): Promise<void> {
     const ui = await this.locators();
     const { notificationToasts, quickInput, quickPickItem, quickPickToggleAll } = this.workbench;
 
@@ -241,18 +290,28 @@ export class GlobalEnvironments {
     await runCommand(this.page, 'Notifications: Clear All Notifications');
     // Wait for any previous notifications to disappear
     await notificationToasts().first().waitFor({ state: 'hidden', timeout: 15_000 });
-    await ui.export().click();
-    await quickInput().filter({ hasText: 'Export Environments' }).waitFor({ timeout: 15_000 });
 
+    const shownEnvironment = await ui.title().innerText();
+
+    // With two windows running side by side the picker can close as soon as it opens: it is opened until it stays
+    await expect(async () => {
+      if (useContextMenuFor) {
+        await this.pickFromContextMenu(useContextMenuFor, 'Export');
+      } else {
+        await ui.export().click({ timeout: 3_000 });
+      }
+
+      await quickInput().filter({ hasText: 'Export Environments' }).waitFor({ timeout: 3_000 });
+      await quickPickItem(shownEnvironment).waitFor({ timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
+
+    // From a row's menu only that environment starts ticked, otherwise every one
     if (includeOnly) {
-      // Every environment starts ticked
       await quickPickToggleAll().click({ timeout: 15_000 });
 
       for (const name of includeOnly) {
         await quickPickItem(name).click({ timeout: 15_000 });
       }
-    } else {
-      await quickPickItem(await ui.title().innerText()).waitFor({ timeout: 15_000 });
     }
 
     await this.page.keyboard.press('Enter');

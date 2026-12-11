@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import type { UID } from '@bruno-types';
 import { BrunoEditorProvider, setPendingVariablesMode } from '../editors/bruno-editor-provider';
 import { resolveCollectionRoot } from '../utils/path';
 import { openRunnerPanel } from '../panels/runner-panel';
-import { openGlobalEnvironmentsScreen, saveGlobalEnvironmentOnScreen } from '../panels/global-environments-screen';
+import { openGlobalEnvironmentsScreen, runEnvironmentMenuAction, saveGlobalEnvironmentOnScreen } from '../panels/global-environments-screen';
 import { openPreferencesPanel } from '../panels/preferences-panel';
 import { openEnvironmentSettingsPanel } from '../panels/environment-settings-panel';
 import { openExportCollectionPanel } from '../panels/export-collection-panel';
@@ -54,6 +55,42 @@ const ensureCollectionRootFile = async (collectionRoot: string): Promise<string>
     return collectionBruPath;
   }
 };
+
+function registerGlobalEnvironmentCommands(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(
+    vscode.commands.registerCommand('bruno.openGlobalEnvironments', () => {
+      openGlobalEnvironmentsScreen(context);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('bruno.saveGlobalEnvironment', saveGlobalEnvironmentOnScreen)
+  );
+
+  // The right-click menu of a global environment's row: VS Code passes the row's `data-vscode-context`
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'bruno.exportGlobalEnvironment',
+      ({ environmentUid }: { environmentUid: UID }) => {
+        runEnvironmentMenuAction('export', environmentUid);
+      }),
+    vscode.commands.registerCommand(
+      'bruno.renameGlobalEnvironment',
+      ({ environmentUid }: { environmentUid: UID }) => {
+        runEnvironmentMenuAction('rename', environmentUid);
+      }),
+    vscode.commands.registerCommand(
+      'bruno.copyGlobalEnvironment',
+      ({ environmentUid }: { environmentUid: UID }) => {
+        runEnvironmentMenuAction('copy', environmentUid);
+      }),
+    vscode.commands.registerCommand(
+      'bruno.deleteGlobalEnvironment',
+      ({ environmentUid }: { environmentUid: UID }) => {
+        runEnvironmentMenuAction('delete', environmentUid);
+      })
+  );
+}
 
 export function registerMainCommands(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
@@ -209,15 +246,7 @@ export function registerMainCommands(context: vscode.ExtensionContext): void {
     })
   );
 
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.openGlobalEnvironments', () => {
-      openGlobalEnvironmentsScreen(context);
-    })
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.saveGlobalEnvironment', saveGlobalEnvironmentOnScreen)
-  );
+  registerGlobalEnvironmentCommands(context);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('bruno.openPreferences', async () => {

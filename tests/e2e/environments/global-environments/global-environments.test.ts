@@ -219,6 +219,24 @@ async function verifyActions(page: Page, screen: GlobalEnvironments) {
       await expect(ui.activeCheckmark('Staging')).toHaveCount(0);
     })
   });
+
+  await test.step("Verify a row's right-click menu", async () => {
+    // The menu holds the row's actions in place of Cut, Copy and Paste, and acts on its row, selected or not.
+    await screen.select('Dev');
+
+    expect(
+      await screen.readContextMenu('Staging')
+    ).toEqual(['Export', 'Rename', 'Copy', 'Delete']);
+
+    await screen.copy('Staging', 'Staging 2', 'row menu');
+
+    await expect(ui.title()).toHaveText('Staging 2');
+    await expect(ui.variableRow('host')).toBeVisible();
+
+    // Cleanup
+    await screen.delete('Staging 2');
+    await expect(ui.items()).toHaveCount(2);
+  });
 }
 
 async function verifyExport(page: Page, screen: GlobalEnvironments, directory: string) {
@@ -251,8 +269,8 @@ async function verifyExport(page: Page, screen: GlobalEnvironments, directory: s
     });
   });
 
-  await test.step("Verify an export does not overwrite a file", async () => {
-    await screen.export(directory, { includeOnly: ['Staging'] });
+  await test.step("Verify an export from a row's menu takes that environment, and does not overwrite a file", async () => {
+    await screen.export(directory, { useContextMenuFor: 'Staging' });
     await expect(toast(page, 'Exported successfully to Staging copy.json')).toBeVisible();
   });
 

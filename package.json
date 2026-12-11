@@ -304,6 +304,26 @@
         "category": "Bruno"
       },
       {
+        "command": "bruno.exportGlobalEnvironment",
+        "title": "Export",
+        "category": "Bruno"
+      },
+      {
+        "command": "bruno.renameGlobalEnvironment",
+        "title": "Rename",
+        "category": "Bruno"
+      },
+      {
+        "command": "bruno.copyGlobalEnvironment",
+        "title": "Copy",
+        "category": "Bruno"
+      },
+      {
+        "command": "bruno.deleteGlobalEnvironment",
+        "title": "Delete",
+        "category": "Bruno"
+      },
+      {
         "command": "bruno.openPreferences",
         "title": "Open Preferences",
         "category": "Bruno",
@@ -667,10 +687,48 @@
           "group": "9_danger@1"
         }
       ],
+      "webview/context": [
+        {
+          "command": "bruno.exportGlobalEnvironment",
+          "when": "webviewId == 'bruno.globalEnvironments' && webviewSection == 'environment'",
+          "group": "1_export@1"
+        },
+        {
+          "command": "bruno.renameGlobalEnvironment",
+          "when": "webviewId == 'bruno.globalEnvironments' && webviewSection == 'environment'",
+          "group": "3_edit@1"
+        },
+        {
+          "command": "bruno.copyGlobalEnvironment",
+          "when": "webviewId == 'bruno.globalEnvironments' && webviewSection == 'environment'",
+          "group": "3_edit@2"
+        },
+        {
+          "command": "bruno.deleteGlobalEnvironment",
+          "when": "webviewId == 'bruno.globalEnvironments' && webviewSection == 'environment'",
+          "group": "9_danger@1"
+        }
+      ],
       "commandPalette": [
         {
           "command": "bruno.saveGlobalEnvironment",
           "when": "activeWebviewPanelId == 'bruno.globalEnvironments'"
+        },
+        {
+          "command": "bruno.exportGlobalEnvironment",
+          "when": "false"
+        },
+        {
+          "command": "bruno.renameGlobalEnvironment",
+          "when": "false"
+        },
+        {
+          "command": "bruno.copyGlobalEnvironment",
+          "when": "false"
+        },
+        {
+          "command": "bruno.deleteGlobalEnvironment",
+          "when": "false"
         },
         {
           "command": "bruno.sidebar.createCollection"

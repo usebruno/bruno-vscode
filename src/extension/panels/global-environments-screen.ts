@@ -405,9 +405,12 @@ const importEnvironments = async (panel: vscode.WebviewPanel): Promise<void> => 
   }
 };
 
-const exportEnvironments = async (panel: vscode.WebviewPanel): Promise<void> => {
+/** Every environment is selected, or only `environmentUid` when the export is asked for one. */
+const exportEnvironments = async (panel: vscode.WebviewPanel, environmentUid?: UID): Promise<void> => {
   const pickedEnvironments = await vscode.window.showQuickPick(
-    globalEnvironmentsStore.getGlobalEnvironments().map(({ uid, name }) => ({ label: name, picked: true, uid })),
+    globalEnvironmentsStore.getGlobalEnvironments().map(({ uid, name }) => {
+      return { label: name, picked: environmentUid === undefined || uid === environmentUid, uid };
+    }),
     { title: 'Export Environments', placeHolder: 'Select the environments to export', canPickMany: true }
   );
 
@@ -494,6 +497,24 @@ const exportEnvironments = async (panel: vscode.WebviewPanel): Promise<void> => 
     vscode.window.showErrorMessage('Failed to export global environments.');
   }
 };
+
+const ENVIRONMENT_MENU_ACTIONS = {
+  export: exportEnvironments,
+  rename: renameEnvironment,
+  copy: copyEnvironment,
+  delete: deleteEnvironment
+};
+
+/** Runs an entry of the right-click menu of an environment's row. */
+export function runEnvironmentMenuAction(action: keyof typeof ENVIRONMENT_MENU_ACTIONS, environmentUid: UID): void {
+  const panel = screen;
+
+  if (!panel) {
+    return;
+  }
+
+  runPrompt(() => ENVIRONMENT_MENU_ACTIONS[action](panel, environmentUid));
+}
 
 const handleMessage = (panel: vscode.WebviewPanel, message: GlobalEnvironmentsScreenMessage): void => {
   switch (message.channel) {

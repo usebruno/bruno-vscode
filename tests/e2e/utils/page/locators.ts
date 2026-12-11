@@ -134,6 +134,8 @@ const buildLocators = (frame: FrameLike) => ({
     editorTitleAction: (label: string) => frame.locator('.editor-actions').getByLabel(label),
     textEditor: () => frame.locator('.editor-instance .monaco-editor .view-lines'),
     dialog: () => frame.locator('.monaco-dialog-box'),
+    contextMenu: () => frame.locator('.context-view .monaco-menu'),
+    contextMenuItem: (label: string) => frame.locator('.context-view .monaco-menu').getByRole('menuitem', { name: label, exact: true }),
     statusBarItem: (name: string) => frame.locator('.statusbar').getByRole('button', { name, exact: true }),
     dialogButton: (label: string) => frame.locator('.monaco-dialog-box').getByRole('button', { name: label, exact: true }),
     // The line under an input box: its prompt, or why the text typed in cannot be taken.
