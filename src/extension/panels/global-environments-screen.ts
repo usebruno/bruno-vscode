@@ -12,8 +12,16 @@ import { isDraftModified } from '../../utils/environment';
 import { uuid } from '../../utils/uuid';
 
 import { globalEnvironmentsStore } from '../store/global-environments';
-import type { DraftSave } from '../utils/environment';
-import { validateEnvironmentName, prepareDraftSave, resolveSelectedEnvironment } from '../utils/environment';
+import type { DraftSave, EnvironmentExportFormat } from '../utils/environment';
+import {
+  buildEnvironmentExport,
+  prepareDraftSave,
+  prepareEnvironmentsForImport,
+  readEnvironmentsToImport,
+  resolveSelectedEnvironment,
+  validateEnvironmentName
+} from '../utils/environment';
+import { basename, readText, writeText } from '../utils/file';
 import { WebviewHelper } from '../webview/helper';
 
 /**
@@ -30,12 +38,22 @@ let selectedEnvironmentUid: UID | null = null;
 let isPromptOpen = false;
 
 const FEEDBACK_DURATION_MS = 3000;
+/** The file or folder an export of more than one environment is written to. */
+const EXPORT_BASE_NAME = 'bruno-global-environments';
+const EXTENSION_ID = 'bruno-api-client.bruno';
 
 /**
  * Unsaved edits of each environment's variables. They outlive a rebuilt webview, and the panel
  * until the question asked when it closes is answered.
  */
 const drafts = new Map<UID, EnvironmentVariable[]>();
+
+const showFeedback = (message: string): void => {
+  vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: message },
+    () => new Promise((resolve) => setTimeout(resolve, FEEDBACK_DURATION_MS))
+  );
+};
 
 const findEnvironment = (environmentUid: UID): GlobalEnvironment | undefined => {
   return globalEnvironmentsStore.getGlobalEnvironments().find(
@@ -102,7 +120,7 @@ export function saveGlobalEnvironmentOnScreen(): void {
   const status = saveDraft(environment);
 
   if (status === 'unchanged') {
-    vscode.window.setStatusBarMessage('No changes to save', FEEDBACK_DURATION_MS);
+    showFeedback('No changes to save');
 
     return;
   }
@@ -113,7 +131,7 @@ export function saveGlobalEnvironmentOnScreen(): void {
     return;
   }
 
-  vscode.window.setStatusBarMessage('Changes saved successfully', FEEDBACK_DURATION_MS);
+  showFeedback('Changes saved successfully');
 }
 
 async function handleUnsavedEdits(context: vscode.ExtensionContext): Promise<void> {
@@ -159,7 +177,7 @@ async function handleUnsavedEdits(context: vscode.ExtensionContext): Promise<voi
     }
 
     if (choice === 'Save') {
-      vscode.window.setStatusBarMessage('Changes saved successfully', FEEDBACK_DURATION_MS);
+      showFeedback('Changes saved successfully');
     }
   }
 
@@ -176,17 +194,6 @@ const sendState = (): void => {
     channel: 'main:global-environments-state',
     state: readState()
   } satisfies GlobalEnvironmentsHostMessage);
-};
-
-/** An environment deleted here or in another window takes its unsaved edit with it. */
-const dropDeletedDrafts = (): void => {
-  const uids = globalEnvironmentsStore.getGlobalEnvironments().map(({ uid }) => uid);
-
-  for (const uid of drafts.keys()) {
-    if (!uids.includes(uid)) {
-      drafts.delete(uid);
-    }
-  }
 };
 
 /** One prompt at a time to handle rage clicks */
@@ -224,7 +231,7 @@ const activateEnvironment = (environmentUid: UID): void => {
   }
 
   globalEnvironmentsStore.selectGlobalEnvironment({ environmentUid });
-  vscode.window.setStatusBarMessage(`Environment "${environment.name}" activated`, FEEDBACK_DURATION_MS);
+  showFeedback(`Environment "${environment.name}" activated`);
 };
 
 const createEnvironment = async (panel: vscode.WebviewPanel): Promise<void> => {
@@ -241,7 +248,7 @@ const createEnvironment = async (panel: vscode.WebviewPanel): Promise<void> => {
   globalEnvironmentsStore.addGlobalEnvironment({ uid, name });
   // A new environment becomes the active one
   globalEnvironmentsStore.selectGlobalEnvironment({ environmentUid: uid });
-  vscode.window.setStatusBarMessage('Global environment created!', FEEDBACK_DURATION_MS);
+  showFeedback('Global environment created!');
 };
 
 const renameEnvironment = async (panel: vscode.WebviewPanel, environmentUid: UID): Promise<void> => {
@@ -258,7 +265,7 @@ const renameEnvironment = async (panel: vscode.WebviewPanel, environmentUid: UID
   }
 
   globalEnvironmentsStore.renameGlobalEnvironment({ environmentUid, name });
-  vscode.window.setStatusBarMessage('Environment renamed!', FEEDBACK_DURATION_MS);
+  showFeedback('Environment renamed!');
 };
 
 const copyEnvironment = async (panel: vscode.WebviewPanel, environmentUid: UID): Promise<void> => {
@@ -280,7 +287,7 @@ const copyEnvironment = async (panel: vscode.WebviewPanel, environmentUid: UID):
 
   selectedEnvironmentUid = uid;
   globalEnvironmentsStore.copyGlobalEnvironment({ uid, name, variables: environment.variables });
-  vscode.window.setStatusBarMessage('Global environment copied', FEEDBACK_DURATION_MS);
+  showFeedback('Global environment copied');
 };
 
 const deleteEnvironment = async (panel: vscode.WebviewPanel, environmentUid: UID): Promise<void> => {
@@ -290,9 +297,18 @@ const deleteEnvironment = async (panel: vscode.WebviewPanel, environmentUid: UID
     return;
   }
 
+  const { name } = environment;
+  const isActive = environmentUid === globalEnvironmentsStore.getActiveGlobalEnvironmentUid();
+  const detail = `This permanently deletes ${name}. This cannot be undone.`;
+
   const choice = await vscode.window.showWarningMessage(
-    `Delete "${environment.name}"?`,
-    { modal: true, detail: 'The environment and its variables will be deleted. This cannot be undone.' },
+    `Delete "${name}"?`,
+    {
+      modal: true,
+      detail: isActive
+        ? `${detail}\n\n${name} is your active environment. Deleting it leaves no global environment selected.`
+        : detail
+    },
     'Delete'
   );
 
@@ -308,7 +324,158 @@ const deleteEnvironment = async (panel: vscode.WebviewPanel, environmentUid: UID
   }
 
   globalEnvironmentsStore.deleteGlobalEnvironment({ environmentUid });
-  vscode.window.setStatusBarMessage('Environment deleted successfully', FEEDBACK_DURATION_MS);
+  showFeedback('Environment deleted successfully');
+};
+
+/** Where a file dialog opens: the workspace, when there is one. */
+const getDialogFolder = (): vscode.Uri | undefined => {
+  const [workspaceFolder] = vscode.workspace.workspaceFolders ?? [];
+
+  return workspaceFolder ? workspaceFolder.uri : undefined;
+};
+
+/** What an exported file says wrote it. */
+const getExportedUsing = (): string => {
+  const extension = vscode.extensions.getExtension(EXTENSION_ID);
+
+  return extension ? `Bruno VS Code Extension/v${extension.packageJSON.version}` : 'Bruno VS Code Extension';
+};
+
+const importEnvironments = async (panel: vscode.WebviewPanel): Promise<void> => {
+  const uris = await vscode.window.showOpenDialog({
+    title: 'Import Global Environment',
+    openLabel: 'Import',
+    canSelectMany: true,
+    filters: { JSON: ['json'] },
+    defaultUri: getDialogFolder()
+  });
+
+  if (!uris || screen !== panel) {
+    return;
+  }
+
+  try {
+    const files = await Promise.all(uris.map(async (uri) => {
+      return {
+        fileName: basename(uri),
+        text: await readText(uri)
+      }
+    }));
+
+    if (screen !== panel) {
+      return;
+    }
+
+    const { environments: importedEnvironments, unnamedCount } = readEnvironmentsToImport(files);
+    const environments = prepareEnvironmentsForImport(importedEnvironments, globalEnvironmentsStore.getGlobalEnvironments());
+
+    if (environments.length === 0) {
+      vscode.window.showErrorMessage('No valid environments found to import');
+
+      return;
+    }
+
+    if (unnamedCount > 0) {
+      vscode.window.showWarningMessage(unnamedCount === 1
+        ? 'An environment without a name was not imported'
+        : `${unnamedCount} environments without a name were not imported`
+      );
+    }
+
+    const { uid } = environments[environments.length - 1];
+
+    // Selected before it is stored: the store's change event sends the state
+    selectedEnvironmentUid = uid;
+    environments.forEach((environment) => globalEnvironmentsStore.addGlobalEnvironment(environment));
+    // The last one imported becomes the active one
+    globalEnvironmentsStore.selectGlobalEnvironment({ environmentUid: uid });
+
+    showFeedback(environments.length === 1
+      ? 'Environment imported successfully'
+      : `${environments.length} environments imported successfully`
+    );
+  } catch (error) {
+    console.error('Error importing global environments:', error);
+    vscode.window.showErrorMessage(error instanceof Error ? error.message : 'Import environment failed');
+  }
+};
+
+const exportEnvironments = async (panel: vscode.WebviewPanel): Promise<void> => {
+  const pickedEnvironments = await vscode.window.showQuickPick(
+    globalEnvironmentsStore.getGlobalEnvironments().map(({ uid, name }) => ({ label: name, picked: true, uid })),
+    { title: 'Export Environments', placeHolder: 'Select the environments to export', canPickMany: true }
+  );
+
+  if (!pickedEnvironments || screen !== panel) {
+    return;
+  }
+
+  if (pickedEnvironments.length === 0) {
+    vscode.window.showWarningMessage('Please select at least one environment to export');
+
+    return;
+  }
+
+  let format: EnvironmentExportFormat = 'single-object';
+
+  if (pickedEnvironments.length > 1) {
+    const choice = await vscode.window.showQuickPick<vscode.QuickPickItem & { format: EnvironmentExportFormat }>(
+      [
+        { label: 'Single JSON file', description: 'All environments in one JSON file', format: 'single-file' },
+        { label: 'Separate files in folder', description: 'Each environment as a separate JSON file', format: 'folder' }
+      ],
+      { title: 'Export Environments', placeHolder: 'Select the export format' }
+    );
+
+    if (!choice || screen !== panel) {
+      return;
+    }
+
+    format = choice.format;
+  }
+
+  const [target] = await vscode.window.showOpenDialog({
+    title: 'Export Environments',
+    openLabel: 'Export',
+    canSelectFiles: false,
+    canSelectFolders: true,
+    defaultUri: getDialogFolder()
+  }) ?? [];
+
+  if (!target || screen !== panel) {
+    return;
+  }
+
+  // Read again: the export takes what is saved now, not when the first question was asked
+  const environments = globalEnvironmentsStore.getGlobalEnvironments().filter(
+    ({ uid }) => pickedEnvironments.some((item) => item.uid === uid)
+  );
+
+  // Deleted in another window while the questions were open
+  if (environments.length === 0) {
+    vscode.window.showErrorMessage('The selected environments no longer exist');
+
+    return;
+  }
+
+  try {
+    const takenNames = (await vscode.workspace.fs.readDirectory(target)).map(([name]) => name);
+    const { folder, files } = buildEnvironmentExport(environments, format, EXPORT_BASE_NAME, takenNames, getExportedUsing());
+    const directory = folder ? vscode.Uri.joinPath(target, folder) : target;
+
+    if (folder) {
+      await vscode.workspace.fs.createDirectory(directory);
+    }
+
+    for (const { fileName, content } of files) {
+      await writeText(vscode.Uri.joinPath(directory, fileName), JSON.stringify(content, null, 2));
+    }
+
+    showFeedback(folder ? `Environments exported successfully to ${folder} folder` : `Exported successfully to ${files[0].fileName}`);
+  } catch (error) {
+    console.error('Error exporting global environments:', error);
+    vscode.window.showErrorMessage('Failed to export global environments.');
+  }
 };
 
 const handleMessage = (panel: vscode.WebviewPanel, message: GlobalEnvironmentsScreenMessage): void => {
@@ -353,6 +520,14 @@ const handleMessage = (panel: vscode.WebviewPanel, message: GlobalEnvironmentsSc
       runPrompt(() => deleteEnvironment(panel, message.environmentUid));
       break;
 
+    case 'global-environments:import-environments':
+      runPrompt(() => importEnvironments(panel));
+      break;
+
+    case 'global-environments:export-environments':
+      runPrompt(() => exportEnvironments(panel));
+      break;
+
     case 'global-environments:reset': {
       const environment = getSelectedEnvironment();
 
@@ -385,10 +560,7 @@ export function openEnvironmentsScreen(context: vscode.ExtensionContext): void {
   screen = panel;
 
   const listeners = [
-    globalEnvironmentsStore.onDidChange(() => {
-      dropDeletedDrafts();
-      sendState();
-    }),
+    globalEnvironmentsStore.onDidChange(sendState),
     webview.onDidReceiveMessage((message: GlobalEnvironmentsScreenMessage) => {
       handleMessage(panel, message)
     })

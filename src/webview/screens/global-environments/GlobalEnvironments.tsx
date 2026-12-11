@@ -32,15 +32,15 @@ function createBlankRow(): EnvironmentVariable {
 
 const GlobalEnvironments = () => {
   // What the host last sent, with the edits made since. Null until its first message.
-  const [globalEnvs, setGlobalEnvs] = useState<GlobalEnvironmentsScreenState | null>(null);
+  const [globalEnvsState, setGlobalEnvsState] = useState<GlobalEnvironmentsScreenState | null>(null);
   // The table ends in a row without a name, for the next variable
   const [blankRow, setBlankRow] = useState(createBlankRow);
-  const activeEnvironment = globalEnvs && globalEnvs.environments.find((environment) => environment.uid === globalEnvs.activeEnvironmentUid);
+  const activeEnvironment = globalEnvsState && globalEnvsState.environments.find((environment) => environment.uid === globalEnvsState.activeEnvironmentUid);
 
   // The host sends the whole state on every change, and again each time the screen says it is ready
   useEffect(() => {
     const stopListening = onHostMessage<GlobalEnvironmentsHostMessage>(
-      (message) => setGlobalEnvs(message.state)
+      (message) => setGlobalEnvsState(message.state)
     );
 
     postToHost<GlobalEnvironmentsScreenMessage>(
@@ -63,38 +63,52 @@ const GlobalEnvironments = () => {
     };
   }, [activeEnvironment]);
 
-  if (!globalEnvs) {
+  if (!globalEnvsState) {
     return null;
   }
 
-  const { environments, activeEnvironmentUid, selectedEnvironmentUid } = globalEnvs;
+  const { environments, activeEnvironmentUid, selectedEnvironmentUid } = globalEnvsState;
   const selectedEnvironment = environments.find((environment) => environment.uid === selectedEnvironmentUid);
 
   if (!selectedEnvironment) {
     return (
       <div className="flex flex-col items-center gap-3 pt-24" data-testid="global-environments-empty-state">
         <p className="font-medium text-descriptionForeground">No Global Environments</p>
-        <button
-          // The screen empties under the Delete button of the last environment
-          ref={takeLostFocus}
-          type="button"
-          className="rounded border border-button-border bg-button-secondaryBackground px-3 py-1 text-button-secondaryForeground hover:bg-button-secondaryHoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focusBorder"
-          onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
-            { channel: 'global-environments:create-environment' }
-          )}
-          data-testid="create-global-environment"
-        >
-          Create Environment
-        </button>
+        <div className="flex gap-2">
+          <button
+            // The screen empties under the Delete button of the last environment
+            ref={takeLostFocus}
+            type="button"
+            className="rounded border border-button-border bg-button-secondaryBackground px-3 py-1 text-button-secondaryForeground hover:bg-button-secondaryHoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focusBorder"
+            onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
+              { channel: 'global-environments:create-environment' }
+            )}
+            title="Create environment"
+            data-testid="create-global-environment"
+          >
+            Create Environment
+          </button>
+          <button
+            type="button"
+            className="rounded border border-button-border bg-button-secondaryBackground px-3 py-1 text-button-secondaryForeground hover:bg-button-secondaryHoverBackground focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-focusBorder"
+            onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
+              { channel: 'global-environments:import-environments' }
+            )}
+            title="Import environment"
+            data-testid="import-global-environment"
+          >
+            Import Environment
+          </button>
+        </div>
       </div>
     );
   }
 
-  const variables = globalEnvs.draft ?? selectedEnvironment.variables;
+  const variables = globalEnvsState.draft ?? selectedEnvironment.variables;
   const hasBlankRow = variables.length > 0 && !variables[variables.length - 1].name;
   // The host does not answer an edit, so its list is stale for the environment being edited:
   // that one is judged by what is on screen
-  const unsavedEnvironmentUids = globalEnvs.unsavedEnvironmentUids
+  const unsavedEnvironmentUids = globalEnvsState.unsavedEnvironmentUids
     .filter((uid) => uid !== selectedEnvironmentUid)
     .concat(
       isDraftModified(variables, selectedEnvironment)
@@ -109,7 +123,7 @@ const GlobalEnvironments = () => {
       setBlankRow(createBlankRow());
     }
 
-    setGlobalEnvs({ ...globalEnvs, draft: edited });
+    setGlobalEnvsState({ ...globalEnvsState, draft: edited });
     postToHost<GlobalEnvironmentsScreenMessage>({
       channel: 'global-environments:edit-variables',
       environmentUid: selectedEnvironmentUid,

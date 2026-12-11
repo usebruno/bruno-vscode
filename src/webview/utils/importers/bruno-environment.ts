@@ -1,6 +1,6 @@
 import React from 'react';
 import { BrunoError } from 'utils/common/error';
-import { buildEnvVariable } from 'utils/environments';
+import { buildEnvVariable } from '../../../utils/environment';
 
 const validateBrunoEnvironment = (env: any) => {
   if (!env || typeof env !== 'object') {

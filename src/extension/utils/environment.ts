@@ -1,14 +1,13 @@
+import { postmanToBrunoEnvironment } from '@usebruno/converters';
 import { environmentSchema } from '@usebruno/schema';
 import type { Environment, EnvironmentVariable, UID } from '@bruno-types';
 
-import { getNamedVariables, isDraftModified } from '../../utils/environment';
+import { buildEnvVariable, getNamedVariables, isDraftModified } from '../../utils/environment';
 import type { NamedVariable } from '../../utils/environment';
-import { validateName, validateNameError, VARIABLE_NAME_REGEX } from '../../utils/regex';
-
-/**
- * The host's reading of the environments a screen works on: which one it shows, what a save
- * would write and whether a name can be taken.
- */
+import { isObject } from '../../utils/object';
+import { sanitizeName, validateName, validateNameError, VARIABLE_NAME_REGEX } from '../../utils/regex';
+import { uuid } from '../../utils/uuid';
+import { generateUniqueName } from './filesystem';
 
 export type DraftSave =
   | { status: 'unchanged' }
@@ -59,4 +58,210 @@ export const validateEnvironmentName = (uid: UID | undefined, name: string, envi
   }
 
   return undefined;
+};
+
+export type ImportedEnvironment = Pick<Environment, 'name' | 'variables'>;
+
+export interface EnvironmentImport {
+  environments: ImportedEnvironment[];
+  /** How many environments were left out for having no name. */
+  unnamedCount: number;
+}
+
+const isBrunoExport = (value: unknown): boolean => {
+  return isObject(value) && isObject(value.info) && value.info.type === 'bruno-environment';
+};
+
+const readBrunoEnvironment = (environment: unknown): ImportedEnvironment => {
+  if (!isObject(environment)) {
+    throw new Error('expected an object');
+  }
+
+  const { name, variables } = environment;
+
+  if (!Array.isArray(variables)) {
+    throw new Error('missing or invalid variables array');
+  }
+
+  variables.forEach((variable: unknown, index) => {
+    if (!isObject(variable)) {
+      throw new Error(`variable ${index + 1} is not an object`);
+    }
+
+    if (!variable.name || typeof variable.name !== 'string') {
+      throw new Error(`variable ${index + 1} has no name`);
+    }
+  });
+
+  return {
+    name: typeof name === 'string' && name ? name : 'Imported Environment',
+    // Only the name was checked: `buildEnvVariable` settles the other fields
+    variables: variables.map((envVariable: Partial<EnvironmentVariable>) => {
+      return buildEnvVariable({ envVariable, withUuid: true });
+    })
+  };
+};
+
+/** A Bruno export is one environment, a list of them, or a list under `environments`. */
+const readBrunoEnvironments = (content: Record<string, unknown> | unknown[]): ImportedEnvironment[] => {
+  const list = Array.isArray(content)
+    ? content
+    : isBrunoExport(content) ? content.environments : undefined;
+
+  if (!Array.isArray(list)) {
+    return [readBrunoEnvironment(content)];
+  }
+
+  return list.map((environment: unknown, index) => {
+    try {
+      return readBrunoEnvironment(environment);
+    } catch (error) {
+      throw new Error(`environment ${index + 1}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+};
+
+const isPostmanExport = (content: Record<string, unknown> | unknown[]): boolean => {
+  if (Array.isArray(content)) {
+    return !content.some((environment: unknown) => isBrunoExport(environment));
+  }
+
+  return !isBrunoExport(content) && Boolean(content.id && content.values);
+};
+
+/**
+ * The environments in import files, each `text` the JSON of a Bruno or a Postman export. Each file
+ * is read as what it is, so the two can be imported together.
+ */
+export const readEnvironmentsToImport = (files: { fileName: string; text: string }[]): EnvironmentImport => {
+  const contents = files.map(({ fileName, text }) => {
+    let content: unknown;
+
+    try {
+      content = JSON.parse(text);
+    } catch {
+      throw new Error(`Unable to parse JSON file: ${fileName}`);
+    }
+
+    if (!isObject(content)) {
+      throw new Error(`Failed to process ${fileName}: expected an environment`);
+    }
+
+    return { fileName, content };
+  });
+
+  const imported = contents.flatMap(({ fileName, content }): ImportedEnvironment[] => {
+    try {
+      return isPostmanExport(content)
+        ? [postmanToBrunoEnvironment(content) as ImportedEnvironment]
+        : readBrunoEnvironments(content);
+    } catch (error) {
+      throw new Error(`Failed to process ${fileName}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+  const environments = imported.filter(({ name }) => name && name !== 'undefined');
+
+  return { environments, unnamedCount: imported.length - environments.length };
+};
+
+/**
+ * The environments an import adds beside `existing`: each with a uid of its own, whatever the file
+ * said, and a name no other has.
+ */
+export function prepareEnvironmentsForImport(
+  importedEnvironments: ImportedEnvironment[],
+  existingEnvironments: Environment[]
+): Environment[] {
+  const takenNames = existingEnvironments.map(({ name }) => name);
+
+  return importedEnvironments.map(({ name, variables }) => {
+    const environment = {
+      uid: uuid(),
+      name: generateUniqueName(
+        sanitizeName(name),
+        (candidate) => takenNames.includes(candidate)
+      ),
+      variables
+    };
+
+    // The store drops an environment that fails the schema without a word, so throw an error here to understand what happened
+    if (!environmentSchema.isValidSync(environment)) {
+      throw new Error(`"${name}" is not a valid environment`);
+    }
+
+    takenNames.push(environment.name);
+
+    return environment;
+  });
+};
+
+export type EnvironmentExportFormat = 'single-object' | 'single-file' | 'folder';
+
+export interface EnvironmentExport {
+  /** The folder the files go in, when the format is one file per environment. */
+  folder?: string;
+  files: { fileName: string; content: unknown }[];
+}
+
+export function buildEnvironmentExport(
+  environments: Environment[],
+  format: EnvironmentExportFormat,
+  baseName: string,
+  existingFileNames: string[],
+  exportedUsing: string
+): EnvironmentExport {
+  const info = {
+    type: 'bruno-environment',
+    exportedAt: new Date().toISOString(),
+    exportedUsing
+  };
+  /** A name `takenNames` does not hold. */
+  const createUniqueName = (name: string, extension: string, takenNames: string[]): string => {
+    // Compared without case: on some filesystems `Dev.json` and `dev.json` are one file
+    const isTaken = (candidate: string) => {
+      const candidateName = `${candidate}${extension}`.toLowerCase();
+
+      return takenNames.some((takenName) => takenName.toLowerCase() === candidateName);
+    };
+
+    return `${generateUniqueName(name, isTaken)}${extension}`;
+  };
+
+  const environmentsToExport = environments.map(({ name, variables }) => ({
+    name,
+    variables: variables.map((envVariable) => buildEnvVariable({ envVariable }))
+  }));
+
+  if (format === 'single-file') {
+    return {
+      files: [
+        {
+          fileName: createUniqueName(baseName, '.json', existingFileNames),
+          content: {
+            info,
+            environments: environmentsToExport
+          }
+        }
+      ]
+    };
+  }
+
+  const newFolder = format === 'folder' ? createUniqueName(baseName, '', existingFileNames) : undefined;
+  // A new folder holds nothing yet
+  const takenNames = newFolder ? [] : [...existingFileNames];
+  const files: EnvironmentExport['files'] = [];
+
+  for (const environment of environmentsToExport) {
+    const fileName = createUniqueName(
+      environment.name.replace(/[^a-zA-Z0-9-_]/g, '_') || 'environment',
+      '.json',
+      takenNames
+    );
+
+    // The next file must not take this name
+    takenNames.push(fileName);
+    files.push({ fileName, content: { ...environment, info } });
+  }
+
+  return { folder: newFolder, files };
 };

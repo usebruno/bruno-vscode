@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Environment, EnvironmentVariable } from '../bruno-types';
-import { isDraftModified } from './environment';
+import { buildEnvVariable, isDraftModified } from './environment';
 
 function uid(prefix: string) {
   return prefix.padEnd(21, 'a');
@@ -99,5 +99,46 @@ describe('isDraftModified', () => {
         saved
       )
     ).toBe(true);
+  });
+});
+
+describe('buildEnvVariable', () => {
+  it('drops the uid and keeps what a file holds', () => {
+    expect(
+      buildEnvVariable({ envVariable: createVariable('host', 'localhost', { enabled: false }) })
+    ).toEqual({
+      name: 'host',
+      value: 'localhost',
+      type: 'text',
+      enabled: false,
+      secret: false
+    });
+  });
+
+  it('keeps the name of a secret and not its value', () => {
+    expect(
+      buildEnvVariable({ envVariable: createVariable('token', 'abc', { secret: true }) })
+    ).toMatchObject({
+      name: 'token',
+      value: '',
+      secret: true
+    });
+  });
+
+  it('keeps a data type other than string', () => {
+    expect(
+      buildEnvVariable({ envVariable: createVariable('port', '80', { dataType: 'number' }) })
+    ).toMatchObject({ dataType: 'number' });
+    expect(
+      buildEnvVariable({ envVariable: createVariable('host', 'x', { dataType: 'string' }) })
+    ).not.toHaveProperty('dataType');
+  });
+
+  it('gives an imported variable a uid of its own', () => {
+    const variable = buildEnvVariable({ envVariable: { uid: uid('from-file'), name: 'host', value: 'x' }, withUuid: true });
+
+    expect(variable.uid).toHaveLength(21);
+    expect(variable.uid).not.toBe(uid('from-file'));
+    expect(variable).toMatchObject({ name: 'host', value: 'x', enabled: true, secret: false });
   });
 });

@@ -189,7 +189,7 @@
           "tags": [
             "experimental"
           ],
-          "description": "Open Global Environments in the new lightweight screen instead of the full Bruno app. Work in progress: import and export are not there yet."
+          "description": "Open Global Environments in the new lightweight screen instead of the full Bruno app. Work in progress."
         }
       }
     },

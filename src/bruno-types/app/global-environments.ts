@@ -36,12 +36,14 @@ export interface GlobalEnvironmentsHostMessage {
 export type GlobalEnvironmentsScreenMessage =
   | { channel: 'global-environments:ready' }
   | { channel: 'global-environments:create-environment' }
+  | { channel: 'global-environments:import-environments' }
+  | { channel: 'global-environments:export-environments' }
+  | { channel: 'global-environments:save' }
+  | { channel: 'global-environments:reset' }
   | { channel: 'global-environments:select-environment'; environmentUid: UID }
   | { channel: 'global-environments:activate-environment'; environmentUid: UID }
   | { channel: 'global-environments:rename-environment'; environmentUid: UID }
   | { channel: 'global-environments:copy-environment'; environmentUid: UID }
   | { channel: 'global-environments:delete-environment'; environmentUid: UID }
   /** The whole table after an edit. The host keeps it and sends no state back. */
-  | { channel: 'global-environments:edit-variables'; environmentUid: UID; variables: EnvironmentVariable[] }
-  | { channel: 'global-environments:save' }
-  | { channel: 'global-environments:reset' };
+  | { channel: 'global-environments:edit-variables'; environmentUid: UID; variables: EnvironmentVariable[] };

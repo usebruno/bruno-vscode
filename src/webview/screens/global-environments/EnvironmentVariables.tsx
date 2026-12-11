@@ -190,6 +190,7 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
           onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
             { channel: 'global-environments:save' }
           )}
+          title="Save changes"
           data-testid="save-env"
         >
           Save
@@ -203,6 +204,7 @@ const EnvironmentVariables = ({ variables, activeVariables, onChange }: Environm
           onClick={() => postToHost<GlobalEnvironmentsScreenMessage>(
             { channel: 'global-environments:reset' }
           )}
+          title="Reset changes"
           data-testid="reset-env"
         >
           Reset
