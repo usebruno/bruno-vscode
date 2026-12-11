@@ -62,10 +62,8 @@ read by hand against `CODING_STANDARDS.md`: match the surrounding file.
 - **Webview**: React 19, Redux Toolkit **1.x**, react-redux **7**, styled-components **5**,
   Tailwind 3, CodeMirror **5**; rsbuild aliases (`components/`, `utils/`, …) and `@usebruno/*`
   shims in `src/webview/shims/`. Full map: `.claude/reference/architecture.md`.
-- **Light screens**: `src/webview/screens/<screen>/`, one small bundle each
-  (`rsbuild.screens.config.mjs` → `dist/screens/`), Tailwind only, nothing imported from the full
-  app that reaches its store or components. The hosting panel (`src/extension/panels/global-environments-screen.ts`)
-  holds the state and sends it whole.
+- **Light screens**: `src/webview/screens/<screen>/`, one small bundle each. The hosting panel
+  (`src/extension/panels/global-environments-screen.ts`) holds the state and sends it whole.
 - **`@usebruno/*` packages** pin each other at exact versions: bump the whole set together (CI
   fails on a nested copy in `package-lock.json`).
 

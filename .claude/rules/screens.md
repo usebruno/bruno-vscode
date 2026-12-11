@@ -17,7 +17,7 @@ attaches to these files but describes the full app; where the two differ, this f
 - **Imports**: `src/utils`, `@bruno-types` (types only), `@usebruno/*`, and a full-app module
   whose imports reach no store, styled-components or component (`utils/codemirror/autocomplete.ts`),
   by relative path. Never `src/extension`. Shared pieces sit beside the screens (`ipc.ts`,
-  `editor/` for CodeMirror); `utils/focus.ts` is theirs too, and the full app does not import it.
+  `editor/` for CodeMirror).
 - **State**: the host sends the whole state (`main:<screen>-state`) and the screen's root
   component keeps the last one in `useState`; nothing below it copies host data. The webview is
   destroyed when hidden, so it posts `<screen>:ready` on every load. No store; other `useState`
@@ -26,8 +26,9 @@ attaches to these files but describes the full app; where the two differ, this f
 - **Edits**: the root shows an edit at once and posts it; the host keeps the draft and does not
   answer. Save, reset and validation are the host's.
 - **Messages**: the unions for both directions are defined once in `src/bruno-types`.
-- **Native first**: prompts, confirmations, file pickers and notifications are the host's. A
-  screen draws no modal or toast.
+- **Native first**: prompts, confirmations, file pickers and notifications are the host's, and
+  a right-click menu is a `webview/context` contribution fed by `data-vscode-context`. A screen
+  draws no modal, toast or menu.
 - **Styling**: Tailwind classes only; the content security policy allows no inline `style`.
   Colours come only from the palette in `tailwind.screens.config.mjs`: every VS Code theme
   colour (`styles/theme-colors.mjs`), named by id (`editor.background` is `bg-editor-background`).

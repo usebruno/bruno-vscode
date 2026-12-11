@@ -18,10 +18,8 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   (`views/NativeSidebarViewProvider.ts` + `commands/sidebar-commands.ts`) is the reference.
 - **Native UI is accessible**: a tree row and a status bar item carry `accessibilityInformation`,
   a quick pick or input box a title or placeholder.
-- **Otherwise a light webview** (`src/webview/screens`, `.claude/rules/screens.md`): the host sends the
-  data it renders, the webview posts user actions back, and the panel is created without
-  `retainContextWhenHidden`. VS Code destroys the webview when its tab is hidden and loads it
-  again when shown; each load posts `<screen>:ready` and the host answers with the whole state.
+- **Otherwise a light webview** (`src/webview/screens`, `.claude/rules/screens.md`): its panel is
+  created without `retainContextWhenHidden` and rebuilt from host state each time it is shown.
   `panels/global-environments-screen.ts` is the reference. Such a panel is not registered with
   `stateManager`, so the full app's broadcasts do not reach it.
 - **Flag** a new `retainContextWhenHidden`, a new panel whose content exists only in the webview,
@@ -122,14 +120,11 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   migrated in `migration/*`, so a renamed key needs a migration, not a silent reset.
 - Preferences, global environments, cookies, OAuth2 and secrets each have a store module; read it
   before adding a key, and never log a value from one.
-- The global environments store fires `onDidChange` on every write, and `activate` broadcasts
-  `main:load-global-environments` from it. A new writer (a command, a panel) calls the
-  store and does not broadcast by hand; a host surface that shows them listens to the same event.
-  `globalState` is shared by the windows of a profile and raises no event, so the store re-reads
-  it when the window regains focus (`watchOtherWindows`) and fires for a write made elsewhere.
-- For about 200 ms after two writes in quick succession `globalState.get` can return the older
-  one, and a write built on that read drops the newer. No store guards against it: an e2e test
-  waits half a second between two writes to the same store.
+- The global environments store fires `onDidChange` on every write. A new writer (a command, a
+  panel) calls the store and does not broadcast by hand; a host surface that shows them listens
+  to that event.
+- For about 200 ms after two quick writes `globalState.get` can return the older one. No store
+  guards against it: an e2e test waits half a second between two writes to the same store.
 
 ## Tooling and assets
 

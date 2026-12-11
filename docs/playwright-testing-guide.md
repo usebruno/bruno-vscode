@@ -138,7 +138,7 @@ Specs never hold raw selectors. Three layers do:
 - **Actions** in `actions.ts` do a thing and wait for its result: `createCollectionV2`, `importCollection`, `sendRequest`, `saveTransientRequest`, `exportPostmanCollection`. Most sidebar actions are thin wrappers over the driver.
 - **Shared checks** in `assertions.ts` (`verifyRequestPane`, `verifyResponsePane`, `sendRequestAndVerify`) hold the `expect`s several specs would otherwise repeat; it is the one page module that asserts.
 - **The sidebar driver** (`tests/e2e/utils/page/sidebar/index.ts`) is a page object for the tree: row locators by accessible name, expand and collapse, context menu entries, the import review, file dialogs, the save-request picker, drag and drop, Collapse All. `openBrunoSidebar(page)` returns it. Webviews are reached through `activeEditor(page)` and `getWebviewFrame` in `webviews.ts`.
-- **The Global Environments driver** (`tests/e2e/utils/page/global-environments.ts`) drives the light screen and the native prompts it opens, and keeps two store writes half a second apart. The screen's webview is created anew each time its tab is shown, so its locators are taken again after `open()`.
+- **The Global Environments driver** (`tests/e2e/utils/page/global-environments.ts`) drives the light screen and the native prompts it opens. The screen's webview is created anew each time its tab is shown, so its locators are taken again after `open()`.
 
 A driver method may be permissive: it must not stop a tester from doing something the extension allows, even if the result is odd. What it must do is wait for the UI to settle before returning, so the next step and the spec's assertion see a stable state.
 
