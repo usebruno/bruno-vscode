@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { Frame, Locator, Page, expect } from '@playwright/test';
 import { buildCommonLocators } from '../locators';
+import { answerFileDialog, answerInputBox, pickQuickItem } from '../prompts';
 import { activeEditor, getWebviewFrame } from '../webviews';
 import type { CollectionLocation } from '../../../e2e-helper';
 
@@ -239,7 +240,7 @@ export class NativeSidebar {
     const box = this.quickInputBox();
     await box.waitFor({ state: 'visible', timeout: 15_000 });
     await box.fill(`Bruno: ${title}`);
-    await this.pickQuickItem(title);
+    await pickQuickItem(this.page, title);
   }
 
   private quickInputBox(): Locator {
@@ -248,80 +249,6 @@ export class NativeSidebar {
 
   private get contextMenu(): Locator {
     return this.page.locator('.context-view .monaco-menu');
-  }
-
-  /**
-   * Type into the input box asking `prompt` and accept it. VS Code reuses one
-   * widget for every quick input, so the previous prompt's box is still on
-   * screen for a moment; waiting for the prompt text keeps the answer out of it.
-   */
-  private async answerInputBox(prompt: string, text: string): Promise<void> {
-    // The prompt is the widget's message line; the input itself carries no text to match.
-    await this.page.locator('.quick-input-widget .quick-input-message').filter({ hasText: prompt }).waitFor({ timeout: 15_000 });
-    await this.quickInputBox().fill(text);
-    await this.page.keyboard.press('Enter');
-  }
-
-  /** Click the quick pick entry whose text contains `label`. */
-  private async pickQuickItem(label: string): Promise<void> {
-    const item = this.page.locator('.quick-input-list .monaco-list-row').filter({ hasText: label, visible: true }).first();
-    await item.waitFor({ state: 'visible', timeout: 15_000 });
-    await item.click({ timeout: 15_000 });
-  }
-
-  /**
-   * Answer VS Code's simple file dialog with a path. A directory gets a trailing
-   * separator, which accepts it. The box is left as it is afterwards: the
-   * command may move straight on to another quick input in the same widget.
-   */
-  private async answerFileDialog(target: string | undefined, kind: 'file' | 'directory'): Promise<void> {
-    const box = this.quickInputBox();
-    await box.waitFor({ state: 'visible', timeout: 15_000 });
-    // The widget is reused from the previous prompt, and the dialog fills in its
-    // starting folder (which ends in a separator) a moment after opening. Text typed
-    // before that is taken as relative to that folder, so wait for it.
-    await expect(box).toHaveValue(/[\\/]$/);
-    await this.page.locator('.quick-input-list .monaco-list-row').first().waitFor({ timeout: 15_000 });
-
-    if (target === undefined) {
-      await this.page.keyboard.press('Enter');
-
-      return;
-    }
-
-    const value = kind === 'directory' ? target + path.sep : target;
-    // The dialog moves its listing to the typed path on its own time, and Enter pressed before that
-    // move is done only completes it, leaving the dialog open. So the answer is repeated until the
-    // dialog is gone: hidden, or taken over by the next prompt, whose box no longer holds the path.
-    // The dialog may rewrite the case of what was typed (a Windows drive letter), so case is ignored.
-    const isDialogGone = (typed: string) => {
-      const input = document.querySelector<HTMLInputElement>('.quick-input-widget .quick-input-box input');
-
-      return !input?.offsetParent || input.value.toLowerCase() !== typed.toLowerCase();
-    };
-
-    let pressed = false;
-
-    await expect(async () => {
-      // An Enter can be taken after the wait below gave up, and the box then belongs to the next prompt.
-      if (pressed && await this.page.evaluate(isDialogGone, value)) {
-        return;
-      }
-
-      await box.fill(value, { timeout: 5_000 });
-      await expect(box).toHaveValue(value);
-
-      if (kind === 'file') {
-        await this.page.locator('.quick-input-list .monaco-list-row')
-          .filter({ hasText: path.basename(target) })
-          .first()
-          .waitFor({ timeout: 10_000 });
-      }
-
-      await this.page.keyboard.press('Enter');
-      pressed = true;
-      await this.page.waitForFunction(isDialogGone, value, { timeout: 2_000 });
-    }).toPass({ timeout: 20_000 });
   }
 
   /**
@@ -431,7 +358,7 @@ export class NativeSidebar {
    */
   async createCollection(name: string, location: CollectionLocation | undefined, format: FileFormat): Promise<void> {
     await this.titleAction('Create Collection');
-    await this.answerInputBox('Collection name', name);
+    await answerInputBox(this.page, 'Collection name', name);
 
     let target = location;
     if (typeof target === 'object') {
@@ -439,15 +366,15 @@ export class NativeSidebar {
       target = target.to;
     }
 
-    await this.answerFileDialog(target, 'directory');
-    await this.pickQuickItem(FORMAT_LABELS[format]);
+    await answerFileDialog(this.page, target, 'directory');
+    await pickQuickItem(this.page, FORMAT_LABELS[format]);
 
     await this.collectionRow(name).waitFor({ state: 'visible', timeout: 15_000 });
   }
 
   /** Pick `from` in the folder dialog, press the format step's Back button and wait for the dialog to reopen at `from`. */
   private async pickLocationThenBack(from: string): Promise<void> {
-    await this.answerFileDialog(from, 'directory');
+    await answerFileDialog(this.page, from, 'directory');
     await this.page.locator('.quick-input-widget .quick-input-title').filter({ hasText: from }).waitFor({ timeout: 15_000 });
     await this.page.locator('.quick-input-widget .quick-input-left-action-bar .codicon-quick-input-back').click();
 
@@ -510,14 +437,14 @@ export class NativeSidebar {
     // The simple file dialog picks one file at a time, so the rest go in through the review's button.
     const addFile = async (filePath: string): Promise<void> => {
       await widget.getByRole('button', { name: 'Add files' }).click();
-      await this.answerFileDialog(filePath, 'file');
+      await answerFileDialog(this.page, filePath, 'file');
       await expect(title).toHaveText('Collections to import');
     };
 
     const [first, ...rest] = filePaths;
 
     await this.titleAction('Import Collection');
-    await this.answerFileDialog(first, 'file');
+    await answerFileDialog(this.page, first, 'file');
     // The review shows for a single file too, because the fixture enables the simple dialog.
     await expect(title).toHaveText('Collections to import');
 
@@ -554,13 +481,13 @@ export class NativeSidebar {
         }, undefined, { timeout: 15_000 });
 
         if (await prompt.jsonValue() === 'grouping') {
-          await this.pickQuickItem('Tags');
+          await pickQuickItem(this.page, 'Tags');
         }
 
-        await this.answerFileDialog(location, 'directory');
+        await answerFileDialog(this.page, location, 'directory');
 
         if (format) {
-          await this.pickQuickItem(FORMAT_LABELS[format]);
+          await pickQuickItem(this.page, FORMAT_LABELS[format]);
         }
       }
     };
@@ -568,7 +495,7 @@ export class NativeSidebar {
 
   async openCollectionFromDisk(collectionPath: string): Promise<void> {
     await this.titleAction('Open Collection');
-    await this.answerFileDialog(collectionPath, 'directory');
+    await answerFileDialog(this.page, collectionPath, 'directory');
 
     await this.quickInputBox().waitFor({ state: 'hidden', timeout: 15_000 });
   }
@@ -607,10 +534,10 @@ export class NativeSidebar {
     const before = this.page.frames();
 
     await this.titleAction('New Request');
-    await this.pickQuickItem(type);
+    await pickQuickItem(this.page, type);
 
     if (curl) {
-      await this.answerInputBox('cURL command', curl);
+      await answerInputBox(this.page, 'cURL command', curl);
     }
 
     // Panes already open carry the same marker; the new request's is a frame that was not there before.
@@ -631,7 +558,7 @@ export class NativeSidebar {
    */
   async answerSaveRequest(name: string, { collectionName, folderPath = [] }: SaveRequestOptions = {}): Promise<void> {
     if (collectionName) {
-      await this.pickQuickItem(collectionName);
+      await pickQuickItem(this.page, collectionName);
     }
 
     // The folder step is skipped when there is no folder to choose, so wait for whichever shows.
@@ -651,7 +578,7 @@ export class NativeSidebar {
       await folderEntry.click();
     }
 
-    await this.answerInputBox('Enter a name for the request', name);
+    await answerInputBox(this.page, 'Enter a name for the request', name);
   }
 
   /** Clone through the collection menu; resolves to the clone's name. */
@@ -660,8 +587,8 @@ export class NativeSidebar {
 
     await this.collectionAction(sourceName, 'clone');
     // The name box comes prefilled with "<source> copy".
-    await this.answerInputBox('Name for the cloned collection', cloneName);
-    await this.answerFileDialog(location, 'directory');
+    await answerInputBox(this.page, 'Name for the cloned collection', cloneName);
+    await answerFileDialog(this.page, location, 'directory');
     await this.collectionRow(cloneName).waitFor({ state: 'visible', timeout: 15_000 });
 
     return cloneName;
@@ -675,7 +602,7 @@ export class NativeSidebar {
   async renameCollection(name: string, newName: string): Promise<void> {
     await this.collectionAction(name, 'rename');
     // The name box comes prefilled with the current name.
-    await this.answerInputBox('New name', newName);
+    await answerInputBox(this.page, 'New name', newName);
     await this.collectionRow(newName).waitFor({ state: 'visible', timeout: 15_000 });
   }
 
@@ -714,7 +641,7 @@ export class NativeSidebar {
       await this.itemAction(parentName, 'new-folder');
     }
 
-    await this.answerInputBox('Folder name', folderName);
+    await answerInputBox(this.page, 'Folder name', folderName);
 
     if (!isCollection) {
       await this.expandFolder(parentName);
@@ -736,13 +663,13 @@ export class NativeSidebar {
     }
 
     if (curl) {
-      await this.pickQuickItem('From cURL');
+      await pickQuickItem(this.page, 'From cURL');
       // The box may come prefilled from the clipboard; the fill replaces it.
-      await this.answerInputBox('cURL command', curl);
+      await answerInputBox(this.page, 'cURL command', curl);
     } else {
-      await this.pickQuickItem(type);
+      await pickQuickItem(this.page, type);
     }
-    await this.answerInputBox('Request name', name);
+    await answerInputBox(this.page, 'Request name', name);
 
     await this.expandCollection(collectionName);
 
@@ -817,14 +744,14 @@ export class NativeSidebar {
   async cloneItem(name: string, cloneName: string): Promise<void> {
     await this.itemAction(name, 'clone');
     // The name box comes prefilled with "<name> copy". Its prompt ends in "request" or "folder".
-    await this.answerInputBox('Name for the cloned', cloneName);
+    await answerInputBox(this.page, 'Name for the cloned', cloneName);
     await this.itemRow(cloneName).waitFor({ state: 'visible', timeout: 15_000 });
   }
 
   /** Rename a request or folder through its row menu. */
   async renameItem(name: string, newName: string): Promise<void> {
     await this.itemAction(name, 'rename');
-    await this.answerInputBox('New name', newName);
+    await answerInputBox(this.page, 'New name', newName);
     await this.itemRow(newName).waitFor({ state: 'visible', timeout: 15_000 });
   }
 

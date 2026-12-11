@@ -1,0 +1,8 @@
+{
+  "id": "5f0c2f6e-8d3b-4c1e-9a53-2f1d6b7c8e90",
+  "name": "Postman Env",
+  "values": [
+    { "key": "region", "value": "eu-west-1", "type": "default", "enabled": true }
+  ],
+  "_postman_variable_scope": "environment"
+}

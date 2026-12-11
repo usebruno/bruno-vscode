@@ -172,12 +172,26 @@ describe('readEnvironmentsToImport', () => {
     expect(environment.variables[0].uid).not.toBe(uid('from-file'));
   });
 
-  it('names an environment that has no name', () => {
-    const { environments } = readEnvironmentsToImport([
-      toFile('dev.json', { variables: [] })
+  it('leaves out an environment without a name it can use, and counts it', () => {
+    const result = readEnvironmentsToImport([
+      toFile('envs.json', [
+        exportEnv('Dev'),
+        { variables: [] },
+        { name: '   ', variables: [] },
+        { name: { first: 'Prod' }, variables: [] }
+      ])
     ]);
 
-    expect(environments.map(({ name }) => name)).toEqual(['Imported Environment']);
+    expect(result.environments.map(({ name }) => name)).toEqual(['Dev']);
+    expect(result.unnamedCount).toBe(3);
+  });
+
+  it('reads a name that is a number as text', () => {
+    const { environments } = readEnvironmentsToImport([
+      toFile('dev.json', { name: 2026, variables: [] })
+    ]);
+
+    expect(environments.map(({ name }) => name)).toEqual(['2026']);
   });
 
   it('reads a Postman environment', () => {
@@ -278,6 +292,21 @@ describe('prepareEnvironmentsForImport', () => {
       'Dev copy',
       'Dev copy 2',
       'Prod'
+    ]);
+  });
+
+  it('takes a name as taken whatever its case or the spaces around it', () => {
+    const environments = prepareEnvironmentsForImport(
+      [
+        { name: 'dev', variables: [] },
+        { name: ' DEV ', variables: [] }
+      ],
+      [createEnvironment('Dev')]
+    );
+
+    expect(environments.map(({ name }) => name)).toEqual([
+      'dev copy',
+      'DEV copy 2'
     ]);
   });
 

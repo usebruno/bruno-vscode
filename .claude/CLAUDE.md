@@ -13,7 +13,7 @@ The extension is moving off the heavy webview. Native VS Code components where t
 sidebar already is: a tree view, commands, quick picks and VS Code's own dialogs); light webviews —
 small screens that render what the host sends them — elsewhere; the host owns state. The Redux
 store is being reduced with a view to removing it, and `retainContextWhenHidden` (today on every
-panel) is to be dropped as the host takes over, so a webview must be rebuildable from host state.
+full-app panel) is to be dropped as the host takes over, so a webview must be rebuildable from host state.
 Existing code is not wrong, but **new code must not deepen the webview, Redux or retained-context
 dependency**: new state lives in the host and reaches a webview as a message; a new screen is
 native, or a light webview the host can rebuild on demand (`src/webview/screens`). What to do and

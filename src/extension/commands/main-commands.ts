@@ -4,8 +4,7 @@ import * as fs from 'fs';
 import { BrunoEditorProvider, setPendingVariablesMode } from '../editors/bruno-editor-provider';
 import { resolveCollectionRoot } from '../utils/path';
 import { openRunnerPanel } from '../panels/runner-panel';
-import { openGlobalEnvironmentsPanel } from '../panels/global-environments-panel';
-import { openEnvironmentsScreen, saveGlobalEnvironmentOnScreen } from '../panels/global-environments-screen';
+import { openGlobalEnvironmentsScreen, saveGlobalEnvironmentOnScreen } from '../panels/global-environments-screen';
 import { openPreferencesPanel } from '../panels/preferences-panel';
 import { openEnvironmentSettingsPanel } from '../panels/environment-settings-panel';
 import { openExportCollectionPanel } from '../panels/export-collection-panel';
@@ -211,15 +210,8 @@ export function registerMainCommands(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.openGlobalEnvironments', async () => {
-      // The light screen is opt-in while it is being built; the full app stays the default until it can do everything
-      if (vscode.workspace.getConfiguration('bruno').get<boolean>('experimental.lightGlobalEnvironments')) {
-        openEnvironmentsScreen(context);
-
-        return;
-      }
-
-      await openGlobalEnvironmentsPanel(context);
+    vscode.commands.registerCommand('bruno.openGlobalEnvironments', () => {
+      openGlobalEnvironmentsScreen(context);
     })
   );
 

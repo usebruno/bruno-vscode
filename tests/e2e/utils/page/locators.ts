@@ -51,14 +51,32 @@ const buildLocators = (frame: FrameLike) => ({
     configureButton: () => frame.getByTestId('environment-configure-button'),
     settingsList: () => frame.getByTestId('environments-list'),
     settingsItem: (name: string) => frame.getByTestId(`environment-item-${name}`),
+    activeCheckmark: (name: string) => frame.getByTestId(`environment-item-${name}`).getByTestId('environment-active-checkmark')
+  },
+  // The Global Environments screen, a panel of its own.
+  globalEnvironments: {
+    emptyState: () => frame.getByTestId('global-environments-empty-state'),
+    // On the empty screen, and in the list's header once there is a list.
+    create: () => frame.getByTestId('create-global-environment'),
+    importFromEmptyState: () => frame.getByTestId('import-global-environment'),
+    import: () => frame.getByTestId('import-global-environments'),
+    export: () => frame.getByTestId('export-global-environments'),
+    list: () => frame.getByTestId('environments-list'),
+    items: () => frame.getByTestId('environments-list').getByRole('listitem'),
+    item: (name: string) => frame.getByTestId(`environment-item-${name}`),
+    itemName: (name: string) => frame.getByTestId(`environment-item-${name}`).getByRole('button', { name, exact: true }),
+    // The name of the environment whose variables are shown.
+    selectedItemName: (name: string) => frame.getByTestId(`environment-item-${name}`).locator('button[aria-current="true"]'),
+    activate: (name: string) => frame.getByTestId(`environment-activate-${name}`),
     activeCheckmark: (name: string) => frame.getByTestId(`environment-item-${name}`).getByTestId('environment-active-checkmark'),
-    scopeTab: (scope: 'collection' | 'global') => frame.getByTestId(`env-tab-${scope}`),
-    createEnvironment: () => frame.getByTestId('create-global-environment'),
-    nameInput: () => frame.getByTestId('create-global-environment-name'),
-    confirmCreate: () => frame.getByTestId('modal-confirm-button'),
-    newVarNameInput: () => frame.getByTestId('env-var-name-new'),
-    varValueEditor: (name: string) => frame.getByTestId(`env-var-row-${name}`).locator('.CodeMirror'),
-    varSecretCheckbox: (name: string) => frame.getByTestId(`env-var-secret-${name}`),
+    unsavedMark: (name: string) => frame.getByTestId(`environment-unsaved-${name}`),
+    title: () => frame.getByTestId('environment-title'),
+    action: (action: 'rename' | 'copy' | 'delete') => frame.getByTestId(`${action}-global-environment`),
+    // A variable's ids carry its name in kebab case.
+    newVariableName: () => frame.getByTestId('env-var-name-new'),
+    variableRow: (name: string) => frame.getByTestId(`env-var-row-${name}`),
+    variableValue: (name: string) => frame.getByTestId(`env-var-value-${name}`).locator('.CodeMirror'),
+    variableSecret: (name: string) => frame.getByTestId(`env-var-secret-${name}`),
     save: () => frame.getByTestId('save-env')
   },
   dotEnv: {
@@ -115,13 +133,24 @@ const buildLocators = (frame: FrameLike) => ({
       frame.locator('.tabs-container .tab').filter({ hasText: title }).locator('.tab-actions .action-label'),
     editorTitleAction: (label: string) => frame.locator('.editor-actions').getByLabel(label),
     textEditor: () => frame.locator('.editor-instance .monaco-editor .view-lines'),
+    dialog: () => frame.locator('.monaco-dialog-box'),
+    statusBarItem: (name: string) => frame.locator('.statusbar').getByRole('button', { name, exact: true }),
     dialogButton: (label: string) => frame.locator('.monaco-dialog-box').getByRole('button', { name: label, exact: true }),
+    // The line under an input box: its prompt, or why the text typed in cannot be taken.
+    quickInputMessage: () => frame.locator('.quick-input-widget .quick-input-message'),
     quickInput: () => frame.locator('.quick-input-widget'),
     getQuickInputByLabel: (label: string) => frame.locator('.quick-input-list .monaco-list-row', { hasText: label }),
+    // A quick pick entry by its whole label, where one label is the start of another.
+    quickPickItem: (label: string) =>
+      frame.locator('.quick-input-list .monaco-list-row').filter({ has: frame.getByText(label, { exact: true }) }),
+    // The box that ticks or clears every entry of a quick pick that takes several.
+    quickPickToggleAll: () => frame.locator('.quick-input-widget').getByRole('checkbox').first(),
     quickInputBox: () => frame.locator('.quick-input-widget .quick-input-box input'),
     notificationToasts: () => frame.locator('.notifications-toasts .notification-toast'),
     getNotificationToastByText: (text: string) =>
-      frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text })
+      frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }),
+    notificationToastAction: (text: string, actionLabel: string | RegExp) =>
+      frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }).getByRole('button', { name: actionLabel })
   },
   // New Request panel form.
   newRequest: {

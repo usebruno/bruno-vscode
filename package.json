@@ -180,19 +180,6 @@
         "when": "bruno.sidebar.empty"
       }
     ],
-    "configuration": {
-      "title": "Bruno",
-      "properties": {
-        "bruno.experimental.lightGlobalEnvironments": {
-          "type": "boolean",
-          "default": false,
-          "tags": [
-            "experimental"
-          ],
-          "description": "Open Global Environments in the new lightweight screen instead of the full Bruno app. Work in progress."
-        }
-      }
-    },
     "commands": [
       {
         "command": "bruno.switchFileEditor",

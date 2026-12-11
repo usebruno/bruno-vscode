@@ -48,6 +48,11 @@ const EXTENSION_ID = 'bruno-api-client.bruno';
  */
 const drafts = new Map<UID, EnvironmentVariable[]>();
 
+// What each platform's VS Code calls showing a file in the system's file manager
+const REVEAL_LABEL = process.platform === 'darwin'
+  ? 'Reveal in Finder'
+  : process.platform === 'win32' ? 'Reveal in File Explorer' : 'Reveal in File Manager';
+
 const showFeedback = (message: string): void => {
   vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: message },
@@ -158,7 +163,7 @@ async function handleUnsavedEdits(context: vscode.ExtensionContext): Promise<voi
     }
 
     if (choice === undefined) {
-      openEnvironmentsScreen(context);
+      openGlobalEnvironmentsScreen(context);
 
       return;
     }
@@ -171,7 +176,7 @@ async function handleUnsavedEdits(context: vscode.ExtensionContext): Promise<voi
     if (refusedEnvironments.length > 0) {
       vscode.window.showErrorMessage('Please fix validation errors before saving');
       selectedEnvironmentUid = refusedEnvironments[0].uid;
-      openEnvironmentsScreen(context);
+      openGlobalEnvironmentsScreen(context);
 
       return;
     }
@@ -390,7 +395,7 @@ const importEnvironments = async (panel: vscode.WebviewPanel): Promise<void> => 
     // The last one imported becomes the active one
     globalEnvironmentsStore.selectGlobalEnvironment({ environmentUid: uid });
 
-    showFeedback(environments.length === 1
+    vscode.window.showInformationMessage(environments.length === 1
       ? 'Environment imported successfully'
       : `${environments.length} environments imported successfully`
     );
@@ -471,7 +476,19 @@ const exportEnvironments = async (panel: vscode.WebviewPanel): Promise<void> => 
       await writeText(vscode.Uri.joinPath(directory, fileName), JSON.stringify(content, null, 2));
     }
 
-    showFeedback(folder ? `Environments exported successfully to ${folder} folder` : `Exported successfully to ${files[0].fileName}`);
+    const exported = folder ? directory : vscode.Uri.joinPath(directory, files[0].fileName);
+    // Only a local file can be shown in the system's file manager
+    const actions = exported.scheme === 'file' ? [REVEAL_LABEL] : [];
+
+    // Not awaited: the notification stays until it is dismissed, and `runPrompt` opens no other prompt before this one returns
+    vscode.window.showInformationMessage(
+      folder ? `Environments exported successfully to ${folder} folder` : `Exported successfully to ${files[0].fileName}`,
+      ...actions
+    ).then((action) => {
+      if (action) {
+        vscode.commands.executeCommand('revealFileInOS', exported);
+      }
+    });
   } catch (error) {
     console.error('Error exporting global environments:', error);
     vscode.window.showErrorMessage('Failed to export global environments.');
@@ -541,7 +558,7 @@ const handleMessage = (panel: vscode.WebviewPanel, message: GlobalEnvironmentsSc
   }
 };
 
-export function openEnvironmentsScreen(context: vscode.ExtensionContext): void {
+export function openGlobalEnvironmentsScreen(context: vscode.ExtensionContext): void {
   // If already open in some tab
   if (screen) {
     screen.reveal();

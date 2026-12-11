@@ -40,6 +40,9 @@ export const prepareDraftSave = (draft: EnvironmentVariable[], environment: Envi
   return { status: 'ready', variables };
 };
 
+/** Two names that differ only in case or in the spaces around them are the same name. */
+const normaliseName = (name: string): string => name.toLowerCase().trim();
+
 export const validateEnvironmentName = (uid: UID | undefined, name: string, environments: Environment[]): string | undefined => {
   if (!name.trim()) {
     return 'Name is required';
@@ -50,7 +53,7 @@ export const validateEnvironmentName = (uid: UID | undefined, name: string, envi
   }
 
   const isTaken = environments.some((environment) => {
-    return environment.uid !== uid && environment.name.toLowerCase().trim() === name.toLowerCase().trim();
+    return environment.uid !== uid && normaliseName(environment.name) === normaliseName(name);
   });
 
   if (isTaken) {
@@ -68,11 +71,33 @@ export interface EnvironmentImport {
   unnamedCount: number;
 }
 
+/** An environment read from a file, before its name is checked. */
+interface ParsedEnvironment {
+  name: unknown;
+  variables: EnvironmentVariable[];
+}
+
+/**
+ * The name a file gives an environment, or null when it cannot be used: blank, or neither text
+ * nor a number.
+ */
+const readEnvironmentName = (name: unknown): string | null => {
+  if (typeof name === 'string') {
+    return name.trim() === '' ? null : name;
+  }
+
+  if (typeof name === 'number' && Number.isFinite(name)) {
+    return String(name);
+  }
+
+  return null;
+};
+
 const isBrunoExport = (value: unknown): boolean => {
   return isObject(value) && isObject(value.info) && value.info.type === 'bruno-environment';
 };
 
-const readBrunoEnvironment = (environment: unknown): ImportedEnvironment => {
+const readBrunoEnvironment = (environment: unknown): ParsedEnvironment => {
   if (!isObject(environment)) {
     throw new Error('expected an object');
   }
@@ -94,7 +119,7 @@ const readBrunoEnvironment = (environment: unknown): ImportedEnvironment => {
   });
 
   return {
-    name: typeof name === 'string' && name ? name : 'Imported Environment',
+    name,
     // Only the name was checked: `buildEnvVariable` settles the other fields
     variables: variables.map((envVariable: Partial<EnvironmentVariable>) => {
       return buildEnvVariable({ envVariable, withUuid: true });
@@ -103,7 +128,7 @@ const readBrunoEnvironment = (environment: unknown): ImportedEnvironment => {
 };
 
 /** A Bruno export is one environment, a list of them, or a list under `environments`. */
-const readBrunoEnvironments = (content: Record<string, unknown> | unknown[]): ImportedEnvironment[] => {
+const readBrunoEnvironments = (content: Record<string, unknown> | unknown[]): ParsedEnvironment[] => {
   const list = Array.isArray(content)
     ? content
     : isBrunoExport(content) ? content.environments : undefined;
@@ -150,16 +175,20 @@ export const readEnvironmentsToImport = (files: { fileName: string; text: string
     return { fileName, content };
   });
 
-  const imported = contents.flatMap(({ fileName, content }): ImportedEnvironment[] => {
+  const imported = contents.flatMap(({ fileName, content }): ParsedEnvironment[] => {
     try {
       return isPostmanExport(content)
-        ? [postmanToBrunoEnvironment(content) as ImportedEnvironment]
+        ? [postmanToBrunoEnvironment(content) as ParsedEnvironment]
         : readBrunoEnvironments(content);
     } catch (error) {
       throw new Error(`Failed to process ${fileName}: ${error instanceof Error ? error.message : String(error)}`);
     }
   });
-  const environments = imported.filter(({ name }) => name && name !== 'undefined');
+  const environments = imported.flatMap(({ name, variables }): ImportedEnvironment[] => {
+    const environmentName = readEnvironmentName(name);
+
+    return environmentName === null ? [] : [{ name: environmentName, variables }];
+  });
 
   return { environments, unnamedCount: imported.length - environments.length };
 };
@@ -172,14 +201,14 @@ export function prepareEnvironmentsForImport(
   importedEnvironments: ImportedEnvironment[],
   existingEnvironments: Environment[]
 ): Environment[] {
-  const takenNames = existingEnvironments.map(({ name }) => name);
+  const takenNames = existingEnvironments.map(({ name }) => normaliseName(name));
 
   return importedEnvironments.map(({ name, variables }) => {
     const environment = {
       uid: uuid(),
       name: generateUniqueName(
         sanitizeName(name),
-        (candidate) => takenNames.includes(candidate)
+        (candidate) => takenNames.includes(normaliseName(candidate))
       ),
       variables
     };
@@ -189,7 +218,7 @@ export function prepareEnvironmentsForImport(
       throw new Error(`"${name}" is not a valid environment`);
     }
 
-    takenNames.push(environment.name);
+    takenNames.push(normaliseName(environment.name));
 
     return environment;
   });

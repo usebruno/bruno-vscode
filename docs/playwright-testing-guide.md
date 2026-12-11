@@ -67,6 +67,8 @@ tests/e2e/
       assertions.ts        verifyRequestPane, verifyResponsePane, sendRequestAndVerify
       webviews.ts          activeEditor, getWebviewFrame, getWebviewByTitle, IPC mocks
       sidebar/index.ts     the sidebar driver: locators and actions for the tree
+      prompts.ts           VS Code's input box, quick pick and simple file dialog
+      global-environments.ts  the Global Environments screen driver
       oauth2-actions.ts
   e2e-helper.ts            Workspace config types and createSetup
   context.ts               Context: the collections a setup created, by name
@@ -136,6 +138,7 @@ Specs never hold raw selectors. Three layers do:
 - **Actions** in `actions.ts` do a thing and wait for its result: `createCollectionV2`, `importCollection`, `sendRequest`, `saveTransientRequest`, `exportPostmanCollection`. Most sidebar actions are thin wrappers over the driver.
 - **Shared checks** in `assertions.ts` (`verifyRequestPane`, `verifyResponsePane`, `sendRequestAndVerify`) hold the `expect`s several specs would otherwise repeat; it is the one page module that asserts.
 - **The sidebar driver** (`tests/e2e/utils/page/sidebar/index.ts`) is a page object for the tree: row locators by accessible name, expand and collapse, context menu entries, the import review, file dialogs, the save-request picker, drag and drop, Collapse All. `openBrunoSidebar(page)` returns it. Webviews are reached through `activeEditor(page)` and `getWebviewFrame` in `webviews.ts`.
+- **The Global Environments driver** (`tests/e2e/utils/page/global-environments.ts`) drives the light screen and the native prompts it opens, and keeps two store writes half a second apart. The screen's webview is created anew each time its tab is shown, so its locators are taken again after `open()`.
 
 A driver method may be permissive: it must not stop a tester from doing something the extension allows, even if the result is odd. What it must do is wait for the UI to settle before returning, so the next step and the spec's assertion see a stable state.
 
@@ -168,7 +171,7 @@ These are the behaviours that cost the most time to learn. Drivers already handl
 
 **Clicks that write.** Some tree clicks open settings and may create a file. Specs that assert on the working tree must account for what a click creates.
 
-**Notifications.** Message notifications stay until dismissed; progress notifications close from code when their work ends. A wait for a progress notification waits for it to go, not to appear.
+**Notifications.** Message notifications stay until dismissed; progress notifications close from code when their work ends. A wait for a progress notification waits for it to go, not to appear. VS Code shows three notifications raised within 800 ms and drops the rest, so a quick action whose notification is asserted first waits for the earlier ones to go.
 
 ## Test data
 

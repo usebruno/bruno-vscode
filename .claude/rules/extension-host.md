@@ -25,7 +25,7 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   `panels/global-environments-screen.ts` is the reference. Such a panel is not registered with
   `stateManager`, so the full app's broadcasts do not reach it.
 - **Flag** a new `retainContextWhenHidden`, a new panel whose content exists only in the webview,
-  and new state the host could hold but a webview keeps for itself. The seven existing retained
+  and new state the host could hold but a webview keeps for itself. The six existing retained
   panels (`panels/*`, and the custom editor, whose option is set where `extension.ts` registers
   it) are work in progress, not a finding on
   code the change does not touch.
@@ -129,7 +129,7 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   it when the window regains focus (`watchOtherWindows`) and fires for a write made elsewhere.
 - For about 200 ms after two writes in quick succession `globalState.get` can return the older
   one, and a write built on that read drops the newer. No store guards against it: an e2e test
-  waits two seconds between two writes to the same store.
+  waits half a second between two writes to the same store.
 
 ## Tooling and assets
 
