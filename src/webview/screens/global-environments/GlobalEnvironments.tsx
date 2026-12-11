@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  UID,
   EnvironmentVariable,
   GlobalEnvironmentsHostMessage,
   GlobalEnvironmentsScreenMessage,
@@ -33,8 +34,8 @@ function createBlankRow(): EnvironmentVariable {
 const GlobalEnvironments = () => {
   // What the host last sent, with the edits made since. Null until its first message.
   const [globalEnvsState, setGlobalEnvsState] = useState<GlobalEnvironmentsScreenState | null>(null);
-  // The number of edits sent to the host, which says in each state how many it had received
-  const editRevision = useRef(0);
+  // The last edit sent to the host, which says in each state how many edits it had received
+  const lastEdit = useRef<{ revision: number; environmentUid: UID; variables: EnvironmentVariable[] } | null>(null);
   // The table ends in a row without a name, for the next variable
   const [blankRow, setBlankRow] = useState(createBlankRow);
   const activeEnvironment = globalEnvsState && globalEnvsState.environments.find((environment) => environment.uid === globalEnvsState.activeEnvironmentUid);
@@ -42,14 +43,13 @@ const GlobalEnvironments = () => {
   // The host sends the whole state on every change, and again each time the screen says it is ready
   useEffect(() => {
     const stopListening = onHostMessage<GlobalEnvironmentsHostMessage>(({ state }) => {
-      setGlobalEnvsState((shownState) => {
-        // The host built this state before an edit made here reached it: the table on screen is the newer one
-        const isEditOnItsWay = shownState
-          && state.editRevision < editRevision.current
-          && state.selectedEnvironmentUid === shownState.selectedEnvironmentUid;
+      const edit = lastEdit.current;
+      // The host built this state before the last edit made here reached it: for that environment, the edit is the newer table
+      const isEditOnItsWay = edit
+        && state.editRevision < edit.revision
+        && state.selectedEnvironmentUid === edit.environmentUid;
 
-        return isEditOnItsWay ? { ...state, draft: shownState.draft } : state;
-      });
+      setGlobalEnvsState(isEditOnItsWay ? { ...state, draft: edit.variables } : state);
     });
 
     postToHost<GlobalEnvironmentsScreenMessage>(
@@ -132,13 +132,15 @@ const GlobalEnvironments = () => {
       setBlankRow(createBlankRow());
     }
 
-    editRevision.current += 1;
+    const revision = lastEdit.current ? lastEdit.current.revision + 1 : 1;
+
+    lastEdit.current = { revision, environmentUid: selectedEnvironmentUid, variables: edited };
     setGlobalEnvsState({ ...globalEnvsState, draft: edited });
     postToHost<GlobalEnvironmentsScreenMessage>({
       channel: 'global-environments:edit-variables',
       environmentUid: selectedEnvironmentUid,
       variables: edited,
-      revision: editRevision.current
+      revision
     });
   };
 

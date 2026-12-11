@@ -6,7 +6,7 @@ const LAST_CHARACTER = /[^.\s<>:"/\\|?*\x00-\x1F]$/; // no dot, space and `INVAL
 
 export const VARIABLE_NAME_REGEX = /^[\w-.]*$/;
 /** Each `{{name}}` in a text. */
-export const VARIABLE_REFERENCE_REGEX = /\{\{([^{}]+)\}\}/g;
+export const VARIABLE_REFERENCE_REGEX = /\{\{([^}]+)\}\}/g;
 
 export const sanitizeName = (name: string): string => {
   return name

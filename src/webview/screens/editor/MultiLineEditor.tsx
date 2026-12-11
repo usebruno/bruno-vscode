@@ -180,12 +180,19 @@ const createEditor = (element: HTMLDivElement, setup: EditorSetup) => {
 /** A text editor that grows with its lines and knows `{{variables}}`. */
 const MultiLineEditor = ({ label, value, placeholder = '', isSecret = false, variables, onChange, testId }: MultiLineEditorProps) => {
   const [isRevealed, setIsRevealed] = useState(false);
+  const [wasSecret, setWasSecret] = useState(isSecret);
   const [referencedVariable, setReferencedVariable] = useState<ShownReference | null>(null);
 
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const editorRef = useRef<CodeMirror.Editor | null>(null);
   const onChangeRef = useRef(onChange);
   const variablesRef = useRef(variables);
+
+  // A value made secret again starts masked
+  if (wasSecret !== isSecret) {
+    setWasSecret(isSecret);
+    setIsRevealed(false);
+  }
 
   const isMasked = isSecret && !isRevealed;
   const isMaskedRef = useRef(isMasked);
