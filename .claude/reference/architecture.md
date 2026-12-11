@@ -52,7 +52,7 @@ the IPC handlers (`registerIpcHandlers`), the OAuth2 URI handler, then the surfa
 | Bruno Collections (explorer) | tree `bruno.workspaceCollections` | `views/WorkspaceCollectionsProvider.ts`, `commands/tree-commands.ts` |
 | Logs | webview view `bruno.logsView` in the panel area | `views/LogsViewProvider.ts`, `store/logs.ts` |
 | Panels | `WebviewPanel`s: runner, environment settings, export, preferences, transient request | `panels/*.ts` |
-| Light screens | `WebviewPanel`s that are not retained and are rebuilt from host state: global environments | `panels/global-environments-screen.ts`, `src/webview/screens/` |
+| Light screens | `WebviewPanel`s that are not retained and are rebuilt from host state: global environments | `panels/global-environments-panel.ts`, `src/webview/screens/` |
 | Status bar | preferences and global environments items | `extension.ts` (`setupPreferences`, `setupGlobalEnvironments`) |
 
 All the commands, menus (`editor/title`, `explorer/context`, `view/title`, `view/item/context`,

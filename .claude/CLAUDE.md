@@ -63,7 +63,7 @@ read by hand against `CODING_STANDARDS.md`: match the surrounding file.
   Tailwind 3, CodeMirror **5**; rsbuild aliases (`components/`, `utils/`, …) and `@usebruno/*`
   shims in `src/webview/shims/`. Full map: `.claude/reference/architecture.md`.
 - **Light screens**: `src/webview/screens/<screen>/`, one small bundle each. The hosting panel
-  (`src/extension/panels/global-environments-screen.ts`) holds the state and sends it whole.
+  (`src/extension/panels/global-environments-panel.ts`) holds the state and sends it whole.
 - **`@usebruno/*` packages** pin each other at exact versions: bump the whole set together (CI
   fails on a nested copy in `package-lock.json`).
 

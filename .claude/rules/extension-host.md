@@ -20,7 +20,7 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   a quick pick or input box a title or placeholder.
 - **Otherwise a light webview** (`src/webview/screens`, `.claude/rules/screens.md`): its panel is
   created without `retainContextWhenHidden` and rebuilt from host state each time it is shown.
-  `panels/global-environments-screen.ts` is the reference. Such a panel is not registered with
+  `panels/global-environments-panel.ts` is the reference. Such a panel is not registered with
   `stateManager`, so the full app's broadcasts do not reach it.
 - **Flag** a new `retainContextWhenHidden`, a new panel whose content exists only in the webview,
   and new state the host could hold but a webview keeps for itself. The six existing retained

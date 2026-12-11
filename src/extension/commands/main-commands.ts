@@ -5,7 +5,7 @@ import type { UID } from '@bruno-types';
 import { BrunoEditorProvider, setPendingVariablesMode } from '../editors/bruno-editor-provider';
 import { resolveCollectionRoot } from '../utils/path';
 import { openRunnerPanel } from '../panels/runner-panel';
-import { openGlobalEnvironmentsScreen, runEnvironmentMenuAction, saveGlobalEnvironmentOnScreen } from '../panels/global-environments-screen';
+import { openGlobalEnvironmentsScreen, runEnvironmentMenuAction, saveGlobalEnvironmentOnScreen } from '../panels/global-environments-panel';
 import { openPreferencesPanel } from '../panels/preferences-panel';
 import { openEnvironmentSettingsPanel } from '../panels/environment-settings-panel';
 import { openExportCollectionPanel } from '../panels/export-collection-panel';
