@@ -1,6 +1,6 @@
 import { jsonToDotenv } from '@usebruno/common/utils';
 import type { DotEnvVariable } from '@bruno-types';
-import { uuid } from 'utils/common';
+import { uuid } from '@bruno-utils/uuid';
 
 /**
  * Mirrors dotenv's own LINE regex and unquoting, the parser @usebruno/lang runs on the

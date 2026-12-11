@@ -1,1 +1,1 @@
-export * from '../../../utils/curl';
+export * from '@bruno-utils/curl';

@@ -51,7 +51,7 @@ import {
 import { addLog } from 'providers/ReduxStore/slices/logs';
 import { addTab } from 'providers/ReduxStore/slices/tabs';
 import { findItemInCollectionByPathname, findCollectionByUid, getDefaultRequestPaneTab } from 'utils/collections';
-import { uuid } from 'utils/common';
+import { uuid } from '@bruno-utils/uuid';
 import transientManager from 'utils/transient-manager';
 import type { Preferences } from '@bruno-types';
 import type {

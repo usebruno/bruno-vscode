@@ -12,6 +12,7 @@ export default defineConfig({
     alias: {
       vscode: path.resolve(__dirname, 'src/__mocks__/vscode.ts'),
       '@bruno-types': path.resolve(__dirname, 'src/bruno-types'),
+      '@bruno-utils': path.resolve(__dirname, 'src/utils'),
       'components': path.resolve(__dirname, 'src/webview/components'),
       'providers': path.resolve(__dirname, 'src/webview/providers'),
       'hooks': path.resolve(__dirname, 'src/webview/hooks'),

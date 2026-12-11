@@ -4,7 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import * as vscode from 'vscode';
 import yaml from 'js-yaml';
-import { generateUidBasedOnHash, uuid } from '../utils/common';
+
+import { uuid } from '../../utils/uuid';
+import { generateUidBasedOnHash } from '../utils/common';
 import { getWorkspaceUid } from '../utils/workspace-config';
 import { posixifyPath } from '../utils/filesystem';
 const { parseEnvironment } = require('@usebruno/filestore');

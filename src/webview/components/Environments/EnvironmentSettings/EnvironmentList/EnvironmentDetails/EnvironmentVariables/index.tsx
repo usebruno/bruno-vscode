@@ -8,10 +8,10 @@ import { valueToString, BRUNO_VARIABLE_DATATYPES } from '@usebruno/common/utils'
 import MultiLineEditor from 'components/MultiLineEditor/index';
 import DataTypeSelector from 'components/DataTypeSelector';
 import StyledWrapper from './StyledWrapper';
-import { uuid } from 'utils/common';
+import { uuid } from '@bruno-utils/uuid';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
-import { variableNameRegex } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 import toast from 'react-hot-toast';
 import { saveEnvironment } from 'providers/ReduxStore/slices/collections/actions';
 import { setEnvironmentsDraft, clearEnvironmentsDraft } from 'providers/ReduxStore/slices/collections';
@@ -131,7 +131,7 @@ const EnvironmentVariables = ({
               schema
                 .required('Name cannot be empty')
                 .matches(
-                  variableNameRegex,
+                  VARIABLE_NAME_REGEX,
                   'Name contains invalid characters. Must only contain alphanumeric characters, "-", "_", "." and cannot start with a digit.'
                 )
                 .trim()
@@ -156,7 +156,7 @@ const EnvironmentVariables = ({
         if (!variable.name || variable.name.trim() === '') {
           if (!errors[index]) errors[index] = {};
           errors[index].name = 'Name cannot be empty';
-        } else if (!variableNameRegex.test(variable.name)) {
+        } else if (!VARIABLE_NAME_REGEX.test(variable.name)) {
           if (!errors[index]) errors[index] = {};
           errors[index].name
             = 'Name contains invalid characters. Must only contain alphanumeric characters, "-", "_", "." and cannot start with a digit.';
@@ -319,7 +319,7 @@ const EnvironmentVariables = ({
       if (!variable.name || variable.name.trim() === '') {
         return true;
       }
-      if (!variableNameRegex.test(variable.name)) {
+      if (!VARIABLE_NAME_REGEX.test(variable.name)) {
         return true;
       }
       return false;

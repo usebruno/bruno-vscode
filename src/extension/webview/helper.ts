@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
 
@@ -124,6 +125,32 @@ export class WebviewHelper {
       }
     }, 5000);
   </script>
+</body>
+</html>`;
+  }
+
+  /**
+   * HTML for a light screen: its one script and one stylesheet from dist/screens, under a policy
+   * that allows nothing else. The script is admitted by nonce, so no inline or remote code runs.
+   */
+  static getHtmlForScreen(webview: vscode.Webview, extensionUri: vscode.Uri, screen: 'global-environments'): string {
+    const rootPath = vscode.Uri.joinPath(extensionUri, 'dist', 'screens');
+    const nonce = crypto.randomBytes(16).toString('base64');
+
+    const script = webview.asWebviewUri(vscode.Uri.joinPath(rootPath, `${screen}.js`));
+    const styles = webview.asWebviewUri(vscode.Uri.joinPath(rootPath, `${screen}.css`));
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
+  <link href="${styles}" rel="stylesheet">
+</head>
+<body>
+  <div id="root"></div>
+  <script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;
   }

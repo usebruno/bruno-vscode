@@ -1,7 +1,6 @@
 import React from 'react';
 import get from 'lodash/get';
 import { mockDataFunctions } from '@usebruno/common';
-// @ts-expect-error - @usebruno/common/utils types incomplete
 import { PROMPT_VARIABLE_TEXT_PATTERN } from '@usebruno/common/utils';
 
 const CodeMirror = require('codemirror');
@@ -43,7 +42,7 @@ export const defineCodeMirrorBrunoVariablesMode = (_variables: any, mode: any, h
               const found = isMockVariable || pathFoundInVariables(word, variables);
               const status = found ? 'valid' : 'invalid';
               const randomClass = `random-${(Math.random() + 1).toString(36).substring(9)}`;
-              return `variable-${status} ${randomClass}`;
+              return `variable-${status} ${randomClass}` as const;
             }
             word += ch;
           }

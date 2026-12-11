@@ -34,6 +34,7 @@ export const env = {
 
 export const window = {
   registerUriHandler: vi.fn().mockReturnValue({ dispose: vi.fn() }),
+  onDidChangeWindowState: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   showInformationMessage: vi.fn().mockResolvedValue(undefined),
   showErrorMessage: vi.fn().mockResolvedValue(undefined),
   showWarningMessage: vi.fn().mockResolvedValue(undefined),
@@ -46,6 +47,31 @@ export const window = {
     dispose: vi.fn()
   })
 };
+
+export class EventEmitter<T> {
+  private readonly listeners = new Set<(value: T) => void>();
+
+  event = (listener: (value: T) => void) => {
+    this.listeners.add(listener);
+
+    return { dispose: () => this.listeners.delete(listener) };
+  };
+
+  fire(value: T): void {
+    // As VS Code does: a listener that throws does not keep the event from the others
+    this.listeners.forEach((listener) => {
+      try {
+        listener(value);
+      } catch (error) {
+        console.error(error);
+      }
+    });
+  }
+
+  dispose(): void {
+    this.listeners.clear();
+  }
+}
 
 export class Position {
   constructor(public readonly line: number, public readonly character: number) {}
@@ -112,6 +138,7 @@ export default {
   workspace,
   commands,
   ConfigurationTarget,
+  EventEmitter,
   Position,
   Range,
   TextEdit,

@@ -11,7 +11,7 @@ import { parseValueByDataType, BrunoVariableDataType } from '@usebruno/common/ut
 import type { ScriptMetadata, ScriptSegment } from '@bruno-types';
 import { posixifyPath, getCollectionFormat } from './filesystem';
 import { getRequestUid, getExampleUid } from '../cache/requestUids';
-import { uuid } from './common';
+import { uuid } from '../../utils/uuid';
 import { preferencesUtil } from '../store/preferences';
 import { getUnsavedRoot } from '../store/unsaved-roots';
 

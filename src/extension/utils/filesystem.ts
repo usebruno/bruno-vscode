@@ -6,6 +6,7 @@ import os from 'os';
 import * as vscode from 'vscode';
 
 import { doesItExist } from './file';
+import { sanitizeName } from '../../utils/regex';
 
 type CollectionFormat = 'bru' | 'yml';
 
@@ -247,15 +248,6 @@ export const searchForRequestFiles = (dir: string, collectionPath: string | null
   }
 };
 
-export const sanitizeName = (name: string): string => {
-  const invalidCharacters = /[<>:"/\\|?*\x00-\x1F]/g;
-  name = name
-    .replace(invalidCharacters, '-')
-    .replace(/^[\s\-]+/, '')
-    .replace(/[.\s]+$/, '');
-  return name;
-};
-
 /** "Name", then "Name - 1", "Name - 2", ... until nothing exists at that path, as the Bruno app does. */
 export async function uniqueFolderName(baseName: string, location: vscode.Uri): Promise<string> {
   let name = baseName;
@@ -284,22 +276,6 @@ export const generateUniqueName = (baseName: string, checkExists: (name: string)
     uniqueName = `${baseName} copy ${counter}`;
   }
   return uniqueName;
-};
-
-export const validateName = (name: string): boolean => {
-  const reservedDeviceNames = /^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$/i;
-  const firstCharacter = /^[^\s\-<>:"/\\|?*\x00-\x1F]/;
-  const middleCharacters = /^[^<>:"/\\|?*\x00-\x1F]*$/;
-  const lastCharacter = /[^.\s<>:"/\\|?*\x00-\x1F]$/;
-
-  if (name.length > 255) return false;
-  if (reservedDeviceNames.test(name)) return false;
-
-  return (
-    firstCharacter.test(name) &&
-    middleCharacters.test(name) &&
-    lastCharacter.test(name)
-  );
 };
 
 export const safeToRename = (oldPath: string, newPath: string): boolean => {

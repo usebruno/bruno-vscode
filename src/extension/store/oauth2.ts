@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { uuid, safeStringifyJSON, safeParseJSON } from '../utils/common';
+import { safeStringifyJSON, safeParseJSON } from '../utils/common';
+import { uuid } from '../../utils/uuid';
 import { encryptStringSafe, decryptStringSafe } from '../utils/encryption';
 
 interface Credential {

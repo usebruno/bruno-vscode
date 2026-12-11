@@ -26,7 +26,6 @@ const CollectionSettings = lazy(() => import('components/CollectionSettings'));
 const CollectionOverview = lazy(() => import('components/CollectionSettings/Overview'));
 const FolderSettings = lazy(() => import('components/FolderSettings'));
 const EnvironmentSettings = lazy(() => import('components/Environments/EnvironmentSettings'));
-const GlobalEnvironmentSettings = lazy(() => import('components/Environments/GlobalEnvironmentSettings'));
 const Preferences = lazy(() => import('components/Preferences'));
 
 // Simple form-only views stay eager — they're small and are the primary target
@@ -256,10 +255,6 @@ const ViewContainer: React.FC<ViewContainerProps> = ({ viewData }) => {
 
   if (viewType === 'app-unsupported') {
     return <AppUnsupported />;
-  }
-
-  if (viewType === 'global-environments') {
-    return <GlobalEnvironmentSettings />;
   }
 
   if (viewType === 'preferences') {

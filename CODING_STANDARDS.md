@@ -115,9 +115,12 @@ When reviewing a test file:
 
 ### React
 
-- Use styled component's theme prop to manage CSS colors and not CSS variables when in the context of a styled component or any react component using the styled component
-- Styled Components are used as wrappers to define both self and children components style, tailwind classes are used specifically for layout based styles.
-- Styled Component CSS might also change layout but tailwind classes shouldn't define colors.
+- Styling depends on where the component lives:
+  - The light screens (`src/webview/screens/**`) use Tailwind classes only, colours included: no styled-components, no `StyledWrapper`, no inline `style`. Colours come only from the palette in `tailwind.screens.config.mjs` (VS Code theme colours named by id, e.g. `bg-editor-background`), and no class takes an arbitrary value (`bg-[#1e1e1e]`, `w-[30%]`): what Tailwind lacks becomes a named utility in that config.
+  - The full app (the rest of `src/webview`) keeps the rules it was ported with:
+    - Use styled component's theme prop to manage CSS colors and not CSS variables when in the context of a styled component or any react component using the styled component
+    - Styled Components are used as wrappers to define both self and children components style, tailwind classes are used specifically for layout based styles.
+    - Styled Component CSS might also change layout but tailwind classes shouldn't define colors.
 - MUST: Prefer custom hooks for business logic, data fetching, and side-effects.
 - MUST: Avoid `useEffect` unless absolutely needed. Prefer derived state, event handlers.
 - SHOULD: Memoize only when necessary (`useMemo`/`useCallback`), and prefer moving logic into hooks first.

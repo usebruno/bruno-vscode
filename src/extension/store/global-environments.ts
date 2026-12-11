@@ -1,21 +1,8 @@
 import * as vscode from 'vscode';
+import { valueToString, parseValueByDataType } from '@usebruno/common/utils';
+import type { EnvironmentVariable, GlobalEnvironment } from '@bruno-types';
+import { environmentSchema } from '@usebruno/schema';
 import { encryptStringSafe, decryptStringSafe } from '../utils/encryption';
-import { valueToString, parseValueByDataType, BrunoVariableDataType } from '@usebruno/common/utils';
-const { environmentSchema } = require('@usebruno/schema');
-
-interface EnvironmentVariable {
-  name: string;
-  value: string | number | boolean | Record<string, unknown> | null;
-  secret?: boolean;
-  type?: string;
-  dataType?: BrunoVariableDataType;
-}
-
-interface GlobalEnvironment {
-  uid: string;
-  name: string;
-  variables: EnvironmentVariable[];
-}
 
 let extensionContext: vscode.ExtensionContext | null = null;
 
@@ -24,6 +11,27 @@ export function setExtensionContext(context: vscode.ExtensionContext): void {
 }
 
 class GlobalEnvironmentsStore {
+  private readonly _onDidChange = new vscode.EventEmitter<void>();
+  /** What was stored at the last announcement, to tell a write by another window apart. */
+  private lastAnnounced = '';
+
+  readonly onDidChange: vscode.Event<void> = this._onDidChange.event;
+
+  /**
+   * Windows on the same profile share this globalState, and VS Code raises no event for a write
+   * another one made. The stored values are compared when this window is focused again: the
+   * first moment a change made elsewhere can be seen here.
+   */
+  watchOtherWindows(): vscode.Disposable {
+    this.lastAnnounced = this.readStoredSnapshot();
+
+    return vscode.window.onDidChangeWindowState(({ focused }) => {
+      if (focused && this.readStoredSnapshot() !== this.lastAnnounced) {
+        this.announce();
+      }
+    });
+  }
+
   private getFromStorage<T>(key: string, defaultValue: T): T {
     if (!extensionContext) {
       return defaultValue;
@@ -37,6 +45,7 @@ class GlobalEnvironmentsStore {
       return;
     }
     extensionContext.globalState.update(key, value);
+    this.announce();
   }
 
   filterValidEnvironments(environments: GlobalEnvironment[]): GlobalEnvironment[] {
@@ -135,23 +144,19 @@ class GlobalEnvironmentsStore {
   }
 
   saveGlobalEnvironment({ environmentUid, variables }: { environmentUid: string; variables: EnvironmentVariable[] }): void {
-    let globalEnvironments = this.getGlobalEnvironments();
+    const globalEnvironments = this.getGlobalEnvironments();
     const environment = globalEnvironments.find((env) => env?.uid === environmentUid);
-    globalEnvironments = globalEnvironments.filter((env) => env?.uid !== environmentUid);
     if (environment) {
       environment.variables = variables;
-      globalEnvironments.push(environment);
     }
     this.setGlobalEnvironments(globalEnvironments);
   }
 
   renameGlobalEnvironment({ environmentUid, name }: { environmentUid: string; name: string }): void {
-    let globalEnvironments = this.getGlobalEnvironments();
+    const globalEnvironments = this.getGlobalEnvironments();
     const environment = globalEnvironments.find((env) => env?.uid === environmentUid);
-    globalEnvironments = globalEnvironments.filter((env) => env?.uid !== environmentUid);
     if (environment) {
       environment.name = name;
-      globalEnvironments.push(environment);
     }
     this.setGlobalEnvironments(globalEnvironments);
   }
@@ -180,6 +185,18 @@ class GlobalEnvironmentsStore {
       this.setActiveGlobalEnvironmentUid(null);
     }
     this.setGlobalEnvironments(globalEnvironments);
+  }
+
+  private readStoredSnapshot(): string {
+    return JSON.stringify([
+      this.getFromStorage('global-environments.environments', []),
+      this.getFromStorage('global-environments.activeUid', null)
+    ]);
+  }
+
+  private announce(): void {
+    this.lastAnnounced = this.readStoredSnapshot();
+    this._onDidChange.fire();
   }
 }
 

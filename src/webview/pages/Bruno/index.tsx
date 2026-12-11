@@ -82,13 +82,6 @@ export default function Main(): React.ReactElement {
         type: 'folder-settings',
         preview: false
       }));
-    } else if (viewData.viewType === 'global-environments') {
-      dispatch(addTab({
-        uid: 'global-environments',
-        collectionUid: null,
-        type: 'global-environment-settings',
-        preview: false
-      }));
     } else if (viewData.viewType === 'environment-settings' && viewData.collectionUid) {
       dispatch(addTab({
         uid: `env-settings-${viewData.collectionUid}`,
@@ -179,7 +172,7 @@ export default function Main(): React.ReactElement {
       const activeTab = find(tabs, (t: any) => t.uid === activeTabUid);
       if (!activeTab) return;
 
-      if (activeTab.type === 'environment-settings' || activeTab.type === 'global-environment-settings') {
+      if (activeTab.type === 'environment-settings') {
         const draftUid = findCollectionByUid(collections, activeTab.collectionUid)?.environmentsDraft?.environmentUid;
         window.dispatchEvent(new CustomEvent(draftUid?.startsWith('dotenv:') ? 'dotenv-save' : 'environment-save'));
         return;

@@ -30,6 +30,7 @@
     "paths": {
       "@bruno-types": ["src/bruno-types"],
       "@bruno-types/*": ["src/bruno-types/*"],
+      "@bruno-utils/*": ["src/utils/*"],
       "components/*": ["src/webview/components/*"],
       "providers/*": ["src/webview/providers/*"],
       "hooks/*": ["src/webview/hooks/*"],
