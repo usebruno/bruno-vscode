@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import AdmZip from 'adm-zip';
 import type { Frame, Locator, Page } from '@playwright/test';
@@ -61,6 +62,8 @@ const workspace: Workspace = {
     {
       name: 'yml-collection',
       format: 'yml',
+      // Chosen in a folder of the setup's location first, then changed to the location itself through the format step's Back button.
+      location: { from: 'first-pick', to: '.' },
       folders: [
         { name: 'yml-f1', requests: [{ name: 'yml-f1-r1', url: `${TEST_SERVER_LOCAL_URL}/ping`, type: 'HTTP', method: 'GET' }] },
         { name: 'yml-f2', requests: [{ name: 'yml-f2-r1', url: `${TEST_SERVER_LOCAL_URL}/api/echo/json`, type: 'GraphQL', method: 'POST' }] },
@@ -317,6 +320,23 @@ async function verifyWelcomeView(page: Page) {
 async function verifyCollections(page: Page, location: string): Promise<Setup> {
   const setup = await createSetup(workspace, page, location);
   const { sidebar, ctx } = setup;
+
+  await test.step("Verify collection locations", async () => {
+    // Each collection is on disk where the setup put it; a changed location left nothing in the folder chosen first.
+    for (const name of ctx.collections) {
+      expect(fs.existsSync(
+        path.join(ctx.getCollection(name).location, name)
+      )).toBe(true);
+    }
+
+    for (const entry of workspace.collections) {
+      if (typeof entry !== 'string' && typeof entry.location === 'object') {
+        expect(fs.existsSync(
+          path.join(path.resolve(location, entry.location.from), entry.name)
+        )).toBe(false);
+      }
+    }
+  })
 
   await test.step("Verify collapsing of all collections", async () => {
     // Collapse All from the title menu leaves the tree as a fresh open shows it: every collection collapsed.

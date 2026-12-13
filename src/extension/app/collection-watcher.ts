@@ -23,12 +23,14 @@ import EnvironmentSecretsStore from '../store/env-secrets';
 import UiStateSnapshot from '../store/ui-state-snapshot';
 import { parseFileMeta, hydrateRequestWithUuid } from '../utils/collection';
 import {
+  afterPendingTimeoutProbes,
   parseLargeRequestWithRedaction,
   parseRequest,
   parseCollection,
   parseFolder,
   parseEnvironment
 } from '../utils/parse';
+import { createRequestChanges } from './request-changes';
 import { transformBrunoConfigAfterRead } from '../utils/transformBrunoConfig';
 
 // Message sender type - will be set by the extension (variadic args)
@@ -278,7 +280,8 @@ const unlinkEnvironmentFile = async (pathname: string, collectionUid: string): P
  * Uses VS Code's FileSystemWatcher for file monitoring
  */
 class CollectionWatcher {
-  private watchers: Map<string, vscode.FileSystemWatcher[]> = new Map();
+  private watchers: Map<string, vscode.Disposable[]> = new Map();
+  private watcherFormats = new Map<string, ReturnType<typeof getCollectionFormat>>();
   private loadingStates: Map<string, LoadingState> = new Map();
   private pathToCollectionUid: Map<string, string> = new Map();
   // Tracks collections we've already performed a full tree scan for.
@@ -750,18 +753,9 @@ class CollectionWatcher {
       return;
     }
 
-    if (this.watchers.has(watchPath)) {
-      const existingWatchers = this.watchers.get(watchPath)!;
-      existingWatchers.forEach(w => w.dispose());
-    }
-
+    this.setupWatchersOnly(watchPath, collectionUid);
     this.initializeLoadingState(collectionUid);
     this.startCollectionDiscovery(collectionUid);
-
-    const watchers = this.createWatchers(watchPath, collectionUid);
-
-    this.watchers.set(watchPath, watchers);
-    this.pathToCollectionUid.set(watchPath, collectionUid);
 
     // Initial scan of collection
     this.performInitialScan(watchPath, collectionUid);
@@ -969,7 +963,8 @@ class CollectionWatcher {
   private async handleFileChange(
     pathname: string,
     collectionUid: string,
-    collectionPath: string
+    collectionPath: string,
+    changes: ReturnType<typeof createRequestChanges>
   ): Promise<void> {
     if (isBrunoConfigFile(pathname, collectionPath)) {
       await this.handleBrunoConfigChange(pathname, collectionUid, collectionPath);
@@ -998,7 +993,7 @@ class CollectionWatcher {
 
     const format = getCollectionFormat(collectionPath);
     if (hasRequestExtension(pathname, format)) {
-      await this.handleRequestFileChange(pathname, collectionUid, collectionPath);
+      await changes.change(pathname);
     }
   }
 
@@ -1287,47 +1282,48 @@ class CollectionWatcher {
   private async handleRequestFileChange(
     pathname: string,
     collectionUid: string,
-    collectionPath: string
+    collectionPath: string,
+    current: () => boolean
   ): Promise<void> {
-    try {
-      const content = fs.readFileSync(pathname, 'utf8');
+    const content = fs.readFileSync(pathname, 'utf8');
 
-      // If file becomes empty, remove it from the collection tree
-      if (!content.trim()) {
-        console.log('[Watcher] File is now empty, removing from tree:', pathname);
-        if (messageSender) {
-          messageSender('main:collection-tree-updated', 'unlink', {
-            meta: { collectionUid, pathname: posixifyPath(pathname) }
-          });
-        }
-        return;
-      }
-
-      const file: FileData = {
-        meta: {
-          collectionUid,
-          pathname: posixifyPath(pathname),
-          name: path.basename(pathname)
-        }
-      };
-
-      const fileStats = fs.statSync(pathname);
-      const format = getCollectionFormat(collectionPath);
-
-      if (fileStats.size >= MAX_FILE_SIZE && format === 'bru') {
-        file.data = await parseLargeRequestWithRedaction(content) as ParsedFileData;
-      } else {
-        file.data = await parseRequest(content, { format }) as ParsedFileData;
-      }
-
-      file.size = sizeInMB(fileStats?.size);
-      hydrateRequestWithUuid(file.data, pathname);
-
+    // If file becomes empty, remove it from the collection tree
+    if (!content.trim()) {
+      console.log('[Watcher] File is now empty, removing from tree:', pathname);
       if (messageSender) {
-        messageSender('main:collection-tree-updated', 'change', file);
+        messageSender('main:collection-tree-updated', 'unlink', {
+          meta: { collectionUid, pathname: posixifyPath(pathname) }
+        });
       }
-    } catch (err) {
-      console.error('Error handling request file change:', err);
+
+      return;
+    }
+
+    const file: FileData = {
+      meta: {
+        collectionUid,
+        pathname: posixifyPath(pathname),
+        name: path.basename(pathname)
+      }
+    };
+
+    const fileStats = fs.statSync(pathname);
+    const format = getCollectionFormat(collectionPath);
+
+    if (fileStats.size >= MAX_FILE_SIZE && format === 'bru') {
+      file.data = await parseLargeRequestWithRedaction(content) as ParsedFileData;
+    } else {
+      file.data = await parseRequest(content, { format }) as ParsedFileData;
+    }
+
+    if (!current()) {
+      return;
+    }
+    file.size = sizeInMB(fileStats?.size);
+    hydrateRequestWithUuid(file.data, pathname);
+
+    if (messageSender) {
+      messageSender('main:collection-tree-updated', 'change', file);
     }
   }
 
@@ -1481,24 +1477,44 @@ class CollectionWatcher {
     watchPath: string,
     collectionUid: string
   ): void {
-    if (this.watchers.has(watchPath)) {
-      const existingWatchers = this.watchers.get(watchPath)!;
-      existingWatchers.forEach(w => w.dispose());
+    const format = getCollectionFormat(watchPath);
+    const existing = this.watchers.get(watchPath);
+    if (existing && this.pathToCollectionUid.get(watchPath) === collectionUid && this.watcherFormats.get(watchPath) === format) {
+      // Opening another request must not invalidate in-flight refreshes.
+      return;
     }
-
-    this.watchers.set(watchPath, this.createWatchers(watchPath, collectionUid));
+    const next = this.createWatchers(watchPath, collectionUid, format);
+    existing?.forEach(w => w.dispose());
+    this.watchers.set(watchPath, next);
+    this.watcherFormats.set(watchPath, format);
+    this.pathToCollectionUid.set(watchPath, collectionUid);
   }
 
-  private createWatchers(watchPath: string, collectionUid: string): vscode.FileSystemWatcher[] {
-    const format = getCollectionFormat(watchPath);
+  private createWatchers(watchPath: string, collectionUid: string, format: ReturnType<typeof getCollectionFormat>): vscode.Disposable[] {
     const envExt = format === 'yml' ? 'yml' : 'bru';
 
     const requestWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(watchPath, format === 'yml' ? '**/*.yml' : '**/*.bru')
     );
-    requestWatcher.onDidCreate(uri => this.handleFileAdd(uri.fsPath, collectionUid, watchPath));
-    requestWatcher.onDidChange(uri => this.handleFileChange(uri.fsPath, collectionUid, watchPath));
-    requestWatcher.onDidDelete(uri => this.handleFileUnlink(uri.fsPath, collectionUid, watchPath));
+    const changes = createRequestChanges(
+      (pathname, current) => this.handleRequestFileChange(pathname, collectionUid, watchPath, current),
+      afterPendingTimeoutProbes,
+      () => {
+        void vscode.window.showWarningMessage(
+          `Bruno could not refresh all edited requests in ${path.basename(watchPath)} because the parser was busy. Reopen the collection to load the latest files.`
+        );
+      }
+    );
+    requestWatcher.onDidCreate((uri) => {
+      changes.invalidate(uri.fsPath);
+
+      return this.handleFileAdd(uri.fsPath, collectionUid, watchPath);
+    });
+    requestWatcher.onDidChange((uri) => this.handleFileChange(uri.fsPath, collectionUid, watchPath, changes));
+    requestWatcher.onDidDelete((uri) => {
+      changes.invalidate(uri.fsPath);
+      this.handleFileUnlink(uri.fsPath, collectionUid, watchPath);
+    });
 
     const envWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(watchPath, `environments/*.${envExt}`)
@@ -1516,7 +1532,7 @@ class CollectionWatcher {
     const ocYmlWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(watchPath, 'opencollection.yml')
     );
-    ocYmlWatcher.onDidChange(uri => this.handleFileChange(uri.fsPath, collectionUid, watchPath));
+    ocYmlWatcher.onDidChange((uri) => this.handleFileChange(uri.fsPath, collectionUid, watchPath, changes));
 
     const dotEnvWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(watchPath, '{.env,.env.*}')
@@ -1525,7 +1541,7 @@ class CollectionWatcher {
     dotEnvWatcher.onDidChange(uri => this.handleDotEnvChange(uri.fsPath, collectionUid));
     dotEnvWatcher.onDidDelete(uri => this.handleDotEnvUnlink(uri.fsPath, collectionUid));
 
-    return [requestWatcher, envWatcher, configWatcher, ocYmlWatcher, dotEnvWatcher];
+    return [changes, requestWatcher, envWatcher, configWatcher, ocYmlWatcher, dotEnvWatcher];
   }
 
   /**
@@ -1650,9 +1666,11 @@ class CollectionWatcher {
       const watchers = this.watchers.get(effectivePath)!;
       watchers.forEach(w => w.dispose());
       this.watchers.delete(effectivePath);
+      this.watcherFormats.delete(effectivePath);
     }
 
     // Clean up all possible key formats
+    this.pathToCollectionUid.delete(effectivePath);
     this.pathToCollectionUid.delete(nativePath);
     this.pathToCollectionUid.delete(posixPath);
     this.scannedCollections.delete(nativePath);
@@ -1682,6 +1700,7 @@ class CollectionWatcher {
       const watchers = this.watchers.get(oldPath)!;
       watchers.forEach(w => w.dispose());
       this.watchers.delete(oldPath);
+      this.watcherFormats.delete(oldPath);
     }
     this.pathToCollectionUid.delete(oldPath);
     this.scannedCollections.delete(oldPath);
@@ -1704,6 +1723,7 @@ class CollectionWatcher {
       watchers.forEach(w => w.dispose());
     }
     this.watchers.clear();
+    this.watcherFormats.clear();
     this.loadingStates.clear();
     this.pathToCollectionUid.clear();
     this.scannedCollections.clear();

@@ -109,14 +109,14 @@ const matchesCidr = (host: string, entry: string): boolean => {
   return subnet.check(candidate, family);
 };
 
-const splitHostPort = (entry: string): { host: string; port: number } | undefined => {
+const splitHostPort = (entry: string): { host: string; port?: number } | undefined => {
   if (entry.startsWith('[') || entry.startsWith('*[')) {
     const match = /^(\*?\[[^\[\]]+\])(?::(\d+))?$/.exec(entry);
     if (!match || !net.isIPv6(match[1].replace(/^\*/, '').slice(1, -1))) {
       return undefined;
     }
 
-    return { host: match[1], port: Number(match[2] || 0) };
+    return { host: match[1], port: match[2] === undefined ? undefined : Number(match[2]) };
   }
   if (entry.includes('[') || entry.includes(']')) {
     return undefined;
@@ -124,7 +124,7 @@ const splitHostPort = (entry: string): { host: string; port: number } | undefine
   // A bare IPv6 address has no port; only bracketed IPv6 can specify one.
   const match = /^([^:]+):(\d+)$/.exec(entry);
 
-  return match ? { host: match[1], port: Number(match[2]) } : { host: entry, port: 0 };
+  return match ? { host: match[1], port: Number(match[2]) } : { host: entry };
 };
 
 /**
@@ -133,22 +133,52 @@ const splitHostPort = (entry: string): { host: string; port: number } | undefine
  * passed to this request, never mutate process.env or perform DNS lookups.
  * Manual proxy matching and PAC evaluation remain in the shared package.
  */
-export const matchesSystemBypass = (target: URL, bypass?: string | null, windowsBypass = false): boolean => {
+export const matchesSystemBypass = (
+  target: URL, bypass?: string | null, provider?: 'wininet' | 'winhttp' | 'kde', explicitPort = !!target.port
+): boolean => {
+  const windowsBypass = provider === 'wininet' || provider === 'winhttp';
   const host = normalizeHost(target.hostname);
   if (!host) {
     return false;
   }
-  const port = Number(target.port) || (target.protocol === 'https:' ? 443 : 80);
+  const effectivePort = target.port ? Number(target.port) : (target.protocol === 'https:' ? 443 : 80);
+  const port = provider === 'kde' && (!explicitPort || !effectivePort) ? undefined : effectivePort;
 
-  return (bypass || '').split(/[,;\s]+/).some((entry) => {
+  const entries = (bypass || '').split(/[,;\s]+/);
+  const implicitWinInetBypass = provider === 'wininet' && ['localhost', 'loopback', '127.0.0.1', '::1'].includes(host);
+  const matchesEntry = (entry: string): boolean => {
     if (!entry) {
       return false;
+    }
+    if (provider === 'kde' && entry.includes('*')) {
+      // KIO compares its exception list literally, with no wildcard syntax.
+      return false;
+    }
+    // KIO accepts a URL in NoProxyFor and matches the literal authority
+    // against the target host (or host:port), independently of the scheme.
+    if (provider === 'kde' && /^[a-z][a-z0-9+.-]*:\/\//i.test(entry)) {
+      const authority = entry.slice(entry.indexOf('://') + 3);
+      if (!authority || /[/@?#%\\*]/.test(authority)) {
+        return false;
+      }
+      const parsed = splitHostPort(authority);
+
+      return !!parsed && (parsed.port === undefined || parsed.port === port) && normalizeHost(parsed.host) === host;
+    }
+    if (windowsBypass) {
+      const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(entry);
+      if (scheme) {
+        if (scheme[1].toLowerCase() + ':' !== target.protocol) {
+          return false;
+        }
+        entry = entry.slice(scheme[0].length);
+      }
     }
     if (entry === '*') {
       return true;
     }
-    // Windows/OS simple-hostname exclusion: do not bypass IP literals or FQDNs.
-    if (entry.toLowerCase() === '<local>') {
+    // Native Windows and KDE lists recognize simple hostnames.
+    if (provider && entry.toLowerCase() === '<local>') {
       return !net.isIP(host) && !target.hostname.includes('.');
     }
     // Invalid CIDR entries must not fall through to hostname matching.
@@ -156,7 +186,7 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null, windows
       return matchesCidr(target.hostname, entry);
     }
     const parsed = splitHostPort(entry);
-    if (!parsed || (parsed.port && parsed.port !== port)) {
+    if (!parsed || (parsed.port !== undefined && parsed.port !== port)) {
       return false;
     }
     if (parsed.host === '*') {
@@ -165,7 +195,7 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null, windows
     // WinINet permits embedded/trailing wildcard patterns. Keep this separate
     // from the environment grammar and avoid backtracking regular expressions.
     if (windowsBypass && parsed.host.includes('*') && net.isIP(host) !== 6 && /^[a-z0-9_.*-]+$/i.test(parsed.host)) {
-      const parts = parsed.host.toLowerCase().split('*');
+      const parts = trimTrailingDots(parsed.host.toLowerCase()).split('*');
       const first = parts.shift()!;
       const last = parts.pop() ?? '';
       if (!host.startsWith(first) || !host.endsWith(last) || first.length + last.length > host.length) {
@@ -180,6 +210,7 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null, windows
         }
         cursor = found + part.length;
       }
+
       return true;
     }
     const suffix = parsed.host.startsWith('*') || parsed.host.startsWith('.');
@@ -190,7 +221,7 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null, windows
       // without broadening dotted suffix rules or shorthand numeric patterns.
       const literal = trimTrailingDots(pattern.toLowerCase());
       const loopbackPattern = literal.includes(':') ? normalizeAddress(literal)?.address : literal;
-      if (!dotted && isLoopback(host) && loopbackPattern && isLoopback(loopbackPattern)) {
+      if (!provider && !dotted && isLoopback(host) && loopbackPattern && isLoopback(loopbackPattern)) {
         return true;
       }
       // A suffix is a text pattern, not an IP address: e.g. *.0.0.1
@@ -208,6 +239,28 @@ export const matchesSystemBypass = (target: URL, bypass?: string | null, windows
     }
     const normalized = normalizeHost(pattern);
 
-    return Boolean(normalized && (host === normalized || (isLoopback(host) && isLoopback(normalized))));
-  });
+    // KIO matches a bare domain at a label boundary, including subdomains.
+    if (provider === 'kde') {
+      return Boolean(normalized && (host === normalized ||
+        (!net.isIP(host) && !net.isIP(normalized) && host.endsWith('.' + normalized))));
+    }
+
+    return Boolean(normalized && (host === normalized || (!provider && isLoopback(host) && isLoopback(normalized))));
+  };
+  if (provider === 'wininet') {
+    // The last matching rule wins. The negative loopback rule cancels
+    // earlier explicit matches for implicit loopback destinations only.
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (implicitWinInetBypass && entries[i].toLowerCase() === '<-loopback>') {
+        return false;
+      }
+      if (matchesEntry(entries[i])) {
+        return true;
+      }
+    }
+
+    return implicitWinInetBypass;
+  }
+
+  return entries.some(matchesEntry);
 };

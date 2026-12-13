@@ -2204,6 +2204,11 @@ export const collectionsSlice = createSlice({
       if (collection) {
         const request = itemUid ? findItemInCollection(collection, itemUid) : null;
 
+        // A late event from a stopped run must not end a retry or recreate reset results.
+        if (type !== 'testrun-started' && cancelTokenUid &&
+            (collection.runnerResult?.info as { cancelTokenUid?: string } | undefined)?.cancelTokenUid !== cancelTokenUid) {
+          return;
+        }
         if (!collection.runnerResult) {
           collection.runnerResult = { info: {}, items: [] } as any;
         }
@@ -2220,6 +2225,13 @@ export const collectionsSlice = createSlice({
 
         if (type === 'testrun-ended') {
           runnerResult.info.status = 'ended';
+          if (action.payload.cancelled) {
+            for (const item of runnerResult.items) {
+              if (item.status === 'queued' || item.status === 'running') {
+                item.status = 'cancelled';
+              }
+            }
+          }
           if (action.payload.runCompletionTime) {
             runnerResult.info.runCompletionTime = action.payload.runCompletionTime;
           }
@@ -2246,7 +2258,8 @@ export const collectionsSlice = createSlice({
         if (type === 'response-received' && request) {
           const item = runnerResult.items.findLast((i: any) => i.uid === request.uid);
           if (item) {
-            item.status = 'completed';
+            // Tokenized runs still have post-response scripts and tests to finish.
+            item.status = cancelTokenUid ? 'running' : 'completed';
             item.responseReceived = action.payload.responseReceived;
             // The request-sent event fires before interpolation; this one carries what was actually sent.
             if (action.payload.requestSent) {
@@ -2259,6 +2272,9 @@ export const collectionsSlice = createSlice({
           const item = runnerResult.items.findLast((i: any) => i.uid === request.uid);
           if (item) {
             item.testResults = action.payload.testResults;
+            if (cancelTokenUid && item.status === 'running') {
+              item.status = 'completed';
+            }
           }
         }
 
@@ -2638,7 +2654,7 @@ export const collectionsSlice = createSlice({
     },
 
     collectionAddOauth2CredentialsByUrl: (state, action: PayloadAction<CollectionAddOauth2CredentialsByUrlPayload>) => {
-      const { collectionUid, folderUid, itemUid, url, credentials, credentialsId, debugInfo, credentialsRetained } = action.payload;
+      const { collectionUid, folderUid, itemUid, url, credentials, credentialsId, debugInfo, credentialsRetained, error, runnerExecutionId } = action.payload;
       const collection = findCollectionByUid(state.collections, collectionUid);
       if (!collection) return;
 
@@ -2648,26 +2664,37 @@ export const collectionsSlice = createSlice({
 
       // A failed refresh can retain the host's credentials. Keep the UI
       // entry in that case, but still record the failed exchange below.
-      if (!credentialsRetained) {
+      if (!credentialsRetained && !(error && !credentials && credentialsRetained !== false)) {
         const filtered = collection.oauth2Credentials.filter(
           (creds: OAuth2CredentialEntry) => !(creds.url === url && creds.collectionUid === collectionUid && creds.credentialsId === credentialsId)
         );
-        filtered.push({ collectionUid, folderUid: folderUid || null, itemUid: itemUid || null, url, credentials, credentialsId, debugInfo });
+        filtered.push({ collectionUid, folderUid: folderUid || null, itemUid: itemUid || null, url, credentials: credentials ?? null, credentialsId, debugInfo });
         collection.oauth2Credentials = filtered;
       }
 
-      if (!debugInfo?.data?.length) {
+      if (!debugInfo?.data?.length && !error) {
         return;
       }
 
+      const data = {
+        debugInfo: debugInfo?.data || [],
+        ...(error && { error, url })
+      };
+      // Keep the historical collection timeline, but snapshot diagnostics on
+      // the exact runner result. A retry must not inherit old or manual errors.
+      if (runnerExecutionId && (collection.runnerResult?.info as { cancelTokenUid?: string } | undefined)?.cancelTokenUid === runnerExecutionId) {
+        const runnerItem = collection.runnerResult.items?.findLast((entry: any) => entry.uid === itemUid) as
+          { oauth2Diagnostics?: typeof data[] } | undefined;
+        if (runnerItem) {
+          runnerItem.oauth2Diagnostics = [...(runnerItem.oauth2Diagnostics ?? []), data];
+        }
+      }
       pushTimelineEntry(collection, {
         type: 'oauth2',
         folderUid: folderUid || null,
         itemUid: itemUid || '',
         timestamp: Date.now(),
-        data: {
-          debugInfo: debugInfo.data
-        }
+        data
       });
     },
 

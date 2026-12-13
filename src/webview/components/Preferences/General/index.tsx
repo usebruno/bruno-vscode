@@ -15,6 +15,7 @@ import { IconFileCertificate, IconTrash } from '@tabler/icons';
 
 const General = () => {
   const preferences = useSelector((state: any) => state.app.preferences);
+  const systemProxy = useSelector((state: any) => state.app.systemProxyEnvVariables);
   const dispatch = useDispatch();
 
   const preferencesSchema = Yup.object().shape({
@@ -187,7 +188,7 @@ const General = () => {
           />
           <div className="setting">
             <label className="setting-label" htmlFor="timeout">Request Timeout (ms)</label>
-            <div className="setting-description">Maximum time to wait for a response. Use 0 to disable the API response timeout; OAuth2 token requests use 30 seconds when set to 0.</div>
+            <div className="setting-description">The timeout includes request preparation, sending the request and processing the response. Set it to 0 to disable the API request timeout. OAuth2 token requests use 30 seconds when set to 0.</div>
             <div className="setting-control">
               <input
                 id="timeout"
@@ -207,6 +208,31 @@ const General = () => {
               <div className="form-error">{formik.errors.timeout as string}</div>
             ) : null}
           </div>
+        </div>
+
+        <div className="settings-section">
+          <div className="section-title">System proxy status</div>
+          <div className="setting-description">
+            {systemProxy?.discoveryError
+              ? 'OS proxy lookup failed. Available fallback settings are shown.'
+              : systemProxy?.pacConfigured === undefined
+                ? 'Checking system proxy settings…'
+                : systemProxy.autoDetect
+                  ? 'VS Code handles automatic proxy discovery.'
+                  : systemProxy.pacConfigured
+                    ? 'A PAC configuration was detected.'
+                    : 'No PAC configuration was reported. Environment-only results may not represent all OS settings.'}
+          </div>
+          {systemProxy?.http_proxy ? <div className="setting-description">HTTP: {systemProxy.http_proxy}</div> : null}
+          {systemProxy?.https_proxy ? <div className="setting-description">HTTPS: {systemProxy.https_proxy}</div> : null}
+          {systemProxy?.implicitLoopbackBypassDisabled ? (
+            <div className="setting-description">WinINet implicit loopback bypass is disabled.</div>
+          ) : null}
+          {systemProxy?.no_proxy ? (
+            <div className="setting-description">
+              {systemProxy.reversedBypass ? 'Use proxy only for' : 'Bypass'} {systemProxy.no_proxy}
+            </div>
+          ) : null}
         </div>
 
         <div className="settings-section">

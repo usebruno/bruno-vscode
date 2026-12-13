@@ -277,6 +277,11 @@
         "category": "Bruno"
       },
       {
+        "command": "bruno.closeEditor",
+        "title": "Close Request",
+        "category": "Bruno"
+      },
+      {
         "command": "bruno.clearLogs",
         "title": "Clear Logs",
         "category": "Bruno",
@@ -796,6 +801,12 @@
         "when": "activeWebviewPanelId == 'bruno.transientRequest'"
       },
       {
+        "command": "bruno.closeEditor",
+        "key": "ctrl+w",
+        "mac": "cmd+w",
+        "when": "activeCustomEditorId == 'bruno.requestEditor'"
+      },
+      {
         "command": "bruno.sidebar.rename",
         "key": "f2",
         "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
@@ -981,6 +992,7 @@
     "tough-cookie": "^4.1.4",
     "uuid": "^9.0.0",
     "xml-formatter": "^3.5.0",
+    "yaml": "2.9.1",
     "yup": "^0.32.11"
   },
   "overrides": {

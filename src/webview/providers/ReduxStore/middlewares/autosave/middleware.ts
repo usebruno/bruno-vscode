@@ -95,7 +95,9 @@ const scheduleAutoSave = (key: any, save: any, interval: any) => {
   clearTimeout(pendingTimers[key]);
 
   pendingTimers[key] = setTimeout(() => {
-    save();
+    // The draft stays dirty on validation or persistence failure; do not
+    // leave a rejected automatic save as an unhandled promise rejection.
+    void Promise.resolve().then(() => save()).catch((): void => {});
     delete pendingTimers[key];
   }, interval);
 };
@@ -131,19 +133,19 @@ export const autosaveMiddleware = ({
   const result = next(action);
 
   const { autoSave } = getState().app.preferences;
-  if (!autoSave?.enabled) return result;
-
-  // When autosave is enabled (or settings change), save any existing drafts
-  if (action.type === 'app/updatePreferences' && action.payload?.autoSave?.enabled) {
-    saveExistingDrafts(dispatch, getState, autoSave.interval);
-    return result;
-  }
-
-  if (action.type === 'app/updatePreferences' && action.payload?.autoSave?.enabled === false) {
+  if (!autoSave?.enabled) {
+    // The reducer has already applied the new preferences. Cancel queued
+    // saves before returning when autosave has just been disabled.
     Object.keys(pendingTimers).forEach((key) => {
       clearTimeout(pendingTimers[key]);
       delete pendingTimers[key];
     });
+    return result;
+  }
+
+  // When autosave is enabled (or settings change), save any existing drafts
+  if (action.type === 'app/updatePreferences' && action.payload?.autoSave?.enabled) {
+    saveExistingDrafts(dispatch, getState, autoSave.interval);
     return result;
   }
 

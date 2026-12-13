@@ -106,6 +106,30 @@ describe('getTimelineEntries', () => {
     expect(result.map((e) => (e as any)._oauth2Child?.request?.url)).toEqual([undefined, '/token', '/refresh']);
   });
 
+  test('renders an OAuth2 validation diagnostic without inventing an HTTP response', () => {
+    const collection = makeCollection([inheritingItem('req-1')], [{
+      type: 'oauth2', itemUid: 'req-1', timestamp: 1,
+      data: { debugInfo: [], url: '/token', error: 'Client ID is required' }
+    }]);
+    const result = getTimelineEntries(collection, inheritingItem('req-1') as any);
+    expect(result).toHaveLength(1);
+    expect(result[0]._oauth2Child).toMatchObject({
+      request: { url: '/token' }, response: { status: '-', statusText: 'Client ID is required' }
+    });
+  });
+
+  test('retains exchange details and displays the triggering OAuth2 error', () => {
+    const call = { request: { url: '/token', method: 'POST' }, response: { status: 400, statusText: 'Bad Request', data: { error: 'invalid_grant' } } };
+    const collection = makeCollection([inheritingItem('req-1')], [{
+      type: 'oauth2', itemUid: 'req-1', timestamp: 1, data: { debugInfo: [call], error: 'invalid_grant' }
+    }]);
+    const result = getTimelineEntries(collection, inheritingItem('req-1') as any);
+    expect(result[0]._oauth2Child).toMatchObject({
+      request: call.request, response: { status: 400, statusText: 'Bad Request: invalid_grant', data: call.response.data }
+    });
+    expect(call.response.statusText).toBe('Bad Request');
+  });
+
   test('drops an oauth2 entry that recorded no token calls', () => {
     const collection = makeCollection(
       [inheritingItem('req-1')],

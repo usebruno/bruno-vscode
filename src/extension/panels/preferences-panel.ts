@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { WebviewHelper } from '../webview/helper';
 import { stateManager } from '../webview/state-manager';
+import { refreshSystemProxySnapshot } from '../ipc/network/proxy-utils';
+import { toSystemProxyDisplay } from '../ipc/system-proxy-display';
 import {
   setCurrentWebview,
   clearCurrentWebview,
@@ -22,6 +24,14 @@ export async function openPreferencesPanel(
 ): Promise<void> {
   if (activePreferencesPanel) {
     activePreferencesPanel.reveal();
+    // A retained webview does not emit renderer:ready on reveal. Refresh
+    // without waiting for native discovery. Its listener publishes the result.
+    const pending = refreshSystemProxySnapshot();
+    if (pending) {
+      stateManager.sendTo(activePreferencesPanel.webview, 'main:load-system-proxy-env', {
+        ...toSystemProxyDisplay(pending), pacConfigured: undefined
+      });
+    }
     return;
   }
 

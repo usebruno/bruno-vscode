@@ -1,6 +1,7 @@
 import { stripDirtyMarker } from './dirty-marker';
-import { join } from 'path';
+import { Uri } from 'vscode';
 import { Worker } from 'worker_threads';
+import { createTimeoutProbeQueue, isTimeoutProbeBusy } from './timeout-probe-queue';
 
 const { hasExplicitZeroTimeout } = require('./parse-timeout-probe.js') as {
   hasExplicitZeroTimeout: (source: string, format?: string) => boolean;
@@ -33,8 +34,6 @@ interface ParsedRequest {
   };
 }
 
-// Collection files go through these wrappers so a marker persisted by an older build still
-// parses. See dirty-marker.ts.
 /**
  * The pinned parsers supply zero when settings omit timeout. Preserve the
  * user's explicit zero, and distinguish it from the inherited default.
@@ -55,33 +54,64 @@ const restoreOmittedTimeout = (format: string | undefined, item: any, explicitZe
   return { ...item, settings };
 };
 
+/** The shared YAML serializer materializes absent HTTP timeouts as zero. */
+export const preserveTimeoutForSerialization = (item: any, format?: string): any => {
+  if (format === 'yml' && ['http-request', 'graphql-request'].includes(item?.type) && item.settings?.timeout === undefined) {
+    return { ...item, settings: { ...item.settings, timeout: 'inherit' } };
+  }
+
+  return item;
+};
+
 // The shared worker returns a defaulted item, losing raw timeout presence.
 // Serialize only the exceptional recovery probes on a reusable worker; the
 // normal shared parsing lanes remain unchanged. Retire it when idle.
 const PROBE_WORKER_IDLE_MS = 30_000;
 let probeWorker: Worker | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
-let probeQueue: Promise<void> = Promise.resolve();
+const probeQueue = createTimeoutProbeQueue();
+export const afterPendingTimeoutProbes = probeQueue.afterPending;
+let probeGeneration = 0;
+let probeDisposed = false;
+const disposedProbeError = () => Object.assign(new Error('Timeout recovery worker is disposed'), { code: 'ERR_TIMEOUT_PROBE_DISPOSED' });
+
+export const activateTimeoutProbe = (): void => {
+  probeDisposed = false;
+};
+
+export const disposeTimeoutProbe = (): void => {
+  probeDisposed = true;
+  probeGeneration += 1;
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  if (probeWorker) {
+    retireWorker(probeWorker);
+  }
+};
 
 const retireWorker = (worker: Worker): void => {
   if (probeWorker === worker) {
     probeWorker = undefined;
     clearTimeout(idleTimer);
   }
-  void worker.terminate().catch(() => undefined);
+  void worker.terminate().catch((): undefined => undefined);
 };
 
 const getProbeWorker = (): Worker => {
   clearTimeout(idleTimer);
   if (!probeWorker) {
-    const worker = new Worker(join(__dirname, 'parse-timeout-worker.js'));
+    const worker = new Worker(Uri.joinPath(Uri.file(__dirname), 'parse-timeout-worker.js').fsPath);
     probeWorker = worker;
     // Also observe infrastructure failures between tasks.
     worker.on('error', () => {
-      if (probeWorker === worker) probeWorker = undefined;
+      if (probeWorker === worker) {
+        probeWorker = undefined;
+      }
     });
     worker.on('exit', () => {
-      if (probeWorker === worker) probeWorker = undefined;
+      if (probeWorker === worker) {
+        probeWorker = undefined;
+      }
     });
   }
 
@@ -89,7 +119,12 @@ const getProbeWorker = (): Worker => {
 };
 
 const probeTimeoutViaWorker = (source: string, format?: string): Promise<boolean> => {
-  const result = probeQueue.then(async () => {
+  const generation = probeGeneration;
+
+  return probeQueue.enqueue(source, async () => {
+    if (probeDisposed || generation !== probeGeneration) {
+      throw disposedProbeError();
+    }
     const worker = getProbeWorker();
     worker.ref();
     try {
@@ -123,6 +158,7 @@ const probeTimeoutViaWorker = (source: string, format?: string): Promise<boolean
       });
     } catch (error) {
       retireWorker(worker);
+      if (probeDisposed || generation !== probeGeneration) throw disposedProbeError();
       throw error;
     } finally {
       if (probeWorker === worker) {
@@ -132,26 +168,44 @@ const probeTimeoutViaWorker = (source: string, format?: string): Promise<boolean
       }
     }
   });
-  probeQueue = result.then(() => undefined, () => undefined);
-
-  return result;
 };
 
+// Collection files go through these wrappers so a marker persisted by an older build still
+// parses. See dirty-marker.ts.
 export const parseRequest = (content: string, options?: ParseOptions): any => {
   const source = stripDirtyMarker(content);
   const item = parseRequestFile(source, options);
-  if (!needsTimeoutRecovery(item)) return item;
+  if (!needsTimeoutRecovery(item)) {
+    return item;
+  }
 
   return restoreOmittedTimeout(options?.format, item, hasExplicitZeroTimeout(source, options?.format));
 };
 
 export const parseRequestViaWorker = async (content: string, options?: ParseOptions): Promise<any> => {
   const source = stripDirtyMarker(content);
-  const item = await parseRequestFileViaWorker(source, options);
-  if (!needsTimeoutRecovery(item)) return item;
+  const generation = probeGeneration;
+  const checkActive = () => {
+    if (probeDisposed || generation !== probeGeneration) {
+      throw disposedProbeError();
+    }
+  };
+  checkActive();
+  try {
+    const item = await parseRequestFileViaWorker(source, options);
+    checkActive();
+    if (!needsTimeoutRecovery(item)) {
+      return item;
+    }
+    // Never reparse a full document on the extension host after the shared worker.
+    const explicitZero = await probeTimeoutViaWorker(source, options?.format);
+    checkActive();
 
-  // Never reparse a full document on the extension host after the shared worker.
-  return restoreOmittedTimeout(options?.format, item, await probeTimeoutViaWorker(source, options?.format));
+    return restoreOmittedTimeout(options?.format, item, explicitZero);
+  } catch (error) {
+    checkActive();
+    throw error;
+  }
 };
 
 export const parseCollection = (content: string, options?: ParseOptions): any =>
@@ -165,9 +219,14 @@ export const parseEnvironment = (content: string, options?: ParseOptions): any =
 
 export async function parseLargeRequestWithRedaction(bruContent: string): Promise<ParsedRequest> {
   try {
-    return await parseRequestViaWorker(bruContent) as ParsedRequest;
+    return await parseRequestViaWorker(bruContent, { format: 'bru' }) as ParsedRequest;
   } catch (err) {
+    // Saturation is backpressure, not a reason to parse another large file
+    // synchronously on the extension host.
+    if (isTimeoutProbeBusy(err) || (err as NodeJS.ErrnoException)?.code === 'ERR_TIMEOUT_PROBE_DISPOSED') {
+      throw err;
+    }
     console.warn('Worker parsing failed, falling back to sync:', err);
-    return parseRequest(bruContent) as ParsedRequest;
+    return parseRequest(bruContent, { format: 'bru' }) as ParsedRequest;
   }
 }

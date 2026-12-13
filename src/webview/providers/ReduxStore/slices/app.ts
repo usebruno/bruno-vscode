@@ -1,74 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import type { SystemProxyEnvVariables } from '@bruno-types/app/preferences';
+import type { Preferences, SystemProxyEnvVariables } from '@bruno-types/app/preferences';
 import filter from 'lodash/filter';
 import brunoClipboard from 'utils/bruno-clipboard';
-
-interface RequestPreferences {
-  sslVerification: boolean;
-  customCaCertificate: {
-    enabled: boolean;
-    filePath: string | null;
-  };
-  keepDefaultCaCertificates: {
-    enabled: boolean;
-  };
-  timeout: number;
-  oauth2: {
-    useSystemBrowser: boolean;
-  };
-}
-
-interface FontPreferences {
-  codeFont: string;
-}
-
-interface GeneralPreferences {
-  defaultCollectionLocation: string;
-}
-
-interface AutoSavePreferences {
-  enabled: boolean;
-  interval: number;
-}
-
-interface BetaPreferences {
-  [featureName: string]: boolean;
-}
-
-interface ProxyAuthConfig {
-  disabled?: boolean;
-  username?: string;
-  password?: string;
-}
-
-interface ProxyConfig {
-  protocol?: 'http' | 'https' | 'socks4' | 'socks5';
-  hostname?: string;
-  port?: number;
-  auth?: ProxyAuthConfig;
-  bypassProxy?: string;
-}
-
-interface ProxyPreferences {
-  disabled?: boolean;
-  inherit?: boolean;
-  config?: ProxyConfig;
-}
-
-interface LayoutPreferences {
-  responsePaneOrientation?: 'horizontal' | 'vertical';
-  [key: string]: unknown;
-}
-
-interface Preferences {
-  request: RequestPreferences;
-  font: FontPreferences;
-  general: GeneralPreferences;
-  autoSave: AutoSavePreferences;
-  beta?: BetaPreferences;
-  proxy?: ProxyPreferences;
-  layout?: LayoutPreferences;
-}
 
 interface GenerateCodeSettings {
   mainLanguage: string;

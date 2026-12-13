@@ -3,6 +3,7 @@ import type { Mock } from 'vitest';
 import { EventEmitter, once } from 'events';
 import http from 'http';
 import https from 'https';
+import net from 'net';
 import type { ClientRequest } from 'http';
 import type { NetworkLogEntry } from '@bruno-types';
 import { AxiosError } from 'axios';
@@ -258,6 +259,11 @@ describe('logConnection', () => {
       req.resume();
       res.end('ok');
     });
+    const sockets = new Set<net.Socket>();
+    proxy.on('connection', (socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
     let agent: http.Agent | undefined;
     try {
       proxy.listen(0, '127.0.0.1');
@@ -266,6 +272,7 @@ describe('logConnection', () => {
       agent = createRequestAgent(new URL('http://api.example.com/x'),
         new URL('https://127.0.0.1:' + port), { rejectUnauthorized: false });
       const hostRequest = vi.spyOn(http, 'request');
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
       try {
         const transport = createConnectionLoggingTransport({
           log: recorder.log, proxyModeMessage: 'Proxy mode: on', useExplicitAgent: true,
@@ -280,6 +287,11 @@ describe('logConnection', () => {
             response.resume();
           });
           request.on('error', reject);
+          watchdog = setTimeout(() => {
+            const error = new Error('HTTPS proxy request did not settle');
+            reject(error);
+            request.destroy(error);
+          }, 2000);
           request.end();
         });
         expect(hostRequest).not.toHaveBeenCalled();
@@ -290,12 +302,17 @@ describe('logConnection', () => {
         expect(recorder.messages()).toContain('SSL validation: disabled');
         expect(recorder.messages().some((message) => /^SSL connection using TLS/.test(message))).toBe(true);
       } finally {
+        clearTimeout(watchdog);
         hostRequest.mockRestore();
       }
     } finally {
       agent?.destroy();
       proxy.closeAllConnections?.();
-      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      const closed = new Promise<void>((resolve) => proxy.close(() => resolve()));
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await closed;
     }
   });
 
@@ -453,6 +470,106 @@ describe('logConnection', () => {
     }
   });
 
+  it.each([
+    { reused: false, elapsed: 99 }, { reused: false, elapsed: 100 },
+    { reused: true, elapsed: 99 }, { reused: true, elapsed: 100 }, { reused: true, elapsed: 101 }
+  ])('checks the proxy socket at handoff (reused=$reused, elapsed=$elapsed)', async ({ reused, elapsed }) => {
+    const proxy = http.createServer((_req, res) => res.end('ok'));
+    let requests = 0;
+    proxy.on('request', () => { requests++; });
+    const socketClosed = new Promise<void>((resolve) => {
+      proxy.once('connection', (socket) => socket.once('close', () => resolve()));
+    });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    let agent: http.Agent | undefined;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const connect = net.connect;
+    const open = vi.spyOn(net, 'connect').mockImplementation(((options: net.NetConnectOpts) => {
+      const socket = connect(options);
+      if (!reused) {
+        socket.prependOnceListener('connect', () => clock.mockReturnValue(elapsed));
+      }
+
+      return socket;
+    }) as typeof net.connect);
+    try {
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+      const target = new URL('http://api.example.test/');
+      agent = createRequestAgent(target, new URL('http://127.0.0.1:' + (proxy.address() as net.AddressInfo).port), {});
+      let wasReused = false;
+      const send = (warmup: boolean) => new Promise<void>((resolve, reject) => {
+        const transport = createConnectionLoggingTransport({
+          log: createRecorder().log, proxyModeMessage: 'Proxy mode: on', useExplicitAgent: true,
+          deadline: warmup ? undefined : createRequestDeadline(100)
+        });
+        const request = transport.request({ protocol: 'http:', host: target.hostname, path: '/', agent }, (response) => {
+          response.once('end', resolve);
+          response.resume();
+        });
+        request.once('error', reject);
+        watchdog = setTimeout(() => {
+          reject(new Error('Proxy socket handoff stalled'));
+          request.destroy();
+        }, 2000);
+        request.end();
+        wasReused = request.reusedSocket;
+        if (!warmup && reused) {
+          // Advance after construction, before Node's next-tick socket assignment.
+          clock.mockReturnValue(elapsed);
+        }
+      }).finally(() => clearTimeout(watchdog));
+      if (reused) {
+        await send(true);
+        requests = 0;
+      }
+      const done = send(false);
+      if (elapsed < 100) {
+        await done;
+        expect(requests).toBe(1);
+      } else {
+        await expect(done).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+        // The client can reject before the server has parsed buffered bytes.
+        await Promise.race([socketClosed, new Promise<never>((_, reject) => {
+          watchdog = setTimeout(() => reject(new Error('Proxy socket did not close')), 2000);
+        })]).finally(() => clearTimeout(watchdog));
+        expect(requests).toBe(0);
+      }
+      expect(wasReused).toBe(reused);
+    } finally {
+      open.mockRestore();
+      clock.mockRestore();
+      agent?.destroy();
+      proxy.closeAllConnections();
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  });
+
+  it('destroys a reused proxy request when construction consumes its deadline', () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const recorder = createRecorder();
+    const agent = createRequestAgent(new URL('http://example.test/'), new URL('http://proxy.test:8080'), {});
+    const stalled = createClientRequest({}, { reusedSocket: true, destroy: vi.fn() });
+    const construct = vi.spyOn(http, 'ClientRequest').mockImplementation(function () {
+      vi.advanceTimersByTime(101);
+
+      return stalled;
+    } as never);
+    try {
+      const transport = createConnectionLoggingTransport({
+        log: recorder.log, proxyModeMessage: 'Proxy mode: on', timeout: 100,
+        deadline: createRequestDeadline(100), useExplicitAgent: true
+      });
+      transport.request({ protocol: 'http:', host: 'example.test', path: '/', agent });
+      expect(stalled.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      construct.mockRestore();
+      agent.destroy();
+      vi.useRealTimers();
+    }
+  });
+
   it('uses the configured timeout code and message in the transport timer', async () => {
     vi.useFakeTimers();
     const recorder = createRecorder();
@@ -522,11 +639,14 @@ describe('logConnection', () => {
 
     try {
       transport.request({ protocol: 'http:', host: 'slow.invalid', port: 80, path: '/' });
-      vi.advanceTimersByTime(2_000);
+      vi.advanceTimersByTime(999);
+      expect(responded.destroy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
 
       if (complete) {
         expect(responded.destroy).not.toHaveBeenCalled();
       } else {
+        expect(responded.destroy).toHaveBeenCalledTimes(1);
         expect(responded.destroy).toHaveBeenCalledWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
       }
     } finally {

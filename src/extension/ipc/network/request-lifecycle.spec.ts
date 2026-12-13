@@ -1,10 +1,76 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AxiosError } from 'axios';
 import { PassThrough } from 'stream';
-import { ClientRequest } from 'http';
+import { ClientRequest, type IncomingMessage } from 'http';
 import { EventEmitter } from 'events';
-import { createRequestDeadline, MAX_TIMER_DELAY_MS, RESPONSE_UPLOAD_GRACE_MS, readResponseBody, observeOutgoingRequest, normalizeResponseBodyError, recordResponseCompletion, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForResponseUpload } from './request-lifecycle';
+import { preserveOutgoingBackpressure, createRequestDeadline, getResponseCompletionFailure, getRequestDeadlineFailure, MAX_TIMER_DELAY_MS, RESPONSE_UPLOAD_GRACE_MS, readResponseBody, trackAdapterResponseBody, observeOutgoingRequest, normalizeResponseBodyError, recordResponseCompletion, recordResponseTeardownTimeout, waitForOutgoingRequest, waitForProxyResolution, waitForRequestRead, waitForResponseUpload } from './request-lifecycle';
 import type { NetworkLogEntry } from '@bruno-types';
+import { reserveLocalReadSlot, withStreamingReadSlot } from './request-lifecycle';
+
+it('does not repeat a forwarded socket drain on response end while the request still reports backpressure', () => {
+  const socket = Object.assign(new EventEmitter(), { writableNeedDrain: false });
+  const originalWrite = vi.fn().mockReturnValue(false);
+  const request = Object.assign(new EventEmitter(), { socket, writableNeedDrain: true, write: originalWrite });
+  const response = Object.assign(new EventEmitter(), { complete: true });
+  const drain = vi.fn();
+  request.on('drain', drain);
+  preserveOutgoingBackpressure(request as unknown as ClientRequest, response as unknown as IncomingMessage);
+  socket.emit('drain');
+  response.emit('end');
+  expect(drain).toHaveBeenCalledOnce();
+  socket.emit('drain');
+  expect(drain).toHaveBeenCalledOnce();
+  expect(request.write('more')).toBe(false);
+  socket.emit('drain');
+  expect(drain).toHaveBeenCalledTimes(2);
+  expect(request.write('native')).toBe(false);
+  request.emit('drain');
+  socket.emit('drain');
+  expect(drain).toHaveBeenCalledTimes(3);
+  request.emit('finish');
+  expect(request.write).toBe(originalWrite);
+  expect(socket.listenerCount('drain')).toBe(0);
+});
+
+describe('admitted streaming reads', () => {
+  it('waits for capacity and removes canceled waiters without releasing native reads early', async () => {
+    const first = reserveLocalReadSlot();
+    const second = reserveLocalReadSlot();
+    const canceled = new AbortController();
+    const read = vi.fn(async () => 42);
+    const skipped = vi.fn(async () => 0);
+    try {
+      const pending = withStreamingReadSlot(read, new AbortController().signal);
+      const aborted = expect(withStreamingReadSlot(skipped, canceled.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      expect(read).not.toHaveBeenCalled();
+      canceled.abort();
+      await aborted;
+      expect(skipped).not.toHaveBeenCalled();
+      expect(() => reserveLocalReadSlot()).toThrow(/busy/);
+      first();
+      await expect(pending).resolves.toBe(42);
+      expect(read).toHaveBeenCalledOnce();
+      expect(skipped).not.toHaveBeenCalled();
+    } finally {
+      first();
+      second();
+      canceled.abort();
+    }
+  });
+});
+
+describe('waitForRequestRead', () => {
+  it('interrupts a private read on caller cancellation without waiting for its I/O to settle', async () => {
+    const controller = new AbortController();
+    const stopped = vi.fn();
+    const pending = waitForRequestRead((signal) => new Promise(() => {
+      signal.addEventListener('abort', stopped, { once: true });
+      controller.abort();
+    }), controller.signal);
+    await expect(pending).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+    expect(stopped).toHaveBeenCalledOnce();
+  });
+});
 
 describe('waitForProxyResolution', () => {
   it('does not start work for an already-canceled request', async () => {
@@ -159,6 +225,350 @@ describe('waitForOutgoingRequest', () => {
 
     return { request, destroy };
   };
+
+  it.each([false, true])('expires an unmanaged adapter body and preserves finished uploads (%s)', async (finished) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const { request, destroy } = pendingRequest();
+    const stream = new PassThrough();
+    try {
+      Object.defineProperty(request, 'writableFinished', { value: finished });
+      trackAdapterResponseBody(stream, request, createRequestDeadline(100)!);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(stream.destroyed).toBe(false);
+      expect(destroy).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stream.destroyed).toBe(true);
+      if (finished) {
+        expect(destroy).not.toHaveBeenCalled();
+      } else {
+        expect(destroy).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      }
+      await expect(readResponseBody(stream, request)).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+    } finally {
+      stream.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['timeout', 'close', 'cancel'] as const)('bounds a custom adapter body whose destruction already started (%s)', async (mode) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    let releaseDestroy: (() => void) | undefined;
+    const stream = new PassThrough({ destroy(error, callback) {
+      releaseDestroy = () => callback(error);
+    } });
+    try {
+      stream.destroy();
+      expect(stream.destroyed).toBe(true);
+      expect(stream.closed).toBe(false);
+      trackAdapterResponseBody(stream, undefined, createRequestDeadline(100)!);
+      const controller = new AbortController();
+      const result = readResponseBody(stream, undefined, controller.signal);
+      const assertion = expect(result).rejects.toMatchObject({ code: mode === 'timeout' ? AxiosError.ECONNABORTED
+        : mode === 'cancel' ? AxiosError.ERR_CANCELED : 'ERR_STREAM_PREMATURE_CLOSE' });
+      if (mode === 'timeout') {
+        await vi.advanceTimersByTimeAsync(100);
+      } else if (mode === 'cancel') {
+        controller.abort();
+      } else {
+        releaseDestroy?.();
+        releaseDestroy = undefined;
+      }
+      await assertion;
+    } finally {
+      releaseDestroy?.();
+      stream.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['destroy', 'error', 'end'])('settles untimed reads after %s during iteration with emitClose disabled', async (mode) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const stream = new PassThrough({ emitClose: false });
+    try {
+      const result = readResponseBody(stream, undefined);
+      stream.write('data');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (mode === 'end') {
+        stream.end();
+        await expect(result).resolves.toEqual(Buffer.from('data'));
+      } else {
+        const expected = mode === 'error' ? { message: 'decode failed' } : { code: 'ERR_STREAM_PREMATURE_CLOSE' };
+        const failure = expect(result).rejects.toMatchObject(expected);
+        stream.destroy(mode === 'error' ? new Error('decode failed') : undefined);
+        await vi.advanceTimersByTimeAsync(50);
+        await failure;
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      stream.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('aborts adapter work when its own stream outlives a managed request', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const { request, destroy } = pendingRequest();
+    const stream = new PassThrough();
+    const expire = vi.fn();
+    try {
+      const deadline = createRequestDeadline(100)!;
+      observeOutgoingRequest(request, deadline);
+      request.emit('finish');
+      recordResponseCompletion(request, deadline);
+      Object.defineProperty(request, 'writableFinished', { value: true });
+      trackAdapterResponseBody(stream, request, deadline, expire);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(expire).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: AxiosError.ECONNABORTED }));
+      expect(stream.destroyed).toBe(true);
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      stream.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([40, 1000])('settles silently closed adapter bodies without retaining their watchdog (%s ms)', async (budget) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    let releaseDestroy: (() => void) | undefined;
+    const stream = new PassThrough({ emitClose: false, destroy(_error, callback) {
+      releaseDestroy = () => callback(null);
+    } });
+    const onTimeout = vi.fn();
+    const onSettled = vi.fn();
+    try {
+      trackAdapterResponseBody(stream, undefined, createRequestDeadline(budget)!, onTimeout, onSettled);
+      stream.destroy();
+      const assertion = expect(readResponseBody(stream, undefined)).rejects.toMatchObject({ code: 'ERR_STREAM_PREMATURE_CLOSE' });
+      await vi.advanceTimersByTimeAsync(10);
+      releaseDestroy?.();
+      expect(stream.closed).toBe(true);
+      await vi.advanceTimersByTimeAsync(budget === 40 ? 30 : 40);
+      await assertion;
+      expect(vi.getTimerCount()).toBe(0);
+      expect(onTimeout).not.toHaveBeenCalled();
+      expect(onSettled).toHaveBeenCalledOnce();
+    } finally {
+      if (!stream.closed) releaseDestroy?.();
+      stream.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['untimed', 'closed', 'pending'] as const)('rejects a destroyed body with suppressed close (%s)', async (mode) => {
+    const bounded = mode !== 'untimed';
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    let releaseDestroy: (() => void) | undefined;
+    const stream = new PassThrough({ emitClose: false, destroy(_error, callback) {
+      releaseDestroy = () => callback(null);
+    } });
+    try {
+      stream.destroy();
+      expect(stream.closed).toBe(false);
+      if (bounded) trackAdapterResponseBody(stream, undefined, createRequestDeadline(100)!);
+      let settled = false;
+      const result = readResponseBody(stream, undefined).then(
+        () => { throw new Error('Unexpected success'); },
+        (error: unknown) => { settled = true; return error; }
+      );
+      if (mode !== 'pending') {
+        releaseDestroy?.();
+        releaseDestroy = undefined;
+      }
+      await vi.advanceTimersByTimeAsync(mode === 'pending' ? 100 : bounded ? 50 : 0);
+      expect(stream.closed).toBe(mode !== 'pending');
+      expect(settled).toBe(true);
+      await expect(result).resolves.toMatchObject({
+        code: mode === 'pending' ? AxiosError.ECONNABORTED : 'ERR_STREAM_PREMATURE_CLOSE'
+      });
+      if (mode === 'closed') {
+        expect(stream.listenerCount('error')).toBe(0);
+        expect(stream.listenerCount('close')).toBe(0);
+      }
+    } finally {
+      releaseDestroy?.();
+      stream.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([99, 101])('classifies a premature close at its observed time (%d ms)', async (elapsed) => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const stream = new PassThrough();
+    try {
+      trackAdapterResponseBody(stream, undefined, createRequestDeadline(100)!);
+      const result = readResponseBody(stream, undefined);
+      const assertion = expect(result).rejects.toMatchObject({
+        code: elapsed < 100 ? 'ERR_STREAM_PREMATURE_CLOSE' : AxiosError.ECONNABORTED
+      });
+      stream.once('close', () => clock.mockReturnValue(102));
+      clock.mockReturnValue(elapsed);
+      stream.destroy();
+      await assertion;
+    } finally {
+      stream.destroy();
+      clock.mockRestore();
+    }
+  });
+
+  it.each([99, 101])('records buffered response completion at the raw end (%d ms)', (elapsed) => {
+    const { request } = pendingRequest();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const deadline = createRequestDeadline(100);
+      clock.mockReturnValue(elapsed);
+      recordResponseCompletion(request, deadline);
+      clock.mockReturnValue(102);
+      if (elapsed < 100) {
+        expect(getResponseCompletionFailure(request)).toBeUndefined();
+      } else {
+        expect(getResponseCompletionFailure(request)).toMatchObject({ code: AxiosError.ECONNABORTED });
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('classifies an NTLM stream error at its observed time rather than the later retry', () => {
+    const { request } = pendingRequest();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      observeOutgoingRequest(request, createRequestDeadline(100));
+      clock.mockReturnValue(101);
+      expect(getRequestDeadlineFailure(request, 99)).toBeUndefined();
+      expect(getRequestDeadlineFailure(request, 100)).toMatchObject({ code: AxiosError.ECONNABORTED });
+      expect(getRequestDeadlineFailure(request)).toMatchObject({ code: AxiosError.ECONNABORTED });
+    } finally {
+      clock.mockRestore();
+      request.emit('close');
+    }
+  });
+
+  it('classifies upload finish using a single clock sample', async () => {
+    const { request } = pendingRequest();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const deadline = createRequestDeadline(100);
+      const completion = observeOutgoingRequest(request, deadline);
+      clock.mockReturnValueOnce(99).mockReturnValue(101);
+      request.emit('finish');
+      await expect(completion).resolves.toBeUndefined();
+      await expect(waitForOutgoingRequest(request, undefined, deadline)).resolves.toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps a decoded stream bounded even after the raw response ends', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request } = pendingRequest();
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request, deadline);
+      request.emit('finish');
+      recordResponseCompletion(request, deadline);
+      const stream = new PassThrough();
+      const body = readResponseBody(stream, request);
+      const assertion = expect(body).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      await vi.advanceTimersByTimeAsync(99);
+      expect(stream.destroyed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await assertion;
+      expect(stream.destroyed).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects at the deadline while decoder destruction is still pending', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    let releaseDestroy: (() => void) | undefined;
+    const stream = new PassThrough({ destroy(error, callback) {
+      releaseDestroy = () => callback(error);
+    } });
+    try {
+      const { request } = pendingRequest();
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request, deadline);
+      request.emit('finish');
+      recordResponseCompletion(request, deadline);
+      const result = readResponseBody(stream, request);
+      let settled = false;
+      const assertion = expect(result).rejects.toMatchObject({ code: AxiosError.ECONNABORTED })
+        .then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(releaseDestroy).toBeDefined();
+      expect(settled).toBe(true);
+      await assertion;
+    } finally {
+      releaseDestroy?.();
+      stream.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])('records an in-budget decoded end before unrelated work (listener already attached=%s)', async (earlier) => {
+    const { request } = pendingRequest();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request, deadline);
+      request.emit('finish');
+      const stream = new PassThrough();
+      const slowListener = () => { clock.mockReturnValue(101); };
+      if (earlier) {
+        stream.once('end', slowListener);
+      }
+      const result = readResponseBody(stream, request);
+      if (!earlier) {
+        stream.once('end', slowListener);
+      }
+      clock.mockReturnValue(99);
+      stream.end('decoded');
+      await expect(result).resolves.toEqual(Buffer.from('decoded'));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each([99, 101])('classifies a decoder failure at %dms against the original deadline', async (elapsed) => {
+    const { request } = pendingRequest();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const stream = new PassThrough();
+    const failure = new Error('decoder failed');
+    try {
+      observeOutgoingRequest(request, createRequestDeadline(100));
+      request.emit('finish');
+      const result = readResponseBody(stream, request);
+      const assertion = elapsed < 100 ? expect(result).rejects.toBe(failure)
+        : expect(result).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      stream.once('error', () => clock.mockReturnValue(101));
+      clock.mockReturnValue(elapsed);
+      stream.destroy(failure);
+      await assertion;
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('rejects decoded response completion after the transport deadline', async () => {
+    const { request } = pendingRequest();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request, deadline);
+      const stream = new PassThrough();
+      recordResponseCompletion(request, deadline);
+      const body = readResponseBody(stream, request);
+      const assertion = expect(body).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      clock.mockReturnValue(101);
+      stream.end('decoded');
+      await assertion;
+      request.emit('finish');
+    } finally {
+      clock.mockRestore();
+    }
+  });
 
   it('bounds an outstanding upload independently of the transport timer', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
@@ -334,7 +744,7 @@ describe('waitForOutgoingRequest', () => {
     expect(destroy).toHaveBeenCalledTimes(1);
   });
 
-  it('bounds an untimed upload after a complete response', async () => {
+  it('bounds an upload with unknown transport policy after a complete response', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
     try {
       const { request, destroy } = pendingRequest();
@@ -349,14 +759,31 @@ describe('waitForOutgoingRequest', () => {
     }
   });
 
-  it('allows an untimed upload to finish within the response grace period', async () => {
+  it('bounds the unfinished upload once an untimed response has ended', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
     try {
       const { request, destroy } = pendingRequest();
       const timeline: NetworkLogEntry[] = [];
-      observeOutgoingRequest(request);
+      observeOutgoingRequest(request, null);
+      recordResponseCompletion(request);
       const waiting = waitForResponseUpload(request, undefined, timeline);
-      await vi.advanceTimersByTimeAsync(RESPONSE_UPLOAD_GRACE_MS - 1);
+      await vi.advanceTimersByTimeAsync(RESPONSE_UPLOAD_GRACE_MS);
+      await waiting;
+      expect(destroy).toHaveBeenCalledOnce();
+      expect(timeline).toContainEqual(expect.objectContaining({ type: 'error', message: expect.stringContaining('timeout') }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps an explicitly untimed upload alive beyond the response grace period', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { request, destroy } = pendingRequest();
+      const timeline: NetworkLogEntry[] = [];
+      observeOutgoingRequest(request, null);
+      const waiting = waitForResponseUpload(request, undefined, timeline);
+      await vi.advanceTimersByTimeAsync(RESPONSE_UPLOAD_GRACE_MS + 1);
       expect(destroy).not.toHaveBeenCalled();
       Object.defineProperty(request, 'writableFinished', { value: true });
       request.emit('finish');
@@ -373,6 +800,33 @@ describe('waitForOutgoingRequest', () => {
 
 
 describe('response completion deadline', () => {
+  it.each([true, false])('shares one EOF timestamp only for the same stream (same=%s)', async (same) => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const request = Object.create(ClientRequest.prototype) as ClientRequest;
+    const decoded = new PassThrough();
+    const raw = same ? decoded : new PassThrough();
+    try {
+      const deadline = createRequestDeadline(100);
+      observeOutgoingRequest(request, deadline);
+      decoded.once('end', () => {
+        clock.mockReturnValue(101);
+        recordResponseCompletion(request, deadline, raw);
+      });
+      const result = readResponseBody(decoded, request);
+      clock.mockReturnValue(99);
+      decoded.end('body');
+      if (same) {
+        await expect(result).resolves.toEqual(Buffer.from('body'));
+      } else {
+        await expect(result).rejects.toMatchObject({ code: AxiosError.ECONNABORTED });
+      }
+    } finally {
+      decoded.destroy();
+      if (!same) raw.destroy();
+      clock.mockRestore();
+    }
+  });
+
   it.each([99, 101])('uses response end time %d even if consumption resumes later', async (elapsed) => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     const request = Object.create(ClientRequest.prototype) as ClientRequest;

@@ -119,7 +119,8 @@ export async function transformBrunoConfigAfterRead(brunoConfig: BrunoConfig, co
         config: {
           protocol: proxy.protocol || 'http',
           hostname: proxy.hostname || '',
-          port: proxy.port ?? null,
+          // Legacy zero was treated as an unset port; new endpoints reject zero.
+          port: proxy.port === 0 ? null : proxy.port ?? null,
           auth: {
             username: get(proxy, 'auth.username', ''),
             password: get(proxy, 'auth.password', '')
@@ -154,6 +155,10 @@ export async function transformBrunoConfigAfterRead(brunoConfig: BrunoConfig, co
       }
 
       brunoConfig.proxy = newProxy;
+    } else if (typeof brunoConfig.proxy === 'object' && 'config' in brunoConfig.proxy && brunoConfig.proxy.config?.port === 0) {
+      // The previous editor persisted numeric zero for an unset port even
+      // in the current shape. Only loaded configurations get this migration.
+      brunoConfig.proxy.config.port = null;
     }
   }
 

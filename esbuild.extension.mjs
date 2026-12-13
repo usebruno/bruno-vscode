@@ -160,6 +160,7 @@ const bypassPnPPlugin = {
 const buildOptions = {
   entryPoints: {
     extension: './src/extension/extension.ts',
+    'aws-profile': './src/extension/ipc/network/aws-profile.js',
     'pac-worker': './src/extension/ipc/network/pac-worker.js',
     'parse-timeout-worker': './src/extension/utils/parse-timeout-worker.js'
   },

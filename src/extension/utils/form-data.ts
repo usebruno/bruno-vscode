@@ -1,18 +1,11 @@
-import { forEach } from 'lodash';
-import FormData from 'form-data';
-import fs from 'fs';
 import path from 'path';
+export { createFormData, measureMultipartFiles, releaseFormData } from '../ipc/network/multipart-files';
 
 export interface MultipartField {
   name: string;
   type?: 'text' | 'file' | string;
   value: string | string[] | Buffer;
   contentType?: string;
-}
-
-interface FormDataOptions {
-  contentType?: string;
-  filename?: string;
 }
 
 export const formatMultipartData = (multipartData: MultipartField[], boundary: string): string => {
@@ -84,71 +77,3 @@ export const formatMultipartData = (multipartData: MultipartField[], boundary: s
   return parts.join('\n');
 };
 
-// Only track file streams opened by this module, not caller-owned streams.
-const ownedFileStreams = new WeakMap<FormData, fs.ReadStream[]>();
-
-/** Release owned file parts once the entire request chain is finished. */
-export const releaseFormData = (data: unknown): void => {
-  if (!(data instanceof FormData)) {
-    return;
-  }
-  const streams = ownedFileStreams.get(data);
-  if (!streams) {
-    return;
-  }
-  ownedFileStreams.delete(data);
-  for (const stream of streams) stream.destroy();
-};
-
-export const createFormData = (data: MultipartField[], collectionPath: string): FormData => {
-  const form = new FormData();
-  const streams: fs.ReadStream[] = [];
-  ownedFileStreams.set(form, streams);
-
-  try {
-    forEach(data, (datum) => {
-      const { name, type, value, contentType } = datum;
-      const options: FormDataOptions = {};
-
-      if (contentType) {
-        options.contentType = contentType;
-      }
-
-      if (type === 'text') {
-        if (Array.isArray(value)) {
-          value.forEach((val) => form.append(name, val, options));
-        } else {
-          form.append(name, value, options);
-        }
-
-        return;
-      }
-
-      if (type === 'file') {
-        const filePaths = Array.isArray(value) ? value : [];
-        filePaths.forEach((filePath) => {
-          let trimmedFilePath = filePath.trim();
-          if (!path.isAbsolute(trimmedFilePath)) {
-            trimmedFilePath = path.resolve(collectionPath, trimmedFilePath);
-          }
-          // Prevent path traversal outside the collection directory
-          const resolvedPath = path.resolve(trimmedFilePath);
-          const resolvedCollectionPath = path.resolve(collectionPath);
-          if (!resolvedPath.startsWith(resolvedCollectionPath + path.sep) && resolvedPath !== resolvedCollectionPath) {
-            throw new Error(`File path "${filePath}" resolves outside the collection directory`);
-          }
-          options.filename = path.basename(resolvedPath);
-          const stream = fs.createReadStream(resolvedPath);
-          streams.push(stream);
-          form.append(name, stream, options);
-        });
-      }
-    });
-  } catch (error) {
-    // Construction can fail after an earlier file part was already opened.
-    releaseFormData(form);
-    throw error;
-  }
-
-  return form;
-};

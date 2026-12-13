@@ -276,23 +276,30 @@ export const connectWS = async (item: any, collection: any, environment: any, ru
 };
 
 export const sendWsRequest = async (item: any, collection: any, environment: any, runtimeVariables: any) => {
-  const ensureConnection = async () => {
-    const connectionStatus = await isWsConnectionActive(item.uid) as WsConnectionResult;
-    if (!connectionStatus.isActive) {
-      await connectWS(item, collection, environment, runtimeVariables, { connectOnly: true });
-    }
-  };
+  const connectionStatus = await isWsConnectionActive(item.uid) as WsConnectionResult;
+  if (!connectionStatus.isActive) {
+    const start = await connectWS(item, collection, environment, runtimeVariables, { connectOnly: true }) as WsConnectionResult;
+    if (start.success === false) {
+      if (start.error) {
+        throw new Error(start.error);
+      }
 
-  await ensureConnection();
+      // Closing the tab during preparation is a normal cancellation. Preserve
+      // the result without queuing messages for a later session.
+      return start;
+    }
+  }
 
   // Use queueWsMessage helper to queue all messages with proper variable interpolation
   const result = await queueWsMessage(item, collection, environment, runtimeVariables, null) as IpcOperationResult;
 
   if (result.success) {
     return {};
-  } else {
-    throw new Error((result.error as string) || 'Failed to queue messages');
   }
+  if (result.success === false && !result.error) {
+    return result;
+  }
+  throw new Error(result.error || 'Failed to queue messages');
 };
 
 /**

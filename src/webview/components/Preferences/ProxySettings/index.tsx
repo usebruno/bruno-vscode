@@ -1,8 +1,6 @@
 import React, { useEffect, useCallback } from 'react';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
-import { proxyPortSchema, normalizeInactiveProxyPort } from './proxy-port-schema';
-import type { ProxyPreferences } from '@bruno-types/app/preferences';
 import debounce from 'lodash/debounce';
 import toast from 'react-hot-toast';
 import { savePreferences } from 'providers/ReduxStore/slices/app';
@@ -16,12 +14,29 @@ interface ProxySettingsProps {
   close?: React.ReactNode;
 }
 
+interface ProxyPreferences {
+  disabled?: boolean;
+  inherit?: boolean;
+  config?: {
+    protocol?: 'http' | 'https' | 'socks4' | 'socks5';
+    hostname?: string;
+    port?: number;
+    auth?: {
+      disabled?: boolean;
+      username?: string;
+      password?: string;
+    };
+    bypassProxy?: string;
+  };
+}
+
+
 const ProxySettings = ({
   close
 }: any) => {
   const preferences = useSelector((state) => state.app.preferences);
   const systemProxyEnvVariables = useSelector((state) => state.app.systemProxyEnvVariables);
-  const { http_proxy, https_proxy, no_proxy, pacConfigured, discoveryError } = systemProxyEnvVariables || {};
+  const { http_proxy, https_proxy, no_proxy } = systemProxyEnvVariables || {};
   const dispatch = useDispatch();
 
   const proxySchema = Yup.object({
@@ -30,7 +45,12 @@ const ProxySettings = ({
     config: Yup.object({
       protocol: Yup.string().required().oneOf(['http', 'https', 'socks4', 'socks5']),
       hostname: Yup.string().max(1024),
-      port: proxyPortSchema,
+      port: Yup.number()
+        .min(1)
+        .max(65535)
+        .typeError('Specify port between 1 and 65535')
+        .nullable()
+        .transform((_, val) => (val ? Number(val) : null)),
       auth: Yup.object({
         disabled: Yup.boolean().optional(),
         username: Yup.string().max(1024),
@@ -38,7 +58,7 @@ const ProxySettings = ({
       }).optional(),
       bypassProxy: Yup.string().optional().max(1024)
     }).required()
-  }).transform((values) => normalizeInactiveProxyPort(values, preferences.proxy.config?.port));
+  });
 
   const formik = useFormik({
     initialValues: {
@@ -47,7 +67,7 @@ const ProxySettings = ({
       config: {
         protocol: preferences.proxy.config?.protocol || 'http',
         hostname: preferences.proxy.config?.hostname || '',
-        port: preferences.proxy.config?.port ?? '',
+        port: preferences.proxy.config?.port || 0,
         auth: {
           disabled: preferences.proxy.config?.auth?.disabled || false,
           username: preferences.proxy.config?.auth?.username || '',
@@ -94,7 +114,7 @@ const ProxySettings = ({
       config: {
         protocol: preferences.proxy.config?.protocol || 'http',
         hostname: preferences.proxy.config?.hostname || '',
-        port: preferences.proxy.config?.port ?? '',
+        port: preferences.proxy.config?.port || 0,
         auth: {
           disabled: preferences.proxy.config?.auth?.disabled || false,
           username: preferences.proxy.config?.auth?.username || '',
@@ -169,19 +189,10 @@ const ProxySettings = ({
         {formik.values.disabled === false && formik.values.inherit === true ? (
           <div className="mb-3 pt-1 text-muted system-proxy-settings">
             <small>
-              Below values are discovered from your operating system proxy settings and environment variables and cannot be directly updated in Bruno.<br />
-              Please refer to your OS documentation to change these settings.
+              Below values are sourced from your system environment variables and cannot be directly updated in Bruno.<br />
+              Please refer to your OS documentation to change these values.
             </small>
-            {discoveryError ? (
-              <div role="alert" className="pt-2 text-red-500">OS proxy discovery could not be confirmed. Available environment settings are shown below. Reopen settings to retry.</div>
-            ) : null}
             <div className="flex flex-col justify-start items-start pt-2">
-              {pacConfigured ? (
-                <div className="mb-1 flex items-center">
-                  <span className="settings-label">PAC</span>
-                  <div className="opacity-80">Configured — PAC controls routing</div>
-                </div>
-              ) : null}
               <div className="mb-1 flex items-center">
                 <label className="settings-label" htmlFor="http_proxy">
                   http_proxy
@@ -290,9 +301,7 @@ const ProxySettings = ({
                 autoCapitalize="off"
                 spellCheck="false"
                 onChange={formik.handleChange}
-                value={formik.values.config.port ?? ''}
-                placeholder={formik.values.config.protocol === 'https' ? '443' : formik.values.config.protocol.startsWith('socks') ? '1080' : '80'}
-                title="Leave blank to use the protocol default. Enter 8080 explicitly if required by your proxy."
+                value={formik.values.config.port}
               />
               {formik.touched.config?.port && formik.errors.config?.port ? (
                 <div className="ml-3 text-red-500">{formik.errors.config.port}</div>

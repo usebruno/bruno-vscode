@@ -321,11 +321,11 @@ export async function openTransientRequestPanel(
         }
         if (channel === 'transient:item-ready' && args?.[0]) {
           const { itemUid: readyItemUid, collectionUid: readyCollUid } = args[0] as { itemUid: string; collectionUid: string };
-          if (readyItemUid && readyCollUid) {
+          if (readyItemUid === itemUid && readyCollUid === collectionUid) {
             stateManager.sendTo(webview, 'main:set-view', {
               viewType: 'request',
-              collectionUid: readyCollUid,
-              itemUid: readyItemUid
+              collectionUid,
+              itemUid
             });
           }
         }

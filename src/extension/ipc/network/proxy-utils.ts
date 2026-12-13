@@ -1,3 +1,5 @@
+import { parseProxyHostname } from '../../../utils/proxy-hostname';
+import { workspace } from 'vscode';
 import http from 'http';
 import https from 'https';
 import net from 'net';
@@ -7,8 +9,8 @@ import { Worker } from 'worker_threads';
 import { createHash } from 'crypto';
 import type { AxiosRequestConfig } from 'axios';
 import type { ProxyConfigInput as ProxyConfig } from '@bruno-types/app/preferences';
-import { getPacScript, invalidatePacScript } from './pac-script-cache';
-import { discoverSystemProxy } from './system-proxy-discovery';
+import { getPacScript, invalidatePacScript, isPacResourceError } from './pac-script-cache';
+import { confirmSystemProxyReplacement, discoverSystemProxy, type PacProvider } from './system-proxy-discovery';
 import { createRequestDeadline, monotonicNow, waitForProxyResolution, type RequestDeadline } from './request-lifecycle';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -24,7 +26,14 @@ export interface SystemProxyConfig {
   no_proxy?: string | null;
   pac_url?: string | null;
   source?: string;
-  windowsBypass?: boolean;
+  windowsBypass?: 'wininet' | 'winhttp';
+  kdeBypass?: 'only' | 'exclude';
+  pacProvider?: PacProvider;
+  discoveryError?: boolean;
+  winInetVerified?: boolean;
+  winHttpVerified?: boolean;
+  confirmedNoProxy?: boolean;
+  autoDetect?: boolean;
 }
 
 type SharedAgents = { httpAgent?: http.Agent; httpsAgent?: http.Agent };
@@ -47,9 +56,23 @@ const { getHttpHttpsAgents } = require('@usebruno/requests') as {
 };
 
 const SYSTEM_PROXY_TTL_MS = 30_000;
-type SystemProxyEntry = { key: string; expiresAt: number; result: Promise<SystemProxyConfig> };
+type SystemProxyEntry = { key: string; expiresAt: number; result: Promise<SystemProxyConfig>; snapshot?: SystemProxyConfig };
 let discovery: SystemProxyEntry | undefined;
-let knownPac: string | null | undefined;
+let knownPacProvider: PacProvider | undefined;
+let snapshotListener: ((snapshot: SystemProxyConfig) => void) | undefined;
+
+export const setSystemProxySnapshotListener = (listener?: (snapshot: SystemProxyConfig) => void): void => {
+  snapshotListener = listener;
+};
+
+const publishSystemProxySnapshot = (snapshot: SystemProxyConfig): void => {
+  // UI delivery must never affect route selection.
+  try {
+    snapshotListener?.(snapshot);
+  } catch {
+    // The originating webview may already have been disposed.
+  }
+};
 
 const environmentProxy = (values: Array<string | undefined>, protocol: 'http' | 'https'): string | undefined => {
   const value = values.map((candidate) => candidate?.trim()).find(Boolean);
@@ -63,43 +86,75 @@ const environmentProxy = (values: Array<string | undefined>, protocol: 'http' | 
 const environmentBypass = (...values: Array<string | undefined>): string | undefined =>
   values.map((value) => value?.split(/[,;\s]+/).filter(Boolean).join(',')).find(Boolean);
 
+export const getEnvironmentProxyConfig = (): SystemProxyConfig => {
+  const { http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY } = process.env;
+  const fallback = environmentProxy([all_proxy, ALL_PROXY], 'http');
+
+  return {
+    http_proxy: environmentProxy([http_proxy, HTTP_PROXY], 'http') || fallback,
+    https_proxy: environmentProxy([https_proxy, HTTPS_PROXY], 'https') || fallback,
+    no_proxy: environmentBypass(no_proxy, NO_PROXY),
+    source: 'environment'
+  };
+};
+
 /** Share only complete discovery results; a provisional route cannot establish OS policy. */
 export const getSystemProxyConfig = (_target?: URL): Promise<SystemProxyConfig> => {
   const { http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY } = process.env;
   const key = createHash('sha256').update(JSON.stringify([
     http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY, no_proxy, NO_PROXY
   ])).digest('hex');
-  const environment = {
-    http_proxy: environmentProxy([http_proxy, HTTP_PROXY, all_proxy, ALL_PROXY], 'http'),
-    https_proxy: environmentProxy([https_proxy, HTTPS_PROXY, all_proxy, ALL_PROXY], 'https'),
-    no_proxy: environmentBypass(no_proxy, NO_PROXY)
-  };
+  const environment = getEnvironmentProxyConfig();
   if (!discovery || discovery.key !== key || discovery.expiresAt <= monotonicNow()) {
     const entry: SystemProxyEntry = {
       key, expiresAt: Infinity,
-      result: discoverSystemProxy().then((system) => {
-        // The shared resolver returns source=environment on OS lookup failure.
-        // Never interpret that fallback as confirmation that a known PAC was removed.
-        if (system.source === 'environment' && knownPac) {
-          throw new Error('System proxy discovery failed; retry to refresh PAC configuration');
+      result: discoverSystemProxy().then(async (system) => {
+        // Select the verified replacement, including any preferred provider
+        // that recovered after provisional discovery.
+        const prior = knownPacProvider;
+        if (!system.pac_url && !system.autoDetect && prior) {
+          const replacement = await confirmSystemProxyReplacement(prior, system, discoverSystemProxy);
+          if (!replacement) {
+            throw new Error('System proxy discovery failed; retry to refresh PAC configuration');
+          }
+          system = replacement;
+        }
+        // Environment changes can start a new lookup during either await.
+        // Only return a route whose PAC policy can be recorded for the next lookup.
+        if (discovery !== entry) {
+          if (!discovery) {
+            throw new Error('System proxy discovery failed; retry to refresh PAC configuration');
+          }
+
+          return discovery.result;
         }
         const snapshot = {
           ...system,
           http_proxy: environment.http_proxy || system.http_proxy,
           https_proxy: environment.https_proxy || system.https_proxy,
-          no_proxy: environment.no_proxy || system.no_proxy?.trim(),
-          windowsBypass: !environment.no_proxy && system.windowsBypass === true
+          // The WinINet <local> token has no special meaning in NO_PROXY.
+          no_proxy: environment.no_proxy
+            ? environment.no_proxy.split(',').filter((entry) => entry.toLowerCase() !== '<local>').join(',')
+            : system.no_proxy?.trim(),
+          windowsBypass: environment.no_proxy ? undefined : system.windowsBypass,
+          kdeBypass: environment.no_proxy ? undefined : system.kdeBypass
         };
         // An environment-only fallback is retryable, even without a known PAC.
-        entry.expiresAt = system.source === 'environment' ? 0 : monotonicNow() + SYSTEM_PROXY_TTL_MS;
-        if (discovery === entry && system.source !== 'environment') {
-          knownPac = system.pac_url;
-        }
+        // WinINet and WinHTTP cannot establish atomic joint absence.
+        // Share in-flight discovery, but revalidate absence on the next request.
+        const volatileWindowsAbsence = process.platform === 'win32' && system.confirmedNoProxy;
+        entry.expiresAt = system.discoveryError || volatileWindowsAbsence || (system.source === 'environment' && !system.confirmedNoProxy) ? 0 : monotonicNow() + SYSTEM_PROXY_TTL_MS;
+        entry.snapshot = snapshot;
+        knownPacProvider = system.pac_url || system.autoDetect ? system.pacProvider || 'unknown' : undefined;
+        publishSystemProxySnapshot(snapshot);
 
         return snapshot;
       }).catch((error) => {
         if (discovery === entry) {
           discovery = undefined;
+          publishSystemProxySnapshot({ ...environment, discoveryError: true });
+        } else if (discovery) {
+          return discovery.result;
         }
         throw error;
       })
@@ -111,27 +166,34 @@ export const getSystemProxyConfig = (_target?: URL): Promise<SystemProxyConfig> 
   return discovery.result;
 };
 
+// New renderers need a cached snapshot too. Pending discovery publishes on
+// settlement, but only while its entry is still current.
+export const refreshSystemProxySnapshot = (): SystemProxyConfig | undefined => {
+  const result = getSystemProxyConfig();
+  const entry = discovery;
+  if (entry?.result === result && entry.snapshot) {
+    publishSystemProxySnapshot(entry.snapshot);
+
+    return undefined;
+  }
+
+  return getEnvironmentProxyConfig();
+};
+
 const normalizeBypass = (value?: string | string[]): string =>
   (Array.isArray(value) ? value.join(',') : value || '').trim().toLowerCase();
 
-const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
-  const hostname = config.hostname?.trim();
-  // A manual proxy must not silently become a direct connection. Reject URI
-  // delimiters as well, since this field is a hostname, not a complete URL.
-  if (!hostname || /[\s/@?#\\%]/.test(hostname) || (hostname.startsWith('[') && !hostname.endsWith(']'))) {
+const normalizeConfig = (config: ProxyConfig, manual = false): ProxyConfig => {
+  const hostname = parseProxyHostname(config.hostname);
+  if (!hostname || (!manual && !config.hostname)) {
     throw new Error('Invalid proxy hostname');
   }
-  const host = hostname.includes(':') && !hostname.startsWith('[') ? '[' + hostname + ']' : hostname;
-  const parsed = new URL('http://' + host);
-  if (parsed.port || parsed.username || parsed.password || !parsed.hostname || parsed.pathname !== '/') {
-    throw new Error('Invalid proxy hostname');
-  }
-  // A blank port intentionally uses the proxy protocol's default, as in
-  // Bruno Desktop (HTTP 80, HTTPS 443, SOCKS 1080). To retain the old VS Code
-  // 8080 fallback, users must configure 8080 explicitly. Never invent a host.
+  // VS Code's existing manual proxy configuration uses 8080 for blank ports.
+  // Without a stored format version, old and new blank ports are indistinguishable.
+  // Keep that contract; discovered URLs retain their protocol defaults.
   // Legacy collection settings may serialize the port as a decimal string.
   const rawPort = config.port;
-  const port = rawPort == null || rawPort === '' ? null
+  const port = rawPort == null || rawPort === '' ? (manual ? 8080 : null)
     : typeof rawPort === 'number' ? rawPort
     : /^\d+$/.test(rawPort) ? Number(rawPort) : NaN;
   if (port != null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
@@ -147,7 +209,7 @@ const normalizeConfig = (config: ProxyConfig): ProxyConfig => {
   return {
     ...config,
     protocol,
-    hostname: parsed.hostname,
+    hostname,
     port,
     auth: { ...auth, disabled: Boolean(auth?.disabled || !(auth?.username || auth?.password)) },
     bypassProxy: normalizeBypass(config.bypassProxy)
@@ -231,11 +293,14 @@ const proxyFromAgent = (agent: http.Agent): URL | undefined => {
 
 // Bound evaluation even if the request itself has no timeout.
 const PAC_EVALUATION_TIMEOUT_MS = 5000;
+const MAX_ACTIVE_PAC_WORKERS = 4;
+let activePacWorkers = 0;
+const pacWorkerBusyError = (): Error => Object.assign(new Error('PAC evaluator is busy; retry the request'), { code: 'EBUSY' });
 
 type PacWorkerResult =
   | { kind: 'directive'; directive: string | null }
-  | { kind: 'initialization-failed' }
-  | { kind: 'resolution-failed' };
+  | { kind: 'initialization-failed'; code?: string }
+  | { kind: 'resolution-failed'; code?: string };
 
 /** PAC uses Bruno's public resolver, but runs in a request-owned worker. */
 const resolvePacProxy = async (
@@ -259,27 +324,54 @@ const resolvePacProxy = async (
     }
     const evaluationDeadline = createRequestDeadline(PAC_EVALUATION_TIMEOUT_MS)!;
     budget = deadline && deadline.expiresAt <= evaluationDeadline.expiresAt ? deadline : evaluationDeadline;
-    const result = await waitForProxyResolution(() => new Promise<PacWorkerResult>((resolve) => {
+    const result = await waitForProxyResolution(() => new Promise<PacWorkerResult>((resolve, reject) => {
+      // Reject overload rather than enqueueing unbounded work or bypassing a proxy.
+      if (activePacWorkers >= MAX_ACTIVE_PAC_WORKERS) {
+        throw pacWorkerBusyError();
+      }
       // Startup errors and early exits use the same fallback as evaluation errors.
       // Cancellation and deadline errors remain outside this fallback.
       try {
         worker = new Worker(join(__dirname, 'pac-worker.js'), {
           workerData: { script, requestUrl: target.href }
         });
-      } catch {
+      } catch (error) {
+        if (isPacResourceError(error)) {
+          reject(pacWorkerBusyError());
+
+          return;
+        }
         resolve({ kind: 'resolution-failed' });
 
         return;
       }
+      activePacWorkers += 1;
+      worker.once('exit', () => { activePacWorkers -= 1; });
       worker.once('message', (message: PacWorkerResult) => {
+        if (message.kind !== 'directive' && message.code === 'EAI_AGAIN') {
+          reject(Object.assign(new Error('Temporary PAC DNS failure, retry the request'), { code: message.code }));
+
+          return;
+        }
         // A reported initialization failure is independent of caller cancellation
         // during cleanup; only the exact failed cache entry may be evicted.
+        if (message.kind !== 'directive' && isPacResourceError(message)) {
+          reject(pacWorkerBusyError());
+
+          return;
+        }
         if (message.kind === 'initialization-failed' && scriptEntry) {
           invalidatePacScript(scriptEntry);
         }
         resolve(message);
       });
-      worker.once('error', () => resolve({ kind: 'resolution-failed' }));
+      worker.once('error', (error) => {
+        if (isPacResourceError(error)) {
+          reject(pacWorkerBusyError());
+        } else {
+          resolve({ kind: 'resolution-failed' });
+        }
+      });
       worker.once('exit', () => resolve({ kind: 'resolution-failed' }));
     }), signal, budget);
     evaluated = true;
@@ -340,10 +432,28 @@ export type ProxyRoute =
 export const resolveProxyRoute = async (
   target: URL, mode: 'off' | 'on' | 'system', config?: ProxyConfig,
   system?: SystemProxyConfig, tlsOptions: https.AgentOptions = {},
-  signal?: AxiosRequestConfig['signal'], deadline?: RequestDeadline
+  signal?: AxiosRequestConfig['signal'], deadline?: RequestDeadline, explicitPort = !!target.port
 ): Promise<ProxyRoute> => {
   if (mode === 'off') {
     return { kind: 'direct' };
+  }
+  if (mode === 'system' && system?.autoDetect) {
+    // Only the host can perform WPAD. Bruno retains its TLS agent, so
+    // VS Code must override that agent rather than only proxy agentless
+    // requests ('on') or fall back to the original agent ('fallback').
+    const support = workspace.getConfiguration('http').get<string>('proxySupport');
+    if (support !== undefined && support !== 'override') {
+      throw new Error('System automatic proxy detection requires VS Code HTTP proxy support set to override');
+    }
+    return { kind: 'vscode-managed' };
+  }
+  if (mode === 'system' && system?.winInetVerified === false) {
+    // A failed registry read can hide an AutoConfigURL even on first use.
+    // Neither a WinHTTP result nor a bypass can establish its absence.
+    throw Object.assign(new Error('WinINet proxy discovery failed, retry the request'), { code: 'EAGAIN' });
+  }
+  if (mode === 'system' && system?.winHttpVerified === false) {
+    throw Object.assign(new Error('WinHTTP proxy discovery failed, retry the request'), { code: 'EAGAIN' });
   }
   if (mode === 'system' && system?.pac_url) {
     const proxy = await resolvePacProxy(target, system.pac_url, tlsOptions, signal, deadline);
@@ -353,15 +463,21 @@ export const resolveProxyRoute = async (
     // a configured proxy. Request timeout and cancellation also propagate.
     return proxy ? { kind: 'proxy', url: proxy } : { kind: 'direct' };
   }
-  if (mode === 'system' && matchesSystemBypass(target, system?.no_proxy, system?.windowsBypass)) {
-    return { kind: 'direct' };
+  if (mode === 'system') {
+    const matched = matchesSystemBypass(target, system?.no_proxy, system?.kdeBypass ? 'kde' : system?.windowsBypass, explicitPort);
+    if (system?.kdeBypass === 'only' ? !matched : matched) {
+      return { kind: 'direct' };
+    }
   }
 
   let agents: SharedAgents | undefined;
   try {
     const systemUrl = target.protocol === 'https:' ? system?.https_proxy : system?.http_proxy;
-    const selected = mode === 'on' ? (config || {}) : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim()) : undefined;
-    const normalized = selected && normalizeConfig(selected);
+    if (mode === 'on' && !config) {
+      throw new Error('Invalid proxy configuration');
+    }
+    const selected = mode === 'on' ? config : systemUrl?.trim() ? fromSystemUrl(systemUrl.trim()) : undefined;
+    const normalized = selected && normalizeConfig(selected, mode === 'on');
     // No route for this scheme is not an explicit DIRECT decision. Retain
     // the extension host's proxy settings, including VS Code's http.proxy.
     if (!normalized) {

@@ -2,6 +2,7 @@ import * as path from 'path';
 import { Frame, Locator, Page, expect } from '@playwright/test';
 import { buildCommonLocators } from '../locators';
 import { activeEditor, getWebviewFrame } from '../webviews';
+import type { CollectionLocation } from '../../../e2e-helper';
 
 /**
  * The sidebar driver: how specs and the shared actions talk to the Bruno
@@ -155,6 +156,11 @@ function getLandingIndex(rows: Row[], index: number, direction: 'up' | 'down'): 
 export async function focusContextMenuItem(page: Page, menu: Locator, item: Locator): Promise<void> {
   const row = item.locator('..');
 
+  // A menu opened by a click has the pointer at its corner. Left there, each redraw beneath the menu
+  // replays the pointer over that corner, and the menu's focus follows it in and out while the keys
+  // below are moving it. Off the menu, the pointer leaves the focus to the keys.
+  await page.mouse.move(0, 0);
+
   const isFocused = async (row: Locator) => {
     return await row.evaluate(
       element => element.classList.contains('focused'),
@@ -221,6 +227,9 @@ export class NativeSidebar {
   private async titleAction(title: string): Promise<void> {
     const button = this.titleActionButton(title);
     if (await button.isVisible().catch(() => false)) {
+      // Between one prompt of the action and the next, VS Code hands the focus back to what had it
+      // before the first. So the button is given the focus before the click.
+      await button.focus();
       await button.click();
       return;
     }
@@ -272,23 +281,37 @@ export class NativeSidebar {
     // starting folder (which ends in a separator) a moment after opening. Text typed
     // before that is taken as relative to that folder, so wait for it.
     await expect(box).toHaveValue(/[\\/]$/);
+    await this.page.locator('.quick-input-list .monaco-list-row').first().waitFor({ timeout: 15_000 });
 
-    if (target !== undefined) {
-      const value = kind === 'directory' ? target + path.sep : target;
-      await box.fill(value);
+    if (target === undefined) {
+      await this.page.keyboard.press('Enter');
+
+      return;
+    }
+
+    const value = kind === 'directory' ? target + path.sep : target;
+    // The dialog moves its listing to the typed path on its own time, and Enter pressed before that
+    // move is done only completes it, leaving the dialog open. So the answer is repeated until the
+    // dialog is gone: hidden, or taken over by the next prompt, whose box no longer holds the path.
+    // The dialog may rewrite the case of what was typed (a Windows drive letter), so case is ignored.
+    await expect(async () => {
+      await box.fill(value, { timeout: 5_000 });
       await expect(box).toHaveValue(value);
 
       if (kind === 'file') {
-        // The dialog moves its listing to the file's folder on its own time, and Enter pressed before
-        // that move is done only completes it, leaving the dialog open.
         await this.page.locator('.quick-input-list .monaco-list-row')
           .filter({ hasText: path.basename(target) })
           .first()
           .waitFor({ timeout: 10_000 });
       }
-    }
 
-    await this.page.keyboard.press('Enter');
+      await this.page.keyboard.press('Enter');
+      await this.page.waitForFunction((typed) => {
+        const input = document.querySelector<HTMLInputElement>('.quick-input-widget .quick-input-box input');
+
+        return !input?.offsetParent || input.value.toLowerCase() !== typed.toLowerCase();
+      }, value, { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
   }
 
   /**
@@ -298,6 +321,9 @@ export class NativeSidebar {
     const menu = this.contextMenu;
 
     await expect(async () => {
+      // The mouse left on a neighbouring row by the last action brings up that row's hover, which can
+      // cover this row and take the click; moving the mouse off the tree first hides it.
+      await this.page.mouse.move(0, 0);
       await row.click({ button: 'right' });
       await menu.waitFor({ timeout: 3_000 });
       const item = menu.getByRole('menuitem', { name: new RegExp(`^${escapeRegExp(title)}`) }).first();
@@ -344,8 +370,8 @@ export class NativeSidebar {
         await row.locator('.monaco-tl-twistie').click();
       }
 
-      await expect(row).toHaveAttribute('aria-expanded', String(expanded), { timeout: 2_000 });
-    }).toPass({ timeout: 15_000 });
+      await expect(row).toHaveAttribute('aria-expanded', String(expanded), { timeout: 10_000 });
+    }).toPass({ timeout: 30_000 });
   }
 
   async expandCollection(name: string): Promise<void> {
@@ -388,14 +414,39 @@ export class NativeSidebar {
 
   // ---- collections ------------------------------------------------------
 
-  /** Create `<location>/<name>` and wait for its row. Without a location, the folder dialog's default (the workspace) is accepted. */
-  async createCollection(name: string, location: string | undefined, format: FileFormat): Promise<void> {
+  /**
+   * Create `<location>/<name>` and wait for its row. Without a location, the
+   * folder dialog's default (the workspace) is accepted. `location` can also be
+   * an object if a location change has to be triggered
+   */
+  async createCollection(name: string, location: CollectionLocation | undefined, format: FileFormat): Promise<void> {
     await this.titleAction('Create Collection');
     await this.answerInputBox('Collection name', name);
-    await this.answerFileDialog(location, 'directory');
+
+    let target = location;
+    if (typeof target === 'object') {
+      await this.pickLocationThenBack(target.from);
+      target = target.to;
+    }
+
+    await this.answerFileDialog(target, 'directory');
     await this.pickQuickItem(FORMAT_LABELS[format]);
 
     await this.collectionRow(name).waitFor({ state: 'visible', timeout: 15_000 });
+  }
+
+  /** Pick `from` in the folder dialog, press the format step's Back button and wait for the dialog to reopen at `from`. */
+  private async pickLocationThenBack(from: string): Promise<void> {
+    await this.answerFileDialog(from, 'directory');
+    await this.page.locator('.quick-input-widget .quick-input-title').filter({ hasText: from }).waitFor({ timeout: 15_000 });
+    await this.page.locator('.quick-input-widget .quick-input-left-action-bar .codicon-quick-input-back').click();
+
+    // The reopened dialog starts at the folder picked before, not at the workspace.
+    await this.page.waitForFunction((folder) => {
+      const input = document.querySelector<HTMLInputElement>('.quick-input-widget .quick-input-box input');
+
+      return input?.value.toLowerCase() === folder.toLowerCase();
+    }, from + path.sep, { timeout: 15_000 });
   }
 
   /** Import one file into `location` and wait for its row. */

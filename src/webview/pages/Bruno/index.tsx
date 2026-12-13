@@ -195,7 +195,8 @@ export default function Main(): React.ReactElement {
             dispatch(saveRequest(activeTab.uid, activeTab.collectionUid));
           }
         } else if (activeTab.type === 'collection-settings') {
-          dispatch(saveCollectionSettings(collection.uid));
+          // The thunk reports validation and save failures and keeps the draft.
+          Promise.resolve(dispatch(saveCollectionSettings(collection.uid))).catch(() => {});
         }
       }
     };

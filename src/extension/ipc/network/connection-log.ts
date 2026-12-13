@@ -1,9 +1,7 @@
 import http from 'http';
 import https from 'https';
 import { CanceledError, type AxiosRequestConfig } from 'axios';
-import { HttpProxyAgent } from 'http-proxy-agent';
-import { HttpsProxyAgent } from 'https-proxy-agent';
-import { SocksProxyAgent } from 'socks-proxy-agent';
+import { supportsProxyCancellation } from './proxy-connection';
 import { createRequestDeadline, observeOutgoingRequest, recordResponseCompletion, recordResponseTeardownTimeout, preserveOutgoingBackpressure, pendingProxyConnections, remainingRequestTime, requestTimeLeft, requestTimeoutError, scheduleRequestDeadline, type RequestDeadline, type TimeoutPolicy } from './request-lifecycle';
 import type { ClientRequest, RequestOptions } from 'http';
 import type { PeerCertificate, TLSSocket } from 'tls';
@@ -18,12 +16,16 @@ export interface ConnectionLogOptions {
   timeout?: number;
   deadline?: RequestDeadline;
   timeoutPolicy?: TimeoutPolicy;
+  onPendingTimeout?: (error: Error) => void;
+  onDispatch?: () => void;
   signal?: AxiosRequestConfig['signal'];
   caCertificatesCount?: Partial<CACertificatesCount>;
   proxyModeMessage: string;
   /** Destination TLS options, applied per HTTPS request even when VS Code owns the agent. */
   tlsOptions?: https.AgentOptions;
   useExplicitAgent?: boolean;
+  /** Stock agent-base agents may infer protocol from the Node HTTPS call stack. */
+  callerOwnedAgent?: boolean;
   /** URL destination hostname, independent of the HTTP Host header. */
   destinationHostname?: string;
   /** Origin from the request URL, not the potentially overridden Host header. */
@@ -187,24 +189,39 @@ export const logConnection = (
  * response arrives before the request finishes sending.
  */
 const armRequestTimeout = (
-  request: ClientRequest, deadline: RequestDeadline, pendingConnection?: AbortController
+  request: ClientRequest, deadline: RequestDeadline, options: ConnectionLogOptions, pendingConnection?: AbortController
 ): (() => void) => {
   const expire = () => {
     const error = requestTimeoutError(deadline.timeout, deadline.policy);
+    recordResponseTeardownTimeout(request, error);
     // Before socket assignment the agent owns the connection. Its rejection is delivered
     // through agent-base's createSocket callback; destroy() alone cannot close that socket.
     if (pendingConnection && pendingProxyConnections.has(request)) {
       pendingConnection.abort(error);
     } else {
-      recordResponseTeardownTimeout(request, error);
+      // Node defers a destroy error until the agent supplies a socket.
+      // Settle the adapter directly if a caller-owned agent never does.
+      if (!request.socket && !request.destroyed) {
+        options.onPendingTimeout?.(error);
+      }
       request.destroy(error);
     }
   };
   // Construction may have consumed the budget. Deliver the error through
   // the request/agent rather than throwing with an orphaned request.
   const cancel = scheduleRequestDeadline(deadline, expire);
+  // Node can assign a pooled socket on the next tick and flush buffered
+  // bytes before the timer runs. At this point the request owns the socket.
+  const checkSocketDeadline = () => {
+    if (!request.destroyed && requestTimeLeft(deadline) <= 0) {
+      cancel();
+      expire();
+    }
+  };
+  request.once('socket', checkSocketDeadline);
   const clear = () => {
     cancel();
+    request.off('socket', checkSocketDeadline);
     request.off('close', clear);
   };
   request.once('close', clear);
@@ -254,7 +271,7 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
         }
       };
       response.once('end', () => {
-        recordResponseCompletion(request, deadline);
+        recordResponseCompletion(request, deadline, response);
         responseEnded = true;
         clearIfComplete();
       });
@@ -267,17 +284,19 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
     };
     // VS Code may replace the supplied agent in its patched http(s).request. Bypass that
     // patch for explicit Bruno routes, including direct connections with proxy disabled.
-    const request = options.useExplicitAgent && sendOptions.agent
-      ? new http.ClientRequest(sendOptions, onResponse)
+    // For agent: false, ClientRequest creates a one-use agent from the
+    // protocol default. Supply the same HTTPS default as https.request.
+    const request = options.useExplicitAgent && !options.callerOwnedAgent && sendOptions.agent != null
+      ? new http.ClientRequest(isHttps && sendOptions.agent === false
+        ? { ...sendOptions, _defaultAgent: https.globalAgent } : sendOptions, onResponse)
       : transport.request(sendOptions, onResponse);
-    observeOutgoingRequest(request, deadline);
-    // Every explicit proxy agent can hold a socket before ClientRequest owns it.
-    const pendingConnection = options.useExplicitAgent && (
-      sendOptions.agent instanceof HttpProxyAgent || sendOptions.agent instanceof HttpsProxyAgent || sendOptions.agent instanceof SocksProxyAgent
-    ) ? new AbortController() : undefined;
+    observeOutgoingRequest(request, deadline ?? (options.timeout === 0 ? null : undefined));
+    const pendingConnection = options.useExplicitAgent && !request.reusedSocket &&
+      supportsProxyCancellation(sendOptions.agent) ? new AbortController() : undefined;
     if (pendingConnection) {
       pendingProxyConnections.set(request, {
         signal: pendingConnection.signal,
+        deadline,
         onStart: () => {
           if (options.proxyEndpoint) {
             options.log('info', `Trying ${options.proxyEndpoint.host}:${options.proxyEndpoint.port}...`);
@@ -303,7 +322,8 @@ export const createConnectionLoggingTransport = (options: ConnectionLogOptions) 
       request.once('close', onClose);
     }
     if (deadline) {
-      clearRequestTimeout = armRequestTimeout(request, deadline, pendingConnection);
+      clearRequestTimeout = armRequestTimeout(request, deadline, options, pendingConnection);
+      options.onDispatch?.();
     }
 
     logRequestHeaders(request, options.log);

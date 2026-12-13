@@ -1,6 +1,7 @@
-import { describe, test, expect } from 'vitest';
+import { Worker } from 'worker_threads';
+import { describe, test, expect, vi } from 'vitest';
 import { DIRTY_MARKER } from './dirty-marker';
-import { parseRequest, parseCollection, parseEnvironment } from './parse';
+import { parseRequest, parseCollection, parseEnvironment, parseLargeRequestWithRedaction, activateTimeoutProbe, disposeTimeoutProbe } from './parse';
 
 const request = `meta {
   name: login
@@ -49,4 +50,47 @@ describe('parsing tolerates a persisted dirty-state marker', () => {
     const without: any = await parseRequest(request, { format: 'bru' });
     expect(withMarker).toEqual(without);
   });
+});
+
+test('does not synchronously reparse large requests after timeout probe disposal', async () => {
+  disposeTimeoutProbe();
+  try {
+    await expect(parseLargeRequestWithRedaction(request)).rejects.toMatchObject({ code: 'ERR_TIMEOUT_PROBE_DISPOSED' });
+  } finally {
+    activateTimeoutProbe();
+  }
+});
+
+test.each(['resolve', 'reject', 'recovery'])('discards an in-flight %s after reactivation', async (stage) => {
+  const shared = vi.spyOn(require('@usebruno/filestore'), 'parseRequestViaWorker');
+  vi.resetModules();
+  const parser = await import('./parse');
+  const restart = () => {
+    parser.disposeTimeoutProbe();
+    parser.activateTimeoutProbe();
+  };
+  try {
+    shared.mockImplementationOnce(async () => {
+      if (stage !== 'recovery') {
+        restart();
+      }
+      if (stage === 'reject') {
+        throw new Error('old worker failed');
+      }
+
+      return { type: 'http-request', settings: { timeout: stage === 'recovery' ? 0 : 100 } };
+    });
+    if (stage === 'recovery') {
+      vi.spyOn(Worker.prototype, 'postMessage').mockImplementationOnce(function (this: Worker) {
+        this.emit('message', { explicitZero: true });
+        restart();
+      });
+    }
+    await expect(parser.parseLargeRequestWithRedaction(request)).rejects.toMatchObject({ code: 'ERR_TIMEOUT_PROBE_DISPOSED' });
+    expect(shared).toHaveBeenCalledOnce();
+  } finally {
+    parser.disposeTimeoutProbe();
+    vi.restoreAllMocks();
+    vi.resetModules();
+  }
 });
