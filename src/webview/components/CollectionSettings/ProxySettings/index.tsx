@@ -9,6 +9,7 @@ import { saveCollectionSettings } from 'providers/ReduxStore/slices/collections/
 import { get } from 'lodash';
 import toast from 'react-hot-toast';
 import Button from 'ui/Button';
+import { proxyPortSchema } from 'components/Preferences/ProxySettings/proxy-port-schema';
 
 interface ProxySettingsProps {
   collection: React.ReactNode;
@@ -48,7 +49,7 @@ const ProxySettings = ({
   };
 
   const validatePortOnChange = (port: any) => {
-    if (!port || port === '') {
+    if (port === '' || port == null) {
       return true; // Allow empty port during typing
     }
     const portNum = Number(port);
@@ -56,7 +57,7 @@ const ProxySettings = ({
       toast.error('Port must be a valid number');
       return false;
     }
-    if (portNum < 1 || portNum > 65535) {
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
       toast.error('Port must be between 1 and 65535');
       return false;
     }
@@ -95,7 +96,12 @@ const ProxySettings = ({
     }));
   };
 
-  const handleSave = () => dispatch(saveCollectionSettings(collection.uid));
+  const handleSave = () => {
+    // The shared save thunk validates both explicit and automatic saves.
+    Promise.resolve(dispatch(saveCollectionSettings(collection.uid))).catch(() => {
+      // The thunk displays the validation or persistence error.
+    });
+  };
 
   const handleEnabledChange = (e: any) => {
     const value = e.target.value;
@@ -336,7 +342,12 @@ const ProxySettings = ({
                 autoCapitalize="off"
                 spellCheck="false"
                 onChange={handlePortChange}
-                value={currentProxyConfig.config?.port || ''}
+                value={currentProxyConfig.config?.port ?? ''}
+                placeholder="8080"
+                min={1}
+                max={65535}
+                step={1}
+                aria-invalid={!proxyPortSchema.isValidSync(currentProxyConfig.config?.port)}
               />
             </div>
             <div className="mb-3 flex items-center">

@@ -36,6 +36,9 @@ export interface TimelineEntry {
     response?: unknown;
     eventData?: unknown;
     debugInfo?: unknown[];
+    /** OAuth2 diagnostic, including validation failures before any token call. */
+    error?: string;
+    url?: string;
     timestamp?: number;
   };
 }
@@ -61,7 +64,7 @@ export interface RunnerConfiguration {
 
 export interface RunnerResultItem {
   uid: UID;
-  status: 'pass' | 'fail' | 'error' | 'skipped';
+  status: 'pass' | 'fail' | 'error' | 'skipped' | 'queued' | 'running' | 'completed' | 'cancelled';
   testResults?: TestResult[];
   assertionResults?: AssertionResult[];
   error?: string | null;

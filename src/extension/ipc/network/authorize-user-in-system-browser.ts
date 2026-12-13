@@ -12,6 +12,7 @@
 
 import * as vscode from 'vscode';
 import * as http from 'http';
+import { CanceledError } from 'axios';
 import type { OAuthAdditionalParameter } from '@bruno-types/common/auth';
 
 const AUTHORIZATION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
@@ -37,6 +38,7 @@ let pendingAuthReject: ((reason: Error) => void) | null = null;
 let expectedState: string | null = null;
 let authTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
 let localServer: http.Server | null = null;
+let removeCallerAbort: (() => void) | undefined;
 
 export function isAuthorizationInProgress(): boolean {
   return pendingAuthResolve !== null;
@@ -47,6 +49,8 @@ export function cancelAuthorization(): void {
 }
 
 function cleanup(): void {
+  removeCallerAbort?.();
+  removeCallerAbort = undefined;
   expectedState = null;
   pendingAuthResolve = null;
   pendingAuthReject = null;
@@ -142,6 +146,7 @@ interface AuthorizationCodeOptions {
   pkce?: boolean;
   codeChallenge?: string;
   additionalParameters?: OAuthAdditionalParameter[];
+  signal?: AbortSignal;
 }
 
 interface ImplicitFlowOptions {
@@ -151,9 +156,13 @@ interface ImplicitFlowOptions {
   scope?: string;
   state?: string;
   additionalParameters?: OAuthAdditionalParameter[];
+  signal?: AbortSignal;
 }
 
 export async function getOAuth2AuthorizationCode(options: AuthorizationCodeOptions): Promise<AuthorizationResult> {
+  if (options.signal?.aborted) {
+    throw new CanceledError();
+  }
   if (isAuthorizationInProgress()) {
     cancelAuthorization();
   }
@@ -188,10 +197,13 @@ export async function getOAuth2AuthorizationCode(options: AuthorizationCodeOptio
     });
   }
 
-  return openBrowserAndWaitForCallback(url.toString(), state);
+  return openBrowserAndWaitForCallback(url.toString(), state, options.signal);
 }
 
 export async function getOAuth2ImplicitToken(options: ImplicitFlowOptions): Promise<AuthorizationResult> {
+  if (options.signal?.aborted) {
+    throw new CanceledError();
+  }
   if (isAuthorizationInProgress()) {
     cancelAuthorization();
   }
@@ -221,23 +233,41 @@ export async function getOAuth2ImplicitToken(options: ImplicitFlowOptions): Prom
     });
   }
 
-  return openBrowserAndWaitForCallback(url.toString(), state);
+  return openBrowserAndWaitForCallback(url.toString(), state, options.signal);
 }
 
-async function openBrowserAndWaitForCallback(authorizeUrl: string, state?: string): Promise<AuthorizationResult> {
+async function openBrowserAndWaitForCallback(authorizeUrl: string, state?: string, signal?: AbortSignal): Promise<AuthorizationResult> {
   return new Promise<AuthorizationResult>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new CanceledError());
+
+      return;
+    }
     pendingAuthResolve = (result) => resolve({ ...result, authorizeUrl });
     pendingAuthReject = reject;
     expectedState = state || null;
+    const rejectOwned = (error: Error) => {
+      if (pendingAuthReject === reject) {
+        settleReject(error);
+      }
+    };
+    const abort = () => rejectOwned(new CanceledError());
+    signal?.addEventListener('abort', abort, { once: true });
+    removeCallerAbort = () => signal?.removeEventListener('abort', abort);
 
     authTimeoutHandle = setTimeout(() => {
-      settleReject(new Error('OAuth2 authorization timed out after 5 minutes'));
+      rejectOwned(new Error('OAuth2 authorization timed out after 5 minutes'));
     }, AUTHORIZATION_TIMEOUT_MS);
 
-    vscode.env.openExternal(vscode.Uri.parse(authorizeUrl)).then((opened) => {
-      if (!opened) {
-        settleReject(new Error('Failed to open authorization URL in system browser'));
-      }
-    });
+    const browserFailed = () => rejectOwned(new Error('Failed to open authorization URL in system browser'));
+    try {
+      Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(authorizeUrl))).then((opened) => {
+        if (!opened) {
+          browserFailed();
+        }
+      }, browserFailed);
+    } catch {
+      browserFailed();
+    }
   });
 }

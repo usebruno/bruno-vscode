@@ -6,7 +6,7 @@ import type { ChildEntry, CollectionRoot, Entity, NativeSidebarViewProvider } fr
 
 import { assertNoUnsavedChanges, closeTabsUnder, moveWithEditors, writeThroughEditor } from './editor';
 import { basename, dirname, doesItExist, isInside, isSameDir, readText, writeText } from './file';
-import { parseFolder, parseRequest } from './parse';
+import { parseFolder, parseRequest, preserveTimeoutForSerialization } from './parse';
 
 /**
  * Moving and reordering folders and requests from the native sidebar.
@@ -144,7 +144,7 @@ async function moveFile(item: MovableEntity, dir: vscode.Uri, targetFormat: Coll
   await closeTabsUnder(item.uri);
   assertNoUnsavedChanges(item.uri);
   const request = parseRequest(await readText(item.uri), { format: sourceFormat });
-  await writeText(newUri, await stringifyRequest(request, { format: targetFormat }));
+  await writeText(newUri, await stringifyRequest(preserveTimeoutForSerialization(request, targetFormat), { format: targetFormat }));
   await vscode.workspace.fs.delete(item.uri);
 
   return newUri;

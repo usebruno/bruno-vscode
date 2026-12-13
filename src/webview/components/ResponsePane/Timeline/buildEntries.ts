@@ -49,14 +49,36 @@ const isVisibleEntry = (entry: TimelineDisplayEntry, itemUid: string, authSource
   return false;
 };
 
+/** Both timelines must retain grant errors alongside HTTP exchange details. */
+export const oauth2DebugCalls = (data: TimelineEntry['data']): OAuth2DebugCall[] => {
+  const debugInfo = (data?.debugInfo || []) as OAuth2DebugCall[];
+  const error = typeof data?.error === 'string' ? data.error : undefined;
+  // A validation failure has no network exchange, but still needs an OAuth row.
+  const calls = debugInfo.length ? [...debugInfo] : error ? [{
+    request: { url: data?.url || '' }, response: { status: '-' }
+  }] : [];
+  if (calls.length === 0) {
+    return [];
+  }
+  if (error) {
+    const last = calls[calls.length - 1];
+    const response = (last.response && typeof last.response === 'object' ? last.response : {}) as Record<string, unknown>;
+    const statusText = typeof response.statusText === 'string' ? response.statusText : '';
+    calls[calls.length - 1] = { ...last, response: {
+      ...response,
+      statusText: statusText && statusText !== error ? statusText + ': ' + error : error
+    } };
+  }
+  return calls;
+};
+
 /** Token calls are placed just before the request they authorized, in the order they were made. */
 const expandOauthEntry = (entry: TimelineDisplayEntry, paired?: number): TimelineDisplayEntry[] => {
-  const debugInfo = (entry.data?.debugInfo || []) as OAuth2DebugCall[];
-  // No sub-calls to render, so drop the parent and the OAuth chip count with it.
-  if (debugInfo.length === 0) return [];
-  const n = debugInfo.length;
+  const calls = oauth2DebugCalls(entry.data);
+  const n = calls.length;
   const mainAnchor = paired != null ? paired : entry.timestamp + n;
-  return debugInfo.map((sub, i) => ({
+
+  return calls.map((sub, i) => ({
     ...entry,
     timestamp: mainAnchor - (n - i),
     _oauth2Child: sub

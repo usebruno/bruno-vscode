@@ -54,7 +54,7 @@ import collectionWatcher from '../app/collection-watcher';
 import { transformBrunoConfigBeforeSave } from '../utils/transformBrunoConfig';
 import { defaultBrunoConfig, defaultCollectionRoot } from '../../utils/collection';
 import { DEFAULT_GITIGNORE } from '../utils/constants';
-import { parseRequest, parseRequestViaWorker, parseCollection, parseFolder } from '../utils/parse';
+import { parseRequest, parseRequestViaWorker, parseCollection, parseFolder, preserveTimeoutForSerialization } from '../utils/parse';
 
 const {
   stringifyRequest,
@@ -870,7 +870,7 @@ const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
 
       const sourceContent = await fs.promises.readFile(sourcePathname, 'utf8');
       const parsedRequest = await parseRequest(sourceContent, { format: sourceFormat });
-      const finalContent = await stringifyRequest(parsedRequest, { format: targetFormat });
+      const finalContent = await stringifyRequest(preserveTimeoutForSerialization(parsedRequest, targetFormat), { format: targetFormat });
 
       await writeFile(targetPathname, finalContent);
       await removePath(sourcePathname);
@@ -925,7 +925,7 @@ const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
               const parsedChild = await parseRequest(childContent, { format: sourceFormat });
               const childBaseName = path.basename(child.filename, path.extname(child.filename));
               const destFilePath = path.join(destPath, `${childBaseName}.${format}`);
-              const newChildContent = await stringifyRequest(parsedChild, { format });
+              const newChildContent = await stringifyRequest(preserveTimeoutForSerialization(parsedChild, format), { format });
               await writeFile(destFilePath, newChildContent);
             }
           }
@@ -971,7 +971,7 @@ const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
       parsed.name = newName;
       parsed.seq = newSeq;
 
-      const newContent = await stringifyRequest(parsed, { format: destFormat });
+      const newContent = await stringifyRequest(preserveTimeoutForSerialization(parsed, destFormat), { format: destFormat });
       await writeFile(destPathname, newContent);
 
       return { success: true };

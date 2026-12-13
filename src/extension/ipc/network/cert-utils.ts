@@ -2,11 +2,17 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as tls from 'tls';
-import * as vscode from 'vscode';
 import { get } from 'lodash';
 import { preferencesUtil } from '../../store/preferences';
 import { getBrunoConfig } from '../../store/bruno-config';
 import { interpolateString, InterpolationOptions } from './interpolate-string';
+import { waitForProxyResolution, withLocalReadSlot } from './request-lifecycle';
+import type { ProxyConfig } from './proxy-utils';
+
+// The shared converter handles legacy collection proxy/auth settings.
+const { transformProxyConfig } = require('@usebruno/requests') as {
+  transformProxyConfig: (config: object) => object;
+};
 
 interface Collection {
   promptVariables?: Record<string, string>;
@@ -37,18 +43,8 @@ interface HttpsAgentFields {
   passphrase?: string;
 }
 
-interface ProxyConfig {
-  protocol?: string;
-  hostname?: string;
-  port?: number;
-  auth?: {
-    username?: string;
-    password?: string;
-  };
-  bypassProxy?: string[];
-}
-
 interface CertsAndProxyConfigParams {
+  signal?: AbortSignal;
   collectionUid: string;
   collection: Collection;
   request: Request;
@@ -115,85 +111,148 @@ function mergeCA(...args: (string | string[])[]): string {
   return [...ca].join('\n');
 }
 
-function getNodeExtraCACerts(): string[] {
-  const extraCACertPath = process.env.NODE_EXTRA_CA_CERTS;
-  if (!extraCACertPath) return [];
+// Share only concurrent reads. A caller can leave without aborting a file
+// another request still needs. The slot follows native I/O through cleanup.
+const certificateReads = new Map<string, { result: Promise<Buffer>; controller: AbortController; readers: number }>();
 
-  try {
-    if (fs.existsSync(extraCACertPath)) {
-      const extraCACert = fs.readFileSync(extraCACertPath, 'utf8');
-      if (extraCACert && extraCACert.trim()) {
-        return [extraCACert];
+const readCertificate = async (file: string, signal?: AbortSignal): Promise<Buffer> => {
+  signal?.throwIfAborted();
+  let entry = certificateReads.get(file);
+  if (!entry) {
+    const controller = new AbortController();
+    const result = withLocalReadSlot(() => fs.promises.readFile(file, { signal: controller.signal }));
+    entry = { result, controller, readers: 0 };
+    certificateReads.set(file, entry);
+    const release = () => {
+      if (certificateReads.get(file) === entry) {
+        certificateReads.delete(file);
       }
-    }
-  } catch (err) {
-    console.error(`Failed to read NODE_EXTRA_CA_CERTS from ${extraCACertPath}:`, (err as Error).message);
+    };
+    void result.then(release, release);
   }
-
-  return [];
-}
-
-const getCACertificates = ({ caCertFilePath, shouldKeepDefaultCerts = true }: CACertificatesOptions): CACertificatesResult => {
+  entry.readers++;
   try {
-    let caCertificatesCount: CACertificatesCount = {
-      system: 0,
-      root: 0,
-      custom: 0,
-      extra: 0
-    };
-
-    let systemCerts: string[] = [];
-    let rootCerts: string[] = [];
-    let customCerts: string[] = [];
-    let nodeExtraCerts: string[] = [];
-
-    if (caCertFilePath) {
-      if (fs.existsSync(caCertFilePath)) {
-        try {
-          const customCert = fs.readFileSync(caCertFilePath, 'utf8');
-          if (customCert && customCert.trim()) {
-            customCerts.push(customCert);
-            caCertificatesCount.custom = customCerts.length;
-          }
-        } catch (err) {
-          console.error(`Failed to read custom CA certificate from ${caCertFilePath}:`, (err as Error).message);
-          throw new Error(`Unable to load custom CA certificate: ${(err as Error).message}`);
-        }
-      } else {
-        throw new Error(`Invalid custom CA certificate path: ${caCertFilePath}`);
-      }
-
-      if (shouldKeepDefaultCerts) {
-        systemCerts = getSystemCerts();
-        caCertificatesCount.system = systemCerts.length;
-
-        rootCerts = [...tls.rootCertificates];
-        caCertificatesCount.root = rootCerts.length;
-      }
-    } else {
-      systemCerts = getSystemCerts();
-      caCertificatesCount.system = systemCerts.length;
-
-      rootCerts = [...tls.rootCertificates];
-      caCertificatesCount.root = rootCerts.length;
+    return await waitForProxyResolution(() => entry.result, signal);
+  } finally {
+    entry.readers--;
+    if (!entry.readers && certificateReads.get(file) === entry) {
+      certificateReads.delete(file);
+      entry.controller.abort();
     }
-
-    nodeExtraCerts = getNodeExtraCACerts();
-    caCertificatesCount.extra = nodeExtraCerts.length;
-
-    const mergedCerts = mergeCA(systemCerts, rootCerts, customCerts, nodeExtraCerts);
-
-    return {
-      caCertificates: mergedCerts,
-      caCertificatesCount
-    };
-  } catch (err) {
-    console.error('Error configuring CA certificates:', (err as Error).message);
-    throw err; // Re-throw certificate loading errors as they're critical
   }
 };
 
+async function getNodeExtraCACerts(signal?: AbortSignal): Promise<string[]> {
+  const extraCACertPath = process.env.NODE_EXTRA_CA_CERTS;
+  if (!extraCACertPath) {
+    return [];
+  }
+
+  try {
+    const extraCACert = (await readCertificate(extraCACertPath, signal)).toString('utf8');
+
+    return extraCACert.trim() ? [extraCACert] : [];
+  } catch (err) {
+    signal?.throwIfAborted();
+    if ((err as NodeJS.ErrnoException)?.code === 'EBUSY') {
+      throw err;
+    }
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.error('Failed to read NODE_EXTRA_CA_CERTS:', (err as Error).message);
+    }
+
+    return [];
+  }
+}
+
+const getCACertificates = async (
+  { caCertFilePath, shouldKeepDefaultCerts = true }: CACertificatesOptions, signal?: AbortSignal
+): Promise<CACertificatesResult> => {
+  const customCerts: string[] = [];
+  if (caCertFilePath) {
+    try {
+      const customCert = (await readCertificate(caCertFilePath, signal)).toString('utf8');
+      if (customCert.trim()) {
+        customCerts.push(customCert);
+      }
+    } catch (err) {
+      signal?.throwIfAborted();
+      if ((err as NodeJS.ErrnoException)?.code === 'EBUSY') {
+        throw err;
+      }
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new Error(`Invalid custom CA certificate path: ${caCertFilePath}`);
+      }
+      throw new Error(`Unable to load custom CA certificate: ${(err as Error).message}`);
+    }
+  }
+
+  signal?.throwIfAborted();
+  const includeDefaults = !caCertFilePath || shouldKeepDefaultCerts;
+  const system = includeDefaults ? getSystemCerts() : [];
+  const roots = includeDefaults ? [...tls.rootCertificates] : [];
+  const extra = await getNodeExtraCACerts(signal);
+
+  return {
+    caCertificates: mergeCA(system, roots, customCerts, extra),
+    caCertificatesCount: { system: system.length, root: roots.length, custom: customCerts.length, extra: extra.length }
+  };
+};
+
+const snapshotProxy = (collectionProxy: unknown, globalProxy: ReturnType<typeof preferencesUtil.getGlobalProxyConfig>) => {
+  // Proxy configuration
+  let proxyMode: 'off' | 'on' | 'system' = 'off';
+  let proxyConfig: ProxyConfig = {};
+
+  // The shared legacy converter calls proxy.hasOwnProperty('enabled').
+  // Forward only supported own fields so arbitrary JSON properties cannot
+  // shadow that method. Keep legacy enabled separate from modern disabled.
+  const collectionProxyFields = ['enabled', 'disabled', 'inherit', 'config', 'protocol', 'hostname', 'port', 'auth', 'bypassProxy'];
+  const supportedProxy = collectionProxy && typeof collectionProxy === 'object'
+    ? Object.fromEntries(Object.entries(collectionProxy).filter(([name]) => collectionProxyFields.includes(name)))
+    : {};
+  const collectionProxyConfig = transformProxyConfig(supportedProxy) as {
+    disabled?: boolean;
+    inherit?: boolean;
+    config?: ProxyConfig;
+  };
+
+  const collectionProxyDisabled = get(collectionProxyConfig, 'disabled', false);
+  const collectionProxyInherit = get(collectionProxyConfig, 'inherit', true);
+  const collectionProxyConfigData = get(collectionProxyConfig, 'config', collectionProxyConfig);
+
+  if (!collectionProxyDisabled && !collectionProxyInherit) {
+    // Use collection-specific proxy
+    proxyConfig = collectionProxyConfigData as ProxyConfig;
+    proxyMode = 'on';
+  } else if (!collectionProxyDisabled && collectionProxyInherit) {
+    // Inherit from global preferences
+    const globalDisabled = get(globalProxy, 'disabled', false);
+    const globalInherit = get(globalProxy, 'inherit', false);
+    const globalProxyConfigData = get(globalProxy, 'config', globalProxy);
+
+    if (!globalDisabled && !globalInherit) {
+      // Use global custom proxy
+      proxyConfig = globalProxyConfigData as ProxyConfig;
+      proxyMode = 'on';
+    } else if (!globalDisabled && globalInherit) {
+      // Use system proxy
+      proxyMode = 'system';
+    }
+  }
+
+  return {
+    proxyMode,
+    proxyConfig: {
+      ...proxyConfig,
+      ...(proxyConfig?.auth && { auth: { ...proxyConfig.auth } }),
+      ...(Array.isArray(proxyConfig?.bypassProxy) && { bypassProxy: [...proxyConfig.bypassProxy] })
+    }
+  };
+};
+
 const getCertsAndProxyConfig = async ({
+  signal,
   collectionUid,
   collection,
   request,
@@ -203,29 +262,43 @@ const getCertsAndProxyConfig = async ({
   collectionPath,
   globalEnvironmentVariables
 }: CertsAndProxyConfigParams): Promise<CertsAndProxyConfigResult> => {
+  signal?.throwIfAborted();
   const httpsAgentRequestFields: HttpsAgentFields = { keepAlive: true };
+  // Capture the route and its trust policy in the same turn. Both stores
+  // can be updated while certificate files are loading.
+  const brunoConfig = getBrunoConfig(collectionUid);
+  const { proxyMode, proxyConfig } = snapshotProxy(brunoConfig.proxy, preferencesUtil.getGlobalProxyConfig());
+  const clientCertificates = get(brunoConfig, 'clientCertificates.certs', []);
+  const clientCertConfig = ((clientCertificates === '' ? [] : clientCertificates) as Array<{
+    domain?: string;
+    type?: string;
+    certFilePath?: string;
+    keyFilePath?: string;
+    pfxFilePath?: string;
+    passphrase?: string;
+  }>).map((cert) => ({ ...cert }));
 
   if (preferencesUtil.shouldVerifyTls()) {
     // CAs only matter when verifying, so a stale custom CA path can't break requests with verification off.
     const caCertFilePath = preferencesUtil.shouldUseCustomCaCertificate()
       ? preferencesUtil.getCustomCaCertificateFilePath() ?? undefined
       : undefined;
-    const { caCertificates, caCertificatesCount } = getCACertificates({
+    const { caCertificates, caCertificatesCount } = await getCACertificates({
       caCertFilePath,
       shouldKeepDefaultCerts: preferencesUtil.shouldKeepDefaultCaCertificates()
-    });
+    }, signal);
     httpsAgentRequestFields.ca = caCertificates;
     httpsAgentRequestFields.caCertificatesCount = caCertificatesCount;
   } else {
     httpsAgentRequestFields.rejectUnauthorized = false;
   }
 
+  signal?.throwIfAborted();
   const { promptVariables } = collection;
   const collectionVariables = request.collectionVariables || {};
   const folderVariables = request.folderVariables || {};
   const requestVariables = request.requestVariables || {};
 
-  const brunoConfig = getBrunoConfig(collectionUid);
   const interpolationOptions: InterpolationOptions = {
     globalEnvironmentVariables,
     collectionVariables,
@@ -236,15 +309,6 @@ const getCertsAndProxyConfig = async ({
     promptVariables,
     processEnvVars
   };
-
-  const clientCertConfig = get(brunoConfig, 'clientCertificates.certs', []) as Array<{
-    domain?: string;
-    type?: string;
-    certFilePath?: string;
-    keyFilePath?: string;
-    pfxFilePath?: string;
-    passphrase?: string;
-  }>;
 
   for (const clientCert of clientCertConfig) {
     const domain = interpolateString(clientCert?.domain || '', interpolationOptions);
@@ -263,9 +327,14 @@ const getCertsAndProxyConfig = async ({
             let keyFilePath = interpolateString(clientCert?.keyFilePath || '', interpolationOptions);
             keyFilePath = path.isAbsolute(keyFilePath) ? keyFilePath : path.join(collectionPath, keyFilePath);
 
-            httpsAgentRequestFields.cert = fs.readFileSync(certFilePath);
-            httpsAgentRequestFields.key = fs.readFileSync(keyFilePath);
+            httpsAgentRequestFields.cert = await readCertificate(certFilePath, signal);
+            signal?.throwIfAborted();
+            httpsAgentRequestFields.key = await readCertificate(keyFilePath, signal);
           } catch (err) {
+            signal?.throwIfAborted();
+            if ((err as NodeJS.ErrnoException)?.code === 'EBUSY') {
+              throw err;
+            }
             console.error('Error reading cert/key file', err);
             throw new Error('Error reading cert/key file' + err);
           }
@@ -273,8 +342,12 @@ const getCertsAndProxyConfig = async ({
           try {
             let pfxFilePath = interpolateString(clientCert?.pfxFilePath || '', interpolationOptions);
             pfxFilePath = path.isAbsolute(pfxFilePath) ? pfxFilePath : path.join(collectionPath, pfxFilePath);
-            httpsAgentRequestFields.pfx = fs.readFileSync(pfxFilePath);
+            httpsAgentRequestFields.pfx = await readCertificate(pfxFilePath, signal);
           } catch (err) {
+            signal?.throwIfAborted();
+            if ((err as NodeJS.ErrnoException)?.code === 'EBUSY') {
+              throw err;
+            }
             console.error('Error reading pfx file', err);
             throw new Error('Error reading pfx file' + err);
           }
@@ -282,41 +355,6 @@ const getCertsAndProxyConfig = async ({
         httpsAgentRequestFields.passphrase = interpolateString(clientCert.passphrase || '', interpolationOptions);
         break;
       }
-    }
-  }
-
-  // Proxy configuration
-  let proxyMode: 'off' | 'on' | 'system' = 'off';
-  let proxyConfig: ProxyConfig = {};
-
-  const collectionProxyConfig = get(brunoConfig, 'proxy', {}) as {
-    disabled?: boolean;
-    inherit?: boolean;
-    config?: ProxyConfig;
-  };
-
-  const collectionProxyDisabled = get(collectionProxyConfig, 'disabled', false);
-  const collectionProxyInherit = get(collectionProxyConfig, 'inherit', true);
-  const collectionProxyConfigData = get(collectionProxyConfig, 'config', collectionProxyConfig);
-
-  if (!collectionProxyDisabled && !collectionProxyInherit) {
-    // Use collection-specific proxy
-    proxyConfig = collectionProxyConfigData as ProxyConfig;
-    proxyMode = 'on';
-  } else if (!collectionProxyDisabled && collectionProxyInherit) {
-    // Inherit from global preferences
-    const globalProxy = preferencesUtil.getGlobalProxyConfig();
-    const globalDisabled = get(globalProxy, 'disabled', false);
-    const globalInherit = get(globalProxy, 'inherit', false);
-    const globalProxyConfigData = get(globalProxy, 'config', globalProxy);
-
-    if (!globalDisabled && !globalInherit) {
-      // Use global custom proxy
-      proxyConfig = globalProxyConfigData as ProxyConfig;
-      proxyMode = 'on';
-    } else if (!globalDisabled && globalInherit) {
-      // Use system proxy
-      proxyMode = 'system';
     }
   }
 

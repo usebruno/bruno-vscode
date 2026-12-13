@@ -5,6 +5,7 @@ import {
   cancelAuthorization,
   getOAuth2AuthorizationCode,
   getOAuth2ImplicitToken,
+  isAuthorizationInProgress,
   getStateWithEditorScheme
 } from './authorize-user-in-system-browser';
 
@@ -56,6 +57,46 @@ describe('browser authorization state round-trip', () => {
   afterEach(() => {
     cancelAuthorization();
     env.uriScheme = 'vscode';
+  });
+
+  it.each(['parse', 'open'] as const)('cleans up a synchronous browser failure (%s)', async (mode) => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, 'removeEventListener');
+    const parse = vi.spyOn(vscode.Uri, 'parse');
+    try {
+      const failure = () => { throw new Error('invalid URI'); };
+      if (mode === 'parse') {
+        parse.mockImplementationOnce(failure);
+      } else {
+        env.openExternal.mockImplementationOnce(failure);
+      }
+      await expect(getOAuth2AuthorizationCode({ ...baseOptions, signal: controller.signal }))
+        .rejects.toThrow('Failed to open authorization URL');
+      expect(isAuthorizationInProgress()).toBe(false);
+      expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      parse.mockRestore();
+      remove.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not let a stale browser rejection cancel a newer authorization', async () => {
+    const controller = new AbortController();
+    let rejectOpen!: (error: Error) => void;
+    env.openExternal.mockImplementationOnce(() => new Promise<boolean>((_, reject) => { rejectOpen = reject; }));
+    const old = getOAuth2AuthorizationCode({ ...baseOptions, signal: controller.signal });
+    const canceled = expect(old).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+    controller.abort();
+    await canceled;
+    const current = getOAuth2AuthorizationCode({ ...baseOptions, state: 'new-state' });
+    rejectOpen(new Error('late browser failure'));
+    await Promise.resolve();
+    expect(isAuthorizationInProgress()).toBe(true);
+    callback('code=the-code&state=new-state');
+    await expect(current).resolves.toMatchObject({ authorizationCode: 'the-code' });
   });
 
   it('sends unprefixed state and accepts the callback in VS Code', async () => {

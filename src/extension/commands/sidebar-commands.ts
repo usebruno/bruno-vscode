@@ -36,7 +36,7 @@ import { posixifyPath, sanitizeName, validateName } from '../utils/filesystem';
 import type { ImportFile } from '../utils/import';
 import { convertToBruno, getImportedCollectionName, isUnbundledCollectionRoot, readImportFile, writeCollection, IMPORT_SOURCE_LABELS } from '../utils/import';
 import { readCollectionZip, writeCollectionZip, type CollectionZip } from '../utils/import-zip';
-import { parseCollection, parseFolder, parseRequest } from '../utils/parse';
+import { parseCollection, parseFolder, parseRequest, preserveTimeoutForSerialization } from '../utils/parse';
 import { isMovable, shiftItem } from '../utils/reorder';
 
 import { Entity, NativeSidebarViewProvider, CollectionRoot, findCollectionConfig } from '../views/NativeSidebarViewProvider';
@@ -1454,7 +1454,7 @@ async function handlePaste(item: Entity | undefined, getTarget: GetTargetFn, set
   parsed.name = `${parsed.name || stem}${suffix}`;
   parsed.seq = await getNextSequenceNumber(parent.uri, format);
 
-  await writeText(dest, await stringifyRequest(parsed, { format }));
+  await writeText(dest, await stringifyRequest(preserveTimeoutForSerialization(parsed, format), { format }));
 }
 
 async function handleRename(item: Entity | undefined, getTarget: GetTargetFn) {

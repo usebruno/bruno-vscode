@@ -5,7 +5,8 @@ import isEqual from 'lodash/isEqual';
 import { sendToWebview, broadcastToAllWebviews } from '../ipc/handlers';
 import { setRuntimeVariables } from '../store/runtime-variables';
 import logsStore, { LogLevel } from '../store/logs';
-import { clearOauth2Credentials } from './oauth2';
+import { clearOauth2Credentials, oauth2Store, getStoredOauth2Credentials, hasPendingCredentialWrite, waitForCredentialPersistence } from './oauth2';
+import { stateManager } from '../webview/state-manager';
 import type { ScriptErrorContext } from '@bruno-types';
 
 const decomment = (script: string): string => {
@@ -14,6 +15,7 @@ const decomment = (script: string): string => {
 };
 
 interface ScriptContext {
+  signal?: AbortSignal;
   collectionUid: string;
   collectionPath: string;
   collectionName?: string;
@@ -65,8 +67,9 @@ interface ScriptError extends Error {
   };
 }
 
-const createConsoleLogHandler = (collectionUid: string, requestUid: string) => {
+const createConsoleLogHandler = (collectionUid: string, requestUid: string, signal?: AbortSignal) => {
   return (type: string, args: unknown[]) => {
+    if (signal?.aborted) return;
     sendToWebview('main:console-log', {
       type,
       args,
@@ -82,7 +85,7 @@ const emitScriptTestResults = (
   results: TestRunResult['results'] | undefined,
   context: ScriptContext
 ): void => {
-  if (!results?.length) return;
+  if (context.signal?.aborted || !results?.length) return;
 
   sendToWebview(channel, {
     results,
@@ -102,6 +105,8 @@ const emitScriptVariableUpdates = (
   context: ScriptContext,
   envVarsBefore?: Record<string, unknown>
 ): void => {
+  if (context.signal?.aborted) return;
+
   broadcastToAllWebviews('main:script-environment-update', {
     envVariables: result.envVariables,
     runtimeVariables: result.runtimeVariables,
@@ -144,9 +149,48 @@ export interface OAuth2CredentialRequest {
   oauth2CredentialVariables?: Record<string, unknown>;
 }
 
-const resetOauth2Credentials = (credentialIds: string[], request: OAuth2CredentialRequest, context: ScriptContext): void => {
-  for (const credentialsId of credentialIds) {
-    clearOauth2Credentials({ collectionUid: context.collectionUid, credentialsId });
+const resetOauth2Credentials = async (credentialIds: string[], request: OAuth2CredentialRequest, context: ScriptContext): Promise<string | undefined> => {
+  const { collectionUid } = context;
+  let failure: string | undefined;
+  for (const credentialsId of new Set(credentialIds)) {
+    // Finish reconciling a write already in flight, but never start another
+    // reset on behalf of a request the user has stopped.
+    if (context.signal?.aborted) break;
+    const before = oauth2Store.credentialUrls(collectionUid, credentialsId);
+    const saved = await clearOauth2Credentials({ collectionUid, credentialsId });
+    // A new grant may have been queued behind the reset. Reconcile only
+    // acknowledged state before notifying the editors.
+    const affected = new Set([...(before ?? []), ...(oauth2Store.credentialUrls(collectionUid, credentialsId) ?? [])]);
+    for (const url of affected) {
+      const key = { collectionUid, credentialsId, url };
+      while (hasPendingCredentialWrite(key)) {
+        await waitForCredentialPersistence(key);
+      }
+    }
+    const current = oauth2Store.credentialUrls(collectionUid, credentialsId);
+    if (!saved || !current) {
+      failure = 'Unable to clear OAuth2 credentials';
+    }
+    if (!current) {
+      continue;
+    }
+    // A grant issued during persistence belongs to a later version. Never
+    // send a wildcard clear when the host has replacement credentials.
+    const removed = current.size ? [...(before ?? [])].filter((url) => !current.has(url)) : [undefined];
+    for (const view of stateManager.collectionWebviews(collectionUid)) {
+      for (const url of removed) {
+        stateManager.sendTo(view, 'main:credentials-clear', { collectionUid, credentialsId, url });
+      }
+      // Retained URLs can now contain an independently issued replacement.
+      // Publish confirmed credentials without old request diagnostics.
+      for (const url of current) {
+        const key = { collectionUid, credentialsId, url };
+        const credentials = getStoredOauth2Credentials(key);
+        if (credentials) {
+          stateManager.sendTo(view, 'main:credentials-update', { ...key, credentials, credentialsRetained: false });
+        }
+      }
+    }
     if (request.oauth2Credentials?.credentialsId === credentialsId) {
       request.oauth2Credentials = null;
     }
@@ -157,8 +201,9 @@ const resetOauth2Credentials = (credentialIds: string[], request: OAuth2Credenti
         delete credentialVariables[key];
       }
     }
-    broadcastToAllWebviews('main:credentials-clear', { collectionUid: context.collectionUid, credentialsId });
   }
+
+  return failure;
 };
 
 export const runPreRequestScript = async (
@@ -179,7 +224,7 @@ export const runPreRequestScript = async (
       runtime: context.scriptingConfig?.runtime
     });
 
-    const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid);
+    const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid, context.signal);
 
     const result = await scriptRuntime.runRequestScript(
       decomment(script),
@@ -197,12 +242,13 @@ export const runPreRequestScript = async (
     );
 
     emitScriptVariableUpdates(result, context, envVarsBefore);
-    resetOauth2Credentials(result.oauth2CredentialsToReset ?? [], request, context);
+    const resetError = await resetOauth2Credentials(result.oauth2CredentialsToReset ?? [], request, context);
 
     emitScriptTestResults('main:pre-request-test-results', (result as any).results, context);
 
     return {
-      success: true,
+      success: !resetError,
+      ...(resetError && { error: resetError }),
       skipRequest: result.skipRequest,
       stopExecution: result.stopExecution,
       nextRequestName: result.nextRequestName,
@@ -315,7 +361,7 @@ export const runPostResponseScript = async (
       runtime: context.scriptingConfig?.runtime
     });
 
-    const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid);
+    const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid, context.signal);
 
     const result = await scriptRuntime.runResponseScript(
       decomment(script),
@@ -334,12 +380,13 @@ export const runPostResponseScript = async (
     );
 
     emitScriptVariableUpdates(result, context, envVarsBefore);
-    resetOauth2Credentials(result.oauth2CredentialsToReset ?? [], request, context);
+    const resetError = await resetOauth2Credentials(result.oauth2CredentialsToReset ?? [], request, context);
 
     emitScriptTestResults('main:post-response-test-results', (result as any).results, context);
 
     return {
-      success: true,
+      success: !resetError,
+      ...(resetError && { error: resetError }),
       stopExecution: result.stopExecution,
       nextRequestName: result.nextRequestName,
       envVariables: result.envVariables,
@@ -381,7 +428,7 @@ export const runTests = async (
       runtime: context.scriptingConfig?.runtime
     });
 
-    const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid);
+    const onConsoleLog = createConsoleLogHandler(context.collectionUid, context.requestUid, context.signal);
 
     const result = await testRuntime.runTests(
       decomment(testsScript),
@@ -399,6 +446,7 @@ export const runTests = async (
       context.collectionName
     );
 
+    if (context.signal?.aborted) return { success: false, results: [] };
     emitScriptVariableUpdates(result, context, envVarsBefore);
 
     sendToWebview('main:test-results', {
@@ -414,6 +462,7 @@ export const runTests = async (
       stopExecution: result.stopExecution
     };
   } catch (error) {
+    if (context.signal?.aborted) return { success: false, results: [] };
     const err = error as ScriptError;
     if (err.partialResults) {
       emitScriptVariableUpdates(err.partialResults, context, envVarsBefore);

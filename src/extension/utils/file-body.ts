@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { withLocalReadSlot } from '../ipc/network/request-lifecycle';
 
 export interface FileBodyEntry {
   filePath?: string | null;
@@ -27,7 +28,8 @@ export const getSelectedFileBodyEntry = (files: FileBodyEntry[] | null | undefin
  */
 export const readFileBody = async (
   files: FileBodyEntry[] | null | undefined,
-  collectionPath: string
+  collectionPath: string,
+  signal?: AbortSignal
 ): Promise<FileBody | null> => {
   const entry = getSelectedFileBodyEntry(files);
   if (!entry) {
@@ -37,13 +39,24 @@ export const readFileBody = async (
   const filePath = (entry.filePath as string).trim();
   const resolvedPath = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(collectionPath, filePath);
 
-  const stats = await fs.promises.stat(resolvedPath).catch((): null => null);
-  if (!stats?.isFile()) {
-    throw new Error(`File not found for request body: ${filePath}`);
-  }
+  signal?.throwIfAborted();
 
-  return {
-    data: await fs.promises.readFile(resolvedPath),
-    contentType: (entry.contentType || '').trim() || DEFAULT_FILE_BODY_CONTENT_TYPE
-  };
+  return withLocalReadSlot(async () => {
+    const stats = await fs.promises.stat(resolvedPath).catch((error: NodeJS.ErrnoException): null => {
+      if (error.code === 'EBUSY') {
+        throw error;
+      }
+
+      return null;
+    });
+    signal?.throwIfAborted();
+    if (!stats?.isFile()) {
+      throw new Error(`File not found for request body: ${filePath}`);
+    }
+
+    return {
+      data: await fs.promises.readFile(resolvedPath, { signal }),
+      contentType: (entry.contentType || '').trim() || DEFAULT_FILE_BODY_CONTENT_TYPE
+    };
+  });
 };

@@ -1,3 +1,7 @@
+import type { Webview } from 'vscode';
+import { CanceledError } from 'axios';
+import { waitForProxyResolution } from './request-lifecycle';
+import { stateManager } from '../../webview/state-manager';
 import { registerHandler } from '../handlers';
 import {
   getOAuth2TokenUsingClientCredentials,
@@ -6,7 +10,12 @@ import {
   getOAuth2TokenUsingImplicitGrant,
   refreshOauth2Token,
   clearOauth2Credentials,
+  oauth2Store,
   getStoredOauth2Credentials,
+  waitForRequestCredential,
+  waitForCredentialPersistence,
+  hasPendingCredentialWrite,
+  hasFailedCredentialWrite,
   isTokenExpired,
   placeOAuth2Token,
   OAuth2TokenResult,
@@ -17,7 +26,7 @@ import { getProcessEnvVars } from '../../store/process-env';
 import { isAuthorizationInProgress, cancelAuthorization } from './authorize-user-in-system-browser';
 import { interpolate } from '@usebruno/common';
 import { cloneDeep } from 'lodash';
-import type { OAuth2 } from '@bruno-types/common/auth';
+import type { OAuth2, OAuth2CredentialsUpdate } from '@bruno-types/common/auth';
 
 export interface OAuth2VariableContext {
   envVars?: Record<string, unknown>;
@@ -35,7 +44,8 @@ interface FetchOAuth2Payload {
 const resolveCertsAndProxyConfigFromPayload = (
   { request, collection }: FetchOAuth2Payload,
   collectionUid: string
-): ResolveCertsAndProxyConfig => (url) => getCertsAndProxyConfig({
+): ResolveCertsAndProxyConfig => (url, signal) => getCertsAndProxyConfig({
+  signal,
   collectionUid,
   collection: { promptVariables: request.promptVariables as Record<string, string> | undefined },
   request: { url },
@@ -45,6 +55,49 @@ const resolveCertsAndProxyConfigFromPayload = (
   collectionPath: (collection as { pathname?: string }).pathname || '',
   globalEnvironmentVariables: (request.globalEnvironmentVariables as Record<string, unknown>) || {}
 });
+
+// A request can finish after a manual fetch or clear. Publish the current
+// stored state to this collection, keeping exchange details on the origin.
+const reconcileOAuth2Update = async (origin: Webview | null, update: OAuth2CredentialsUpdate, signal?: AbortSignal): Promise<void> => {
+  const { collectionUid, itemUid, folderUid, url, credentialsId, error, debugInfo, runnerExecutionId } = update;
+  const key = { collectionUid, url, credentialsId };
+  const changed = update.credentialsRetained === false || (update.credentials && !update.credentialsRetained);
+  if (!changed && !debugInfo && !error) {
+    return;
+  }
+  while (changed && hasPendingCredentialWrite(key)) {
+    await waitForCredentialPersistence(key);
+  }
+  const current = changed ? getStoredOauth2Credentials(key) : null;
+  // A quarantined credential is masked, not proof of revocation.
+  const credentialsRetained = !current && (hasFailedCredentialWrite(key) || update.credentialsRetained !== false);
+  for (const view of stateManager.collectionWebviews(collectionUid)) {
+    if (view !== origin && credentialsRetained) {
+      continue;
+    }
+    const payload: OAuth2CredentialsUpdate = {
+      ...key, itemUid, folderUid: folderUid ?? null, credentialsRetained,
+      ...(!credentialsRetained && { credentials: current }),
+      ...(view === origin && !signal?.aborted && { error, debugInfo, ...(runnerExecutionId && { runnerExecutionId }) })
+    };
+    stateManager.sendTo(view, 'main:credentials-update', payload);
+  }
+};
+
+// The shared reconciliation owns persistence; a request owns only its wait.
+// Even when a stopped request returns, editors receive the acknowledged state.
+export const publishOAuth2Update = (origin: Webview | null, update: OAuth2CredentialsUpdate, signal?: AbortSignal): Promise<void> => {
+  const publication = reconcileOAuth2Update(origin, update, signal);
+  if (!signal) {
+    return publication;
+  }
+  return waitForProxyResolution(() => publication, signal).catch((error) => {
+    if (!signal.aborted) {
+      throw error;
+    }
+    void publication.catch(() => console.error('Unable to reconcile OAuth2 credential state'));
+  });
+};
 
 export function registerOAuth2Handlers(): void {
   // Fetch credentials (all grant types)
@@ -95,7 +148,15 @@ export function registerOAuth2Handlers(): void {
   // Clear cached credentials
   registerHandler('clear-oauth2-cache', async (args) => {
     const [collectionUid, url, credentialsId] = args as [string, string, string];
-    clearOauth2Credentials({ collectionUid, url, credentialsId });
+    if (!await clearOauth2Credentials({ collectionUid, url, credentialsId })) {
+      if (oauth2Store.credentialUrls(collectionUid, credentialsId)?.has(url) === false) {
+        for (const view of stateManager.collectionWebviews(collectionUid)) {
+          stateManager.sendTo(view, 'main:credentials-clear', { collectionUid, url, credentialsId });
+        }
+      }
+      throw new Error('Unable to clear OAuth2 credentials');
+    }
+    await publishOAuth2Update(null, { collectionUid, url, credentialsId, credentials: null, credentialsRetained: false });
   });
 
   // Check if browser authorization is in progress
@@ -230,8 +291,10 @@ export async function applyOAuth2ToRequest(
   request: Record<string, unknown>,
   collectionUid: string,
   variableContext?: OAuth2VariableContext,
-  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig
+  resolveCertsAndProxyConfig?: ResolveCertsAndProxyConfig,
+  signal?: AbortSignal
 ): Promise<void> {
+  if (signal?.aborted) throw new CanceledError();
   const auth = request.auth as { mode?: string; oauth2?: OAuth2 } | undefined;
   const oauth2Raw = (request.oauth2 as OAuth2 | undefined) || auth?.oauth2;
   if (!oauth2Raw) return;
@@ -258,12 +321,41 @@ export async function applyOAuth2ToRequest(
   const effectiveCredentialsId = credentialsId || 'default';
 
   if (!grantType) return;
-  // For implicit flow, url may be empty (uses authorizationUrl instead)
-  if (!url && grantType !== 'implicit') return;
-
   let result: OAuth2TokenResult | null = null;
+  // The operation honors cancellation during preparation and browser auth.
+  // A started token exchange owns its bounded completion and storage guards.
+  const acquire = async (start: () => Promise<OAuth2TokenResult>): Promise<OAuth2TokenResult> => {
+    if (signal?.aborted) {
+      throw new CanceledError();
+    }
+    const operation = start();
+    try {
+      return await waitForProxyResolution(() => operation, signal);
+    } catch (error) {
+      if (signal?.aborted) {
+        void operation.then((settled) => publishOAuth2Update(null, settled))
+          .catch(() => { /* A cancelled exchange may reject before dispatch. */ });
+      }
+      throw error;
+    }
+  };
 
-  if (grantType === 'client_credentials' || grantType === 'password') {
+  const key = { collectionUid, url: grantType === 'implicit' ? oauth2.authorizationUrl || '' : url, credentialsId: effectiveCredentialsId };
+  let cleared = false;
+  while (hasPendingCredentialWrite(key)) {
+    if (await waitForRequestCredential(key, signal) === 'cleared') {
+      cleared = true;
+      break;
+    }
+  }
+  // A missing URL is a configuration diagnostic, not a credential revocation.
+  if (!url && grantType !== 'implicit') {
+    result = { collectionUid, url, credentialsId: effectiveCredentialsId, credentials: null,
+      credentialsRetained: true, error: 'Access Token URL is required for OAuth2' };
+  } else if (cleared || hasFailedCredentialWrite(key)) {
+    result = { ...key, credentials: null, credentialsRetained: true,
+      error: cleared ? 'OAuth2 credentials changed during token exchange' : 'Unable to save OAuth2 credentials' };
+  } else if (grantType === 'client_credentials' || grantType === 'password') {
     const stored = getStoredOauth2Credentials({ collectionUid, url, credentialsId: effectiveCredentialsId });
 
     if (stored && !isTokenExpired(stored)) {
@@ -274,9 +366,9 @@ export async function applyOAuth2ToRequest(
 
     // Expired or missing — delegate to grant type function (handles auto-refresh/auto-fetch)
     if (grantType === 'client_credentials') {
-      result = await getOAuth2TokenUsingClientCredentials({ request: interpolatedRequest, collectionUid, resolveCertsAndProxyConfig });
+      result = await acquire(() => getOAuth2TokenUsingClientCredentials({ request: interpolatedRequest, collectionUid, resolveCertsAndProxyConfig, signal }));
     } else {
-      result = await getOAuth2TokenUsingPasswordCredentials({ request: interpolatedRequest, collectionUid, resolveCertsAndProxyConfig });
+      result = await acquire(() => getOAuth2TokenUsingPasswordCredentials({ request: interpolatedRequest, collectionUid, resolveCertsAndProxyConfig, signal }));
     }
   } else if (grantType === 'authorization_code' || grantType === 'implicit') {
     const storedUrl = grantType === 'implicit' ? (oauth2.authorizationUrl || '') : url;
@@ -291,9 +383,9 @@ export async function applyOAuth2ToRequest(
     // Auto-fetch for browser flows when autoFetchToken is true
     if (autoFetchToken) {
       if (grantType === 'authorization_code') {
-        result = await getOAuth2TokenUsingAuthorizationCode({ request: interpolatedRequest, collectionUid, resolveCertsAndProxyConfig });
+        result = await acquire(() => getOAuth2TokenUsingAuthorizationCode({ request: interpolatedRequest, collectionUid, resolveCertsAndProxyConfig, signal }));
       } else {
-        result = await getOAuth2TokenUsingImplicitGrant({ request: interpolatedRequest, collectionUid });
+        result = await acquire(() => getOAuth2TokenUsingImplicitGrant({ request: interpolatedRequest, collectionUid, signal }));
       }
     } else if (stored) {
       // Return expired token if autoFetchToken is disabled
@@ -305,20 +397,26 @@ export async function applyOAuth2ToRequest(
     }
   }
 
+  if (signal?.aborted) {
+    if (result) {
+      void publishOAuth2Update(null, result).catch(() => console.error('Unable to reconcile OAuth2 credential state'));
+    }
+    throw new CanceledError();
+  }
   // Place token and populate credential variables for script access
   if (result?.credentials) {
     placeOAuth2Token(request as { headers?: Record<string, string>; url?: string }, result.credentials, oauth2);
     populateOAuth2CredentialVariables(request, effectiveCredentialsId, result.credentials);
+  }
 
-    // Store oauth2Credentials on request for UI to read back
+  // Report failed exchanges independently of whether a token can be placed.
+  if (result) {
     const existingOauth2Creds = request.oauth2Credentials as { folderUid?: string } | undefined;
-    request.oauth2Credentials = {
-      credentials: result.credentials,
-      url: result.url,
-      collectionUid,
+    const update: OAuth2CredentialsUpdate = {
+      ...result,
       credentialsId: effectiveCredentialsId,
-      debugInfo: result.debugInfo,
       folderUid: existingOauth2Creds?.folderUid
     };
+    request.oauth2Credentials = update;
   }
 }

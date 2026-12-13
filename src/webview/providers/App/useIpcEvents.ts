@@ -1,3 +1,5 @@
+import type { SystemProxyEnvVariables } from '@bruno-types/app/preferences';
+import type { OAuth2CredentialsUpdate } from '@bruno-types/common/auth';
 import { useEffect } from 'react';
 import {
   updateCookies,
@@ -419,7 +421,7 @@ const useIpcEvents = () => {
     });
 
     const removeSystemProxyEnvUpdatesListener = ipcRenderer.on('main:load-system-proxy-env', (val: unknown) => {
-      dispatch(updateSystemProxyEnvVariables(val as Record<string, string>));
+      dispatch(updateSystemProxyEnvVariables(val as SystemProxyEnvVariables));
     });
 
     const removeCookieUpdateListener = ipcRenderer.on('main:cookies-update', (val: unknown) => {
@@ -472,19 +474,22 @@ const useIpcEvents = () => {
     });
 
     const removeCollectionOauth2CredentialsClearListener = ipcRenderer.on('main:credentials-clear', (val: unknown) => {
-      dispatch(collectionClearOauth2Credentials(val as { collectionUid: string; credentialsId: string }));
+      dispatch(collectionClearOauth2Credentials(val as { collectionUid: string; credentialsId: string; url?: string }));
     });
 
     const removeCollectionOauth2CredentialsUpdatesListener = ipcRenderer.on('main:credentials-update', (val: unknown) => {
-      const credData = val as Partial<CollectionAddOauth2CredentialsByUrlPayload>;
+      const credData = val as Partial<OAuth2CredentialsUpdate>;
       const payload: CollectionAddOauth2CredentialsByUrlPayload = {
         collectionUid: credData.collectionUid || '',
         itemUid: credData.itemUid || null,
         folderUid: credData.folderUid || null,
         url: credData.url || '',
         credentialsId: credData.credentialsId || 'credentials',
-        credentials: credData.credentials || {},
-        debugInfo: credData.debugInfo
+        credentials: credData.credentials ?? null,
+        credentialsRetained: credData.credentialsRetained ?? (credData.credentials === undefined || (Boolean(credData.error) && !credData.credentials)),
+        error: credData.error,
+        debugInfo: credData.debugInfo,
+        runnerExecutionId: credData.runnerExecutionId
       };
       dispatch(collectionAddOauth2CredentialsByUrl(payload));
     });

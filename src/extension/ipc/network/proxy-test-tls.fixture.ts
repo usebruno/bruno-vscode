@@ -1,0 +1,39 @@
+// Public, self-signed loopback certificate and test-only private key.
+// Fixed validity: 2020-01-01 through 2099-12-31. Never use outside tests.
+export const proxyTestTls = {
+  key: `-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgTou4Gct0/pdzoZzM
+n7rqD2N/LAUyy511ow197p48ZOGhRANCAASS4yyS2XDb/7SmMr57/SfrbFk//SAK
+2VcqZ5BXXvFVLUqZU+QZq0f2yaw3Ko1TCSWILt9zuykZpdUfJ3H1oUBQ
+-----END PRIVATE KEY-----`,
+  cert: `-----BEGIN CERTIFICATE-----
+MIIBcTCCARigAwIBAgIBATAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlsb2NhbGhv
+c3QwIBcNMjAwMTAxMDAwMDAwWhgPMjA5OTEyMzEwMDAwMDBaMBQxEjAQBgNVBAMM
+CWxvY2FsaG9zdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJLjLJLZcNv/tKYy
+vnv9J+tsWT/9IArZVypnkFde8VUtSplT5BmrR/bJrDcqjVMJJYgu33O7KRml1R8n
+cfWhQFCjWTBXMCwGA1UdEQQlMCOCCWxvY2FsaG9zdIcEfwAAAYcQAAAAAAAAAAAA
+AAAAAAAAATASBgNVHRMBAf8ECDAGAQH/AgEAMBMGA1UdJQQMMAoGCCsGAQUFBwMB
+MAoGCCqGSM49BAMCA0cAMEQCIH6IBFJ/1Z6cQakrvvSEr7VaA6xbrNNTxGBEYIFs
+tvrHAiA8LIsMLOE5tfGQCYHRwWKUf+9f6xDy2Y4Sh4XxLSpKjw==
+-----END CERTIFICATE-----`
+};
+
+// The destination certificate intentionally has no SAN for the loopback proxy.
+// Use only for tests; validity is fixed so test runs are independent of generation time.
+export const destinationTestTls = {
+  key: `-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgq6jXFvbk0fPFwxKO
+kd0zFV1IAj6XPyYSap53IMA24WmhRANCAARCwmX+jTcw/cNSCXDnHCJfru9LT7/k
+tlrbyHreS4W9RMaDZNWqBat0wSUmzuD8GDZSLlQ6gncZKvobywMZ2Iiw
+-----END PRIVATE KEY-----`,
+  cert: `-----BEGIN CERTIFICATE-----
+MIIBeDCCAR2gAwIBAgIUV/FYt7V/2nDSnXHNMjHAZPB/aZMwCgYIKoZIzj0EAwIw
+HjEcMBoGA1UEAwwTb3JpZ2luLmV4YW1wbGUudGVzdDAeFw0yMDAxMDEwMDAwMDBa
+Fw00MDAxMDEwMDAwMDBaMB4xHDAaBgNVBAMME29yaWdpbi5leGFtcGxlLnRlc3Qw
+WTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARCwmX+jTcw/cNSCXDnHCJfru9LT7/k
+tlrbyHreS4W9RMaDZNWqBat0wSUmzuD8GDZSLlQ6gncZKvobywMZ2IiwozkwNzAk
+BgNVHREEHTAbhwTAAAIKghNvcmlnaW4uZXhhbXBsZS50ZXN0MA8GA1UdEwEB/wQF
+MAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIhANb20Svmo+FmNafjP5EDaiT3i2mGXhgN
+eRsHkwp7i0xoAiEA+5RXo6jwFk9w3KZQvluyU6VBh7/nkr+pUCylwXP1PuE=
+-----END CERTIFICATE-----`
+};

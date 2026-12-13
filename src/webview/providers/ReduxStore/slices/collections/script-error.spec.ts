@@ -176,3 +176,45 @@ describe('script execution events record the failing phase', () => {
     expect(item.status).toBe('error');
   });
 });
+
+describe('runner cancellation', () => {
+  test.each(['queued', 'running'])('finishes a %s item without changing earlier results', (status) => {
+    const state = makeState();
+    const previous = ['completed', 'error', 'skipped'].map((status) => ({ uid: 'req-1', status }));
+    state.collections[0].runnerResult = {
+      info: { cancelTokenUid: 'run' }, items: [...previous, { uid: 'req-1', status }]
+    };
+    const result = collectionsReducer(state, runFolderEvent({
+      collectionUid: 'col-1', type: 'testrun-ended', cancelTokenUid: 'run', cancelled: true
+    }));
+    expect(result.collections[0].runnerResult.items).toEqual([...previous, { uid: 'req-1', status: 'cancelled' }]);
+  });
+
+  test('ignores stale cancellation and progress events after a retry', () => {
+    const state = makeState();
+    state.collections[0].runnerResult = {
+      info: { cancelTokenUid: 'retry', status: 'started' }, items: [{ uid: 'req-1', status: 'queued' }]
+    };
+    for (const type of ['request-sent', 'testrun-ended'] as const) {
+      expect(collectionsReducer(state, runFolderEvent({
+        collectionUid: 'col-1', itemUid: 'req-1', type, cancelTokenUid: 'old', cancelled: true
+      }))).toBe(state);
+    }
+  });
+});
+
+test.each([true, false])('a received response stays available when the test phase ends (cancelled=%s)', (cancelled) => {
+  const base = { collectionUid: 'col-1', itemUid: 'req-1', cancelTokenUid: 'run' };
+  let state = makeState();
+  for (const type of ['testrun-started', 'request-queued', 'request-sent', 'response-received'] as const) {
+    state = collectionsReducer(state, runFolderEvent({ ...base, type, responseReceived: { status: 200 } }));
+  }
+  expect(state.collections[0].runnerResult.items[0].status).toBe('running');
+  if (!cancelled) {
+    state = collectionsReducer(state, runFolderEvent({ ...base, type: 'test-results', testResults: [] }));
+  }
+  state = collectionsReducer(state, runFolderEvent({ ...base, type: 'testrun-ended', cancelled }));
+  expect(state.collections[0].runnerResult.items[0]).toMatchObject({
+    status: cancelled ? 'cancelled' : 'completed', responseReceived: { status: 200 }
+  });
+});

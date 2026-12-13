@@ -6,6 +6,7 @@ import path from 'path';
 import { registerHandler, sendToWebview } from '../handlers';
 import { interpolateVars } from './interpolate-vars';
 import { getEnvVars, getTreePathFromCollectionToItem, mergeHeaders, mergeScripts, mergeVars, mergeAuth } from '../../utils/collection';
+import { waitForRequestRead } from './request-lifecycle';
 import { getCertsAndProxyConfig } from './cert-utils';
 import { getPreferences } from '../../store/preferences';
 import { getRuntimeVariables } from '../../store/runtime-variables';
@@ -229,6 +230,7 @@ const registerGrpcEventHandlers = (): void => {
   const sendEvent = createSendEvent();
   grpcClient = new GrpcClient(sendEvent);
 
+  const pendingStarts = new Map<string, AbortController>();
   registerHandler('grpc:start-connection', async (args) => {
     const [params] = args as [{
       request: GrpcRequestItem;
@@ -240,6 +242,9 @@ const registerGrpcEventHandlers = (): void => {
     const { request, collection, environment } = params;
     const runtimeVariables = getRuntimeVariables(collection.uid);
 
+    pendingStarts.get(request.uid)?.abort();
+    const start = new AbortController();
+    pendingStarts.set(request.uid, start);
     try {
       const requestCopy = cloneDeep(request);
       const preparedRequest = await prepareGrpcRequest(requestCopy, collection, environment, runtimeVariables);
@@ -249,7 +254,8 @@ const registerGrpcEventHandlers = (): void => {
         preparedRequest.url = `http://${preparedRequest.url}`;
       }
 
-      const certsAndProxyConfig = await getCertsAndProxyConfig({
+      const certsAndProxyConfig = await waitForRequestRead((signal) => getCertsAndProxyConfig({
+        signal,
         collectionUid: collection.uid,
         collection: collection as never,
         request: preparedRequest as never,
@@ -258,7 +264,7 @@ const registerGrpcEventHandlers = (): void => {
         processEnvVars: preparedRequest.processEnvVars,
         collectionPath: collection.pathname,
         globalEnvironmentVariables: collection.globalEnvironmentVariables
-      });
+      }), start.signal);
 
       await configureRequest(
         preparedRequest,
@@ -271,6 +277,7 @@ const registerGrpcEventHandlers = (): void => {
         certsAndProxyConfig
       );
 
+      start.signal.throwIfAborted();
       const { httpsAgentRequestFields } = certsAndProxyConfig;
 
       const verifyOptions = {
@@ -304,10 +311,16 @@ const registerGrpcEventHandlers = (): void => {
         verifyOptions
       });
 
+      if (start.signal.aborted) {
+        return { success: false };
+      }
       sendEvent('grpc:request', preparedRequest.uid, collection.uid, requestSent);
 
       return { success: true };
     } catch (error) {
+      if (start.signal.aborted) {
+        return { success: false };
+      }
       console.error('Error starting gRPC connection:', error);
       if (error instanceof Error) {
         sendEvent('grpc:error', request.uid, collection.uid, { error: error.message });
@@ -315,6 +328,10 @@ const registerGrpcEventHandlers = (): void => {
       }
       sendEvent('grpc:error', request.uid, collection.uid, { error: String(error) });
       return { success: false, error: String(error) };
+    } finally {
+      if (pendingStarts.get(request.uid) === start) {
+        pendingStarts.delete(request.uid);
+      }
     }
   });
 
@@ -366,6 +383,7 @@ const registerGrpcEventHandlers = (): void => {
       if (!requestId) {
         throw new Error('Request ID is required');
       }
+      pendingStarts.get(requestId)?.abort();
       grpcClient?.cancel(requestId);
       return { success: true };
     } catch (error) {

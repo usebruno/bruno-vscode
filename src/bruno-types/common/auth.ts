@@ -81,6 +81,25 @@ export interface OAuth2 {
   additionalParameters?: OAuthAdditionalParameters | null;
 }
 
+export interface OAuth2TokenResult {
+  collectionUid: string;
+  url: string;
+  credentials: Record<string, unknown> | null;
+  credentialsId: string;
+  error?: string;
+  credentialsRetained?: boolean;
+  debugInfo?: { data: unknown[] };
+}
+
+/** Shared host-to-webview OAuth2 update; an omitted credential is diagnostic-only. */
+export type OAuth2CredentialsUpdate = Omit<OAuth2TokenResult, 'credentials'> & {
+  credentials?: OAuth2TokenResult['credentials'];
+  itemUid?: string | null;
+  folderUid?: string | null;
+  /** Only the initiating runner receives execution-scoped diagnostics. */
+  runnerExecutionId?: string;
+};
+
 export type AuthMode =
   | 'inherit'
   | 'none'

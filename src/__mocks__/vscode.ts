@@ -3,18 +3,31 @@
  * Stubs out VS Code APIs that extension code imports.
  */
 import { vi } from 'vitest';
+import { join, posix } from 'path';
 
 export const Uri = {
-  parse: (value: string) => ({
-    scheme: 'https',
-    authority: '',
-    path: value,
-    query: '',
-    fragment: '',
-    fsPath: value,
-    with: () => Uri.parse(value),
-    toString: () => value
-  }),
+  joinPath: (base: import('vscode').Uri, ...parts: string[]) => base.scheme === 'file'
+    ? Uri.file(join(base.fsPath, ...parts))
+    : base.with({ path: posix.join(base.path, ...parts) }),
+  parse: (value: string) => {
+    const url = new URL(value);
+
+    return {
+      scheme: url.protocol.slice(0, -1),
+      authority: url.host,
+      path: url.pathname,
+      query: url.search.slice(1),
+      fragment: url.hash.slice(1),
+      fsPath: url.pathname,
+      with: ({ path = url.pathname } = {}) => {
+        const next = new URL(url);
+        next.pathname = path;
+
+        return Uri.parse(next.href);
+      },
+      toString: () => value
+    };
+  },
   file: (path: string) => ({
     scheme: 'file',
     authority: '',

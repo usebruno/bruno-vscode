@@ -1,31 +1,17 @@
+import { isValidProxyHostname } from '../../utils/proxy-hostname';
 import * as Yup from 'yup';
 import * as vscode from 'vscode';
 import { get, merge } from 'lodash';
+import type { ProxyConfig as SharedProxyConfig, ProxyAuthConfig, ProxyPreferences } from '@bruno-types/app/preferences';
 
 /**
  * The preferences are stored in VS Code's globalState.
  * This replaces electron-store for VS Code extension.
  */
 
-interface ProxyAuth {
-  username: string;
-  password: string;
-  disabled?: boolean;
-}
-
-interface ProxyConfig {
-  protocol: 'http' | 'https' | 'socks4' | 'socks5';
-  hostname: string;
-  port: number | null;
-  auth: ProxyAuth;
-  bypassProxy: string;
-}
-
-interface Proxy {
-  disabled?: boolean;
-  inherit: boolean;
-  config: ProxyConfig;
-}
+type ProxyAuth = Required<Pick<ProxyAuthConfig, 'username' | 'password'>> & Pick<ProxyAuthConfig, 'disabled'>;
+type ProxyConfig = Required<Omit<SharedProxyConfig, 'auth'>> & { auth: ProxyAuth };
+type Proxy = Required<Pick<ProxyPreferences, 'inherit'>> & Pick<ProxyPreferences, 'disabled'> & { config: ProxyConfig };
 
 interface Preferences {
   request: {
@@ -150,6 +136,11 @@ const preferencesSchema = Yup.object().shape({
         password: Yup.string().max(1024)
       }).optional(),
       bypassProxy: Yup.string().optional().max(1024)
+    }).when(['disabled', 'inherit'], {
+      is: (disabled: boolean, inherit: boolean) => !disabled && !inherit,
+      then: (schema) => schema.shape({
+        hostname: Yup.string().max(1024).test('hostname', 'Specify a valid proxy hostname', isValidProxyHostname)
+      })
     }).required()
   }),
   layout: Yup.object({
@@ -257,14 +248,6 @@ export const preferencesUtil = {
   },
   getResponsePaneOrientation: (): 'horizontal' | 'vertical' => {
     return get(getPreferences(), 'layout.responsePaneOrientation', 'horizontal');
-  },
-  getSystemProxyEnvVariables: (): { http_proxy?: string; https_proxy?: string; no_proxy?: string } => {
-    const { http_proxy, HTTP_PROXY, https_proxy, HTTPS_PROXY, no_proxy, NO_PROXY } = process.env;
-    return {
-      http_proxy: http_proxy || HTTP_PROXY,
-      https_proxy: https_proxy || HTTPS_PROXY,
-      no_proxy: no_proxy || NO_PROXY
-    };
   },
   isBetaFeatureEnabled: (featureName: string): boolean => {
     return get(getPreferences(), `beta.${featureName}`, false);

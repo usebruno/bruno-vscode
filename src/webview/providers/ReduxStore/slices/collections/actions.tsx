@@ -1,3 +1,4 @@
+import { isValidProxyHostname } from '../../../../../utils/proxy-hostname';
 import React from 'react';
 import { collectionSchema, environmentSchema, itemSchema } from '@usebruno/schema';
 import { extractPromptVariables, getDataTypeFromValue } from '@usebruno/common/utils';
@@ -10,6 +11,8 @@ import set from 'lodash/set';
 import trim from 'lodash/trim';
 import type { RootState, AppDispatch } from 'providers/ReduxStore/index';
 import type { AppCollection, AppItem, DotEnvVariable, RequestSent } from '@bruno-types';
+import type { OAuth2TokenResult } from '@bruno-types/common/auth';
+import { isCollectionProxyPortValid } from 'components/Preferences/ProxySettings/proxy-port-schema';
 import { variableNameRegex } from 'utils/common/regex';
 
 /** Redux thunk action creator type */
@@ -2533,13 +2536,19 @@ export const browseFiles = (filters: any, properties: any) => (_dispatch: any, _
   });
 };
 
+class ProxyValidationError extends Error {
+  constructor(message: string, readonly toastId: string) {
+    super(message);
+  }
+}
+
 export const saveCollectionSettings = (collectionUid: any, brunoConfig: Record<string, unknown> | null = null, silent = false) => (dispatch: any, getState: any) => {
   const state = getState();
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
 
-  return new Promise((resolve, reject) => {
+  const save = async () => {
     if (!collection) {
-      return reject(new Error('Collection not found'));
+      throw new Error('Collection not found');
     }
 
     const collectionCopy = safeCloneCollection(collection);
@@ -2548,38 +2557,46 @@ export const saveCollectionSettings = (collectionUid: any, brunoConfig: Record<s
     const { ipcRenderer } = window;
 
     const brunoConfigToSave = brunoConfig || (collectionCopy.draft && collectionCopy.draft.brunoConfig);
+    const proxy = get(brunoConfigToSave, 'proxy');
+    if (proxy?.inherit === false && !proxy.disabled && !isValidProxyHostname(proxy.config?.hostname)) {
+      throw new ProxyValidationError('Specify a valid proxy hostname', 'invalid-collection-proxy-hostname');
+    }
+    if (!isCollectionProxyPortValid(proxy)) {
+      throw new ProxyValidationError('Specify port between 1 and 65535', 'invalid-collection-proxy-port');
+    }
 
-    const save = async () => {
-      if (isYmlCollection(collectionCopy)) {
-        await ipcRenderer.invoke(
-          'renderer:save-collection-root',
-          collectionCopy.pathname,
-          collectionRootToSave,
-          brunoConfigToSave || collectionCopy.brunoConfig
-        );
-        return;
-      }
-
+    if (isYmlCollection(collectionCopy)) {
+      await ipcRenderer.invoke(
+        'renderer:save-collection-root',
+        collectionCopy.pathname,
+        collectionRootToSave,
+        brunoConfigToSave || collectionCopy.brunoConfig
+      );
+    } else {
       await ipcRenderer.invoke('renderer:save-collection-root', collectionCopy.pathname, collectionRootToSave, collectionCopy.brunoConfig);
 
       if (brunoConfigToSave) {
         await ipcRenderer.invoke('renderer:update-bruno-config', brunoConfigToSave, collectionCopy.pathname, collectionRootToSave);
       }
-    };
+    }
+    if (!silent) {
+      toast.success('Collection Settings saved successfully');
+    }
+    dispatch(saveCollectionDraft({ collectionUid }));
+  };
 
-    save()
-      .then(() => {
-        if (!silent) {
-          toast.success('Collection Settings saved successfully');
-        }
-        dispatch(saveCollectionDraft({ collectionUid }));
-      })
-      .then(resolve)
-      .catch((err) => {
-        toast.error('Failed to save collection settings!');
-        reject(err);
-      });
+  // Save buttons may ignore the dispatch result. Report failures once here
+  // and return the original promise so awaiting callers still see rejection.
+  const pending = save();
+  void pending.catch((error) => {
+    if (error instanceof ProxyValidationError) {
+      toast.error(error.message, { id: error.toastId });
+    } else {
+      toast.error('Failed to save collection settings!');
+    }
   });
+
+  return pending;
 };
 
 export const updateBrunoConfig = (brunoConfig: any, collectionUid: any) => (dispatch: any, getState: any) => {
@@ -2852,15 +2869,7 @@ interface FetchOauth2CredentialsPayload {
   folderUid?: string | null;
 }
 
-interface OAuth2TokenResponse {
-  credentials: Record<string, unknown>;
-  url: string;
-  collectionUid: string;
-  credentialsId: string;
-  debugInfo?: { data: unknown[] };
-}
-
-export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): ThunkAction<Promise<Record<string, unknown>>> => async (dispatch, getState) => {
+export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): ThunkAction<Promise<Record<string, unknown> | null>> => async (dispatch, getState) => {
   const { request, collection, itemUid, folderUid } = payload;
   const state = getState();
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
@@ -2882,10 +2891,12 @@ export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): 
   return new Promise((resolve, reject) => {
     window.ipcRenderer
       .invoke('renderer:fetch-oauth2-credentials', { itemUid, request, collection })
-      .then(({ credentials, url, collectionUid, credentialsId, debugInfo }: OAuth2TokenResponse) => {
+      .then(({ credentials, url, collectionUid, credentialsId, debugInfo, credentialsRetained, error }: OAuth2TokenResult) => {
         dispatch(
           collectionAddOauth2CredentialsByUrl({
             credentials,
+            credentialsRetained,
+            error,
             url,
             collectionUid,
             credentialsId,
@@ -2894,13 +2905,18 @@ export const fetchOauth2Credentials = (payload: FetchOauth2CredentialsPayload): 
             itemUid: !folderUid ? itemUid : null
           })
         );
+        if (error) {
+          reject(new Error(error));
+
+          return;
+        }
         resolve(credentials);
       })
       .catch(reject);
   });
 };
 
-export const refreshOauth2Credentials = (payload: FetchOauth2CredentialsPayload): ThunkAction<Promise<Record<string, unknown>>> => async (dispatch, getState) => {
+export const refreshOauth2Credentials = (payload: FetchOauth2CredentialsPayload): ThunkAction<Promise<Record<string, unknown> | null>> => async (dispatch, getState) => {
   const { request, collection, folderUid, itemUid } = payload;
   const state = getState();
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
@@ -2922,10 +2938,12 @@ export const refreshOauth2Credentials = (payload: FetchOauth2CredentialsPayload)
   return new Promise((resolve, reject) => {
     window.ipcRenderer
       .invoke('renderer:refresh-oauth2-credentials', { itemUid, request, collection })
-      .then(({ credentials, url, collectionUid, debugInfo, credentialsId }: OAuth2TokenResponse) => {
+      .then(({ credentials, url, collectionUid, debugInfo, credentialsId, credentialsRetained, error }: OAuth2TokenResult) => {
         dispatch(
           collectionAddOauth2CredentialsByUrl({
             credentials,
+            credentialsRetained,
+            error,
             url,
             collectionUid,
             credentialsId,
@@ -2934,29 +2952,28 @@ export const refreshOauth2Credentials = (payload: FetchOauth2CredentialsPayload)
             itemUid: !folderUid ? itemUid : null
           })
         );
+        if (error) {
+          reject(new Error(error));
+
+          return;
+        }
         resolve(credentials);
       })
       .catch(reject);
   });
 };
 
-export const clearOauth2Cache = (payload: { collectionUid: string; url: string; credentialsId: string }): ThunkAction<Promise<void>> => async (dispatch) => {
+export const clearOauth2Cache = (payload: { collectionUid: string; url: string; credentialsId: string }): ThunkAction<Promise<void>> => async (dispatch, getState) => {
   const { collectionUid, url, credentialsId } = payload;
-  return new Promise<void>((resolve, reject) => {
-    window.ipcRenderer
-      .invoke('clear-oauth2-cache', collectionUid, url, credentialsId)
-      .then(() => {
-        dispatch(
-          collectionClearOauth2Credentials({
-            collectionUid,
-            url,
-            credentialsId
-          })
-        );
-        resolve();
-      })
-      .catch(reject);
-  });
+  const currentEntry = () => findCollectionByUid(getState().collections.collections, collectionUid)
+    ?.oauth2Credentials?.find((entry) => entry.url === url && entry.credentialsId === credentialsId);
+  const previous = currentEntry();
+  await window.ipcRenderer.invoke('clear-oauth2-cache', collectionUid, url, credentialsId);
+  // A newer token can arrive while the host is persisting the clear.
+  const current = currentEntry();
+  if (current === previous || !current?.credentials) {
+    dispatch(collectionClearOauth2Credentials({ collectionUid, url, credentialsId }));
+  }
 };
 
 export const isOauth2AuthorizationRequestInProgress = () => async () => {
