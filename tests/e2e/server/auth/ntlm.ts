@@ -11,7 +11,6 @@ import * as https from 'https';
 import type { AddressInfo, Socket } from 'net';
 import { SERVER_CERT, SERVER_KEY, generateCerts } from '../../ssl/client-certificate/server/mtls-certs';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const md4 = require('js-md4') as { create: () => { update: (data: Buffer) => void; buffer: () => ArrayBuffer } };
 
 const NEGOTIATE_UNICODE = 1;

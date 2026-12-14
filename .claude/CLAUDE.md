@@ -33,7 +33,7 @@ npm run package          # .vsix via vsce (CI runs this)
 Node 22, `npm ci`. The e2e tests load `dist/`, so rebuild before running them. **Never run the
 whole e2e suite locally** (one VS Code window per worker, fifty-odd specs) and CI does not run it
 either: run the spec you touched and the specs that share the code you changed, and say which ran.
-There is no ESLint or Prettier config (`npm run lint` matches no files), so mechanical style is
+There is no linter or formatter, so mechanical style is
 read by hand against `CODING_STANDARDS.md`: match the surrounding file.
 
 ## Key architecture

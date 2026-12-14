@@ -139,5 +139,4 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
 - Webview: react 19, `@reduxjs/toolkit ^1.8` (**v1**), `react-redux ^7`,
   `styled-components ^5`, `tailwindcss ^3`, `codemirror ^5.65` (**CodeMirror 5**),
   `@rsbuild/core ^1`. Host: `axios ^1`, `tough-cookie ^4`, `js-yaml ^4`, `adm-zip`.
-- Tooling: `esbuild ^0.20`, `typescript ^5.4`, `vitest ^4`, `@playwright/test ^1.58`, `tsx`,
-  `eslint ^8` (declared, no config).
+- Tooling: `esbuild ^0.20`, `typescript ^7`, `vitest ^4`, `@playwright/test ^1.58`, `tsx`.

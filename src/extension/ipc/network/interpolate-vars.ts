@@ -47,7 +47,6 @@ interface InterpolationOptions {
   promptVariables?: Record<string, unknown> | undefined;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const interpolateVars = (request: any, options: InterpolationOptions): any => {
   const globalEnvironmentVariables = request?.globalEnvironmentVariables || options.globalEnvironmentVariables || {};
   const oauth2CredentialVariables = request?.oauth2CredentialVariables || {};

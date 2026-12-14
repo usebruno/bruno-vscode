@@ -7,11 +7,8 @@
 
 // Note: Collection/Item/Folder types are defined inline in various components
 // We use a loose type here and will strengthen typing incrementally
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Collection = any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Item = any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Folder = any;
 
 /**
