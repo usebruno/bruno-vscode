@@ -18,7 +18,7 @@ interface GlobalEnvironmentDraft {
   variables: any[];
 }
 
-interface SliceState {
+export interface SliceState {
   globalEnvironments: GlobalEnvironment[];
   activeGlobalEnvironmentUid: string | null;
   globalEnvironmentDraft: GlobalEnvironmentDraft | null;

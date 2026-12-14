@@ -41,7 +41,7 @@ interface NetworkFilters {
   OPTIONS: boolean;
 }
 
-interface LogsState {
+export interface LogsState {
   logs: LogEntry[];
   debugErrors: DebugError[];
   isConsoleOpen: boolean;

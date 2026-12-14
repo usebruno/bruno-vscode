@@ -119,10 +119,15 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
   the emitted scripts in rsbuild's order (chunk dependency order). `rsbuild.screens.config.mjs`
   builds each light screen's `src/webview/screens/<screen>/index.tsx` to one
   `dist/screens/<screen>.js` and `.css`, with Tailwind from `tailwind.screens.config.mjs`.
-- Typecheck: `tsconfig.json` covers all of `src/` with the strict flags on (`strictNullChecks`,
-  `exactOptionalPropertyTypes`, `noUnusedLocals`/`Parameters`, `noImplicitReturns`, …; `strict`
-  itself stays off); `src/extension/tsconfig.json` checks the extension host again against the
-  ES2021 lib of its Node runtime, without DOM.
+- Typecheck: `tsc -b` over project references. `tsconfig.json` checks nothing itself: it lists
+  the projects and extends `tsconfig.base.json` (compiler options, strict flags with `strict`
+  itself off, path aliases), which esbuild reads for the aliases. Each file belongs to one project:
+  `tsconfig.shared.json` (`src/utils`, `src/bruno-types`; no DOM, since both sides import it),
+  `tsconfig.extension.json` (the host; Node's ES2021 lib, no DOM), `tsconfig.webview.json` (DOM,
+  plus the `src/types` augmentations), `tsconfig.tools.json` (the vitest and Playwright configs
+  and `src/__mocks__`) and `tests/e2e`. The shared project emits declarations, which the others
+  check against, into `node_modules/.cache/tsc`; the rest are `noEmit`. Ambient declarations for
+  untyped packages are in `src/types/modules.d.ts` and `src/types/usebruno.d.ts`.
 - Debug: `.vscode/launch.json` → "Run Bruno Extension" (extension host with
   `--extensionDevelopmentPath`, source maps from `dist/`).
 - Unit tests: vitest, `src/**/*.{spec,test}.ts`, Node environment, `vscode` aliased to

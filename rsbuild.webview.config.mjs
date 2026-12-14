@@ -25,6 +25,7 @@ export default defineConfig({
       // Code shared with the extension host
       '@bruno-utils': './src/utils',
       // Webview path aliases
+      '@bruno-types': './src/bruno-types',
       components: './src/webview/components',
       providers: './src/webview/providers',
       hooks: './src/webview/hooks',

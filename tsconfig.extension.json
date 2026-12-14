@@ -1,20 +1,18 @@
 {
-  "extends": "./tsconfig.json",
+  // The extension host runs in Node, so it gets the Node runtime's lib and no DOM.
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
-    "rootDir": "./src/extension",
-    "module": "commonjs",
-    "target": "ES2021",
-    "lib": ["ES2021"],
-    "types": ["node", "vscode"],
-    "typeRoots": ["./node_modules/@types", "./src/extension/types"]
+    "composite": true,
+    "noEmit": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/extension.tsbuildinfo",
+    "lib": ["ES2021"]
   },
   "include": [
-    "src/extension/**/*"
+    "src/extension/**/*",
+    "src/types/modules.d.ts",
+    "src/types/usebruno.d.ts"
   ],
-  "exclude": [
-    "node_modules",
-    "dist",
-    "src/webview"
+  "references": [
+    { "path": "./tsconfig.shared.json" }
   ]
 }

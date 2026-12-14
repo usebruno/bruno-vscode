@@ -1,22 +1,16 @@
 {
-  "extends": "./tsconfig.json",
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist/webview",
-    "rootDir": "./src/webview",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "target": "ES2020",
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
-    "jsx": "react-jsx",
-    "types": ["node"]
+    "composite": true,
+    "noEmit": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/webview.tsbuildinfo",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"]
   },
   "include": [
     "src/webview/**/*",
-    "src/types/global.d.ts"
+    "src/types/**/*"
   ],
-  "exclude": [
-    "node_modules",
-    "dist",
-    "src/extension"
+  "references": [
+    { "path": "./tsconfig.shared.json" }
   ]
 }
