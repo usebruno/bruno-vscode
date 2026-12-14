@@ -119,16 +119,15 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
   the emitted scripts in rsbuild's order (chunk dependency order). `rsbuild.screens.config.mjs`
   builds each light screen's `src/webview/screens/<screen>/index.tsx` to one
   `dist/screens/<screen>.js` and `.css`, with Tailwind from `tailwind.screens.config.mjs`.
-- Typecheck: `tsc -b` over project references. `tsconfig.json` checks nothing itself: it lists
-  the projects and extends `tsconfig.base.json` (compiler options, strict flags with `strict`
-  itself off, path aliases), which esbuild reads for the aliases. The projects, all `noEmit`:
-  `tsconfig.extension.json` (the host; Node's ES2021 lib, no DOM), `tsconfig.webview.json` (DOM,
-  plus the `src/types` augmentations), `tsconfig.tools.json` (the vitest and Playwright configs
-  and `src/__mocks__`) and `tests/e2e`. The shared `src/utils` and `src/bruno-types` are in both
-  the extension and the webview project, so they are checked against each side, the host's check
-  keeping browser-only APIs out of them; no project references another, as a referenced project
-  would have to emit declarations. `tsc -b` keeps its build info in `node_modules/.cache/tsc`.
-  Ambient declarations for untyped packages are in `src/types/modules.d.ts` and
+- Typecheck: `npm run typecheck` runs `tsc` once per config, all `noEmit`. The root
+  `tsconfig.json` holds the compiler options (strict flags with `strict` itself off, path aliases,
+  which esbuild reads) and checks the shared `src/utils` and `src/bruno-types` and the tooling
+  (vitest and Playwright configs, `src/__mocks__`) without DOM, keeping browser-only APIs out of
+  shared code. `src/extension/tsconfig.json` (Node's ES2021 lib, no DOM) and
+  `src/webview/tsconfig.json` (DOM, plus the `src/types` augmentations) extend it, as does
+  `tests/e2e/tsconfig.json`; each side also checks the shared code it imports. There are no
+  project references: one between configs would require the referenced config to emit
+  declarations. Ambient declarations for untyped packages are in `src/types/modules.d.ts` and
   `src/types/usebruno.d.ts`.
 - Debug: `.vscode/launch.json` → "Run Bruno Extension" (extension host with
   `--extensionDevelopmentPath`, source maps from `dist/`).

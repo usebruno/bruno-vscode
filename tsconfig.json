@@ -1,12 +1,68 @@
 {
-  // Checks nothing itself; each referenced project covers one runtime. It extends the base so that
-  // esbuild, which reads this file, keeps the path aliases.
-  "extends": "./tsconfig.base.json",
-  "files": [],
-  "references": [
-    { "path": "./tsconfig.extension.json" },
-    { "path": "./tsconfig.webview.json" },
-    { "path": "./tsconfig.tools.json" },
-    { "path": "./tests/e2e" }
+  // Shared settings, and the project for the code both sides import and the build and test tooling.
+  // It has no DOM types, which keeps browser-only APIs out of the shared code.
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "ES2020",
+    "module": "esnext",
+    // Set explicitly because the ES2020 target's default lib includes the DOM types. Configs for code
+    // that runs in a page (src/webview, tests/e2e) add DOM themselves.
+    "lib": ["ES2020"],
+    // Only the @types packages listed here are loaded. Node's are needed everywhere: the extension
+    // host and the tooling run on Node, and the webview bundle polyfills Buffer and process.
+    "types": ["node"],
+    "strict": false,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "moduleResolution": "bundler",
+    // @tabler/icons 1.x lists no types in its "exports" map, so resolving through "exports" finds no
+    // declarations for it; its top-level "types" field does.
+    "resolvePackageJsonExports": false,
+    "allowSyntheticDefaultImports": true,
+    "noImplicitAny": true,
+    "noImplicitReturns": true,
+    "noImplicitThis": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "strictNullChecks": true,
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "strictPropertyInitialization": true,
+    "noFallthroughCasesInSwitch": true,
+    "useUnknownInCatchVariables": true,
+    "exactOptionalPropertyTypes": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@bruno-types": ["./src/bruno-types"],
+      "@bruno-types/*": ["./src/bruno-types/*"],
+      "@bruno-utils/*": ["./src/utils/*"],
+      "components/*": ["./src/webview/components/*"],
+      "providers/*": ["./src/webview/providers/*"],
+      "hooks/*": ["./src/webview/hooks/*"],
+      "utils/*": ["./src/webview/utils/*"],
+      "themes/*": ["./src/webview/themes/*"],
+      "assets/*": ["./src/webview/assets/*"],
+      "selectors/*": ["./src/webview/selectors/*"],
+      "ui/*": ["./src/webview/ui/*"],
+      "views": ["./src/webview/views"],
+      "views/*": ["./src/webview/views/*"]
+    }
+  },
+  "include": [
+    "src/utils/**/*",
+    "src/bruno-types/**/*",
+    "src/types/modules.d.ts",
+    "src/types/usebruno.d.ts",
+    "src/__mocks__/**/*",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ],
+  "exclude": [
+    "**/*.spec.ts",
+    "**/*.test.ts",
+    "**/*.spec.tsx",
+    "**/*.test.tsx"
   ]
 }
