@@ -19,6 +19,7 @@ import get from 'lodash/get';
 const CONNECTION_STATUS = {
   CONNECTING: 'connecting',
   CONNECTED: 'connected',
+  DISCONNECTING: 'disconnecting',
   DISCONNECTED: 'disconnected'
 };
 
@@ -61,16 +62,11 @@ const WsQueryUrl = ({
 
   // Debounce interpolated URL to avoid excessive reconnections
   const debouncedInterpolatedURL = useDebounce(interpolatedURL, 400);
-  // The URL the live connection was opened with, recorded on each new connection (however it was
-  // opened); until then it is taken from the first URL seen while connected.
-  const connectedURL = useRef<string | null>(null);
-  const connectionStartedAt = item.requestSent?.timestamp;
-  useEffect(() => {
-    connectedURL.current = interpolatedURL || null;
-  }, [connectionStartedAt]);
+  const previousDeboundedInterpolatedURL = useRef(debouncedInterpolatedURL);
 
   const handleConnect = async () => {
     dispatch(wsConnectOnly(item, collection.uid));
+    previousDeboundedInterpolatedURL.current = debouncedInterpolatedURL;
   };
 
   const handleDisconnect = async (e?: React.MouseEvent, notify = true) => {
@@ -84,18 +80,6 @@ const WsQueryUrl = ({
         console.error('Failed to close WebSocket connection:', err);
         notify && toast.error('Failed to close WebSocket connection');
       });
-  };
-
-  const handleReconnect = async (e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    try {
-      handleDisconnect(e, false);
-      setTimeout(() => {
-        handleConnect();
-      }, 2000);
-    } catch (err) {
-      console.error('Failed to re-connect WebSocket connection', err);
-    }
   };
 
   const handleRunClick = async (e: any) => {
@@ -120,21 +104,14 @@ const WsQueryUrl = ({
     }));
   };
 
-  // Detect interpolated URL changes and reconnect if connection is active
-  // (once the debounce settles, so a URL typed just before connecting isn't taken for an edit).
+  // Detect interpolated URL changes and attempt a disconnect
   useEffect(() => {
-    if (connectionStatus !== 'connected' || debouncedInterpolatedURL === '' || debouncedInterpolatedURL !== interpolatedURL) {
+    if (connectionStatus !== CONNECTION_STATUS.CONNECTED || previousDeboundedInterpolatedURL.current === debouncedInterpolatedURL || debouncedInterpolatedURL === '') {
       return;
     }
-    if (connectedURL.current === null) {
-      connectedURL.current = debouncedInterpolatedURL;
-
-      return;
-    }
-    if (connectedURL.current !== debouncedInterpolatedURL) {
-      handleReconnect();
-    }
-  }, [debouncedInterpolatedURL, interpolatedURL, connectionStatus]);
+    setConnectionStatus(CONNECTION_STATUS.DISCONNECTING);
+    closeWsConnection(item.uid).then(() => {}).catch(() => {});
+  }, [debouncedInterpolatedURL, connectionStatus, item]);
 
   return (
     <StyledWrapper>

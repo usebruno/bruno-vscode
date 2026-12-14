@@ -181,12 +181,12 @@ const WSRequestPane = ({
         {focusedTab.requestPaneTab === 'body' && (
           <div className="flex items-center gap-2 ml-auto">
             <ToolHint text="Prettify All" toolhintId="prettify-all-ws">
-              <ActionIcon data-testid="ws-prettify-all" onClick={onPrettifyAll}>
+              <ActionIcon data-testid="ws-prettify-all" aria-label="Prettify All" onClick={onPrettifyAll}>
                 <IconWand size={14} strokeWidth={1.5} />
               </ActionIcon>
             </ToolHint>
             <ToolHint text="Add Message" toolhintId="add-msg-ws">
-              <ActionIcon data-testid="ws-add-message" onClick={addNewMessage}>
+              <ActionIcon data-testid="ws-add-message" aria-label="Add Message" onClick={addNewMessage}>
                 <IconPlus size={15} strokeWidth={1.5} />
               </ActionIcon>
             </ToolHint>

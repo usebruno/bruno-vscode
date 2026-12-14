@@ -22,7 +22,7 @@ import { WS_SERVER_URL } from '../../utils/urls';
 const FIRST_MESSAGE = '424242';
 const SECOND_MESSAGE = '737373';
 const RENAMED_MESSAGE = 'renamed message';
-const RECONNECT_PATH = '/reconnected';
+const CHANGED_PATH = '/changed';
 
 const workspace: Workspace = {
   collections: [
@@ -39,8 +39,8 @@ const workspace: Workspace = {
   ]
 };
 
-test('WebSocket messages: add, send each, send the selected one, save', async ({ page }) => {
-  const { ctx } = await createSetup(workspace, page);
+test('WebSocket messages: add, send each, send the selected one, save', async ({ page, tmpDir }) => {
+  const { ctx } = await createSetup(workspace, page, tmpDir);
 
   for (const name of ctx.collections) {
     const { format, location } = ctx.getCollection(name);
@@ -61,7 +61,10 @@ test('WebSocket messages: add, send each, send the selected one, save', async ({
       });
 
       await test.step("Verify a message's Send sends only that message", async () => {
-        // A message's Send connects if needed and sends only that message.
+        // A message's Send sends only that message over the open connection.
+        await ws.connectButton().click();
+        await expect(ws.connectionStatusStrip()).toBeVisible();
+
         await sendWsMessage(page, 1);
         await expect(ws.incomingMessage().filter({ hasText: SECOND_MESSAGE })).toHaveCount(1);
         await expect(ws.incomingMessage().filter({ hasText: FIRST_MESSAGE })).toHaveCount(0);
@@ -107,10 +110,12 @@ test('WebSocket messages: add, send each, send the selected one, save', async ({
         await expect(ws.incomingMessage().filter({ hasText: FIRST_MESSAGE })).toHaveCount(1);
       });
 
-      await test.step("Verify editing the URL of a live connection reconnects to it", async () => {
-        await setCodeMirrorValue(page, ws.urlEditor(), `${WS_SERVER_URL}${RECONNECT_PATH}`);
+      await test.step("Verify editing the URL of a live connection closes it", async () => {
+        await expect(ws.connectionStatusStrip()).toBeVisible();
+        await setCodeMirrorValue(page, ws.urlEditor(), `${WS_SERVER_URL}${CHANGED_PATH}`);
 
-        await expect(ws.incomingMessage().filter({ hasText: RECONNECT_PATH })).toHaveCount(1);
+        await expect(ws.connectionStatusStrip()).toBeHidden();
+        await expect(ws.connectButton()).toBeVisible();
       });
 
       await test.step("Verify messages are saved with the request", async () => {
