@@ -484,10 +484,11 @@ export function registerSidebarCommands(
       return;
     }
 
-    activeUri = uri?.toString();
+    activeUri = undefined;
     const entity = uri && await provider.findRequestEntity(uri);
     if (entity) {
       await treeView.reveal(entity, { select: true, focus: false });
+      activeUri = entity.uri.toString();
     }
   };
 
