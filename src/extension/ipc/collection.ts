@@ -84,7 +84,7 @@ type MessageSender = (channel: string, ...args: unknown[]) => void;
 interface CollectionWatcherInterface {
   hasWatcher(path: string): boolean;
   getAllWatcherPaths(): string[];
-  addWatcher(watchPath: string, collectionUid: string, brunoConfig?: object): void;
+  addWatcher(watchPath: string, collectionUid: string): void;
   removeWatcher(watchPath: string, collectionUid?: string): void;
   loadSingleRequest?(requestFilePath: string, collectionUid: string, collectionPath: string, targetSender?: MessageSender): Promise<void>;
   setupWatchersOnly?(watchPath: string, collectionUid: string): void;
