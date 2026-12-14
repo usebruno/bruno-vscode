@@ -322,7 +322,7 @@ export const saveRequest = (itemUid: string, collectionUid: string, silent = fal
         }
         // An edit made while saving is not in the file, so keep it as the draft
         const currentCollection = findCollectionByUid(getState().collections.collections, collectionUid);
-        if (findItemInCollection(currentCollection, itemUid)?.draft !== savedDraft) {
+        if (!currentCollection || findItemInCollection(currentCollection, itemUid)?.draft !== savedDraft) {
           return;
         }
         dispatch(
