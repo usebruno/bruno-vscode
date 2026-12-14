@@ -5,7 +5,7 @@ import last from 'lodash/last';
 
 // todo: errors should be tracked in each slice and displayed as toasts
 
-interface Tab {
+export interface Tab {
   uid: string;
   collectionUid: string;
   requestPaneWidth: number | null;
@@ -24,7 +24,7 @@ interface Tab {
   requestPaneHeight?: number;
 }
 
-interface SliceState {
+export interface SliceState {
   tabs: Tab[];
   activeTabUid: string | null;
 }

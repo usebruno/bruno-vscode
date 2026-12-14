@@ -14,7 +14,7 @@ interface Notification {
   read?: boolean;
 }
 
-interface NotificationsState {
+export interface NotificationsState {
   loading: boolean;
   notifications: Notification[];
   readNotificationIds: string[];

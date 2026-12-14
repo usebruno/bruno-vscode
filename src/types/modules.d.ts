@@ -390,10 +390,6 @@ declare module 'httpsnippet' {
   }
 }
 
-declare module 'jsonpath-plus' {
-  export function JSONPath(options: { path: string; json: unknown }): unknown[];
-}
-
 declare module 'fast-json-format' {
   export default function format(json: unknown): string;
 }

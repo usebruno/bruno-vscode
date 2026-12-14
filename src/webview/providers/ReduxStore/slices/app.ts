@@ -94,7 +94,7 @@ interface ClipboardState {
 
 type AppPage = 'home' | 'manage-workspaces' | 'request';
 
-interface AppState {
+export interface AppState {
   idbConnectionReady: boolean;
   screenWidth: number;
   isEnvironmentSettingsModalOpen: boolean;

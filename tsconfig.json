@@ -1,60 +1,13 @@
 {
-  "compilerOptions": {
-    "target": "ES2020",
-    "module": "esnext",
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
-    "strict": false,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
-    "declaration": false,
-    "declarationMap": false,
-    "sourceMap": true,
-    "moduleResolution": "bundler",
-    // @tabler/icons 1.x has no types in its "exports" map; its "types" field is what TypeScript can read.
-    "resolvePackageJsonExports": false,
-    "allowSyntheticDefaultImports": true,
-    "noImplicitAny": true,
-    "noImplicitReturns": true,
-    "noImplicitThis": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "strictNullChecks": true,
-    "strictFunctionTypes": true,
-    "strictBindCallApply": true,
-    "strictPropertyInitialization": true,
-    "noFallthroughCasesInSwitch": true,
-    "useUnknownInCatchVariables": true,
-    "exactOptionalPropertyTypes": true,
-    "jsx": "react-jsx",
-    "paths": {
-      "@bruno-types": ["./src/bruno-types"],
-      "@bruno-types/*": ["./src/bruno-types/*"],
-      "components/*": ["./src/webview/components/*"],
-      "providers/*": ["./src/webview/providers/*"],
-      "hooks/*": ["./src/webview/hooks/*"],
-      "utils/*": ["./src/webview/utils/*"],
-      "themes/*": ["./src/webview/themes/*"],
-      "assets/*": ["./src/webview/assets/*"],
-      "selectors/*": ["./src/webview/selectors/*"],
-      "ui/*": ["./src/webview/ui/*"],
-      "views": ["./src/webview/views"],
-      "views/*": ["./src/webview/views/*"]
-    },
-    },
-  "include": [
-    "src/**/*",
-    "playwright.config.ts",
-    "vitest.config.ts"
-  ],
-  "exclude": [
-    "node_modules",
-    "dist",
-    "packages",
-    "**/*.spec.ts",
-    "**/*.test.ts",
-    "**/*.spec.tsx",
-    "**/*.test.tsx"
+  // Checks nothing itself; each referenced project covers one runtime. It extends the base so that
+  // esbuild and rsbuild, which read this file, keep the path aliases.
+  "extends": "./tsconfig.base.json",
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.shared.json" },
+    { "path": "./tsconfig.extension.json" },
+    { "path": "./tsconfig.webview.json" },
+    { "path": "./tsconfig.tools.json" },
+    { "path": "./tests/e2e" }
   ]
 }

@@ -1,0 +1,14 @@
+{
+  // Build and unit-test tooling: the vitest and Playwright configs and the vscode mock the unit tests load.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/tools.tsbuildinfo"
+  },
+  "include": [
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "src/__mocks__/**/*"
+  ]
+}

@@ -6,9 +6,7 @@ esbuild.extension.mjs
 rsbuild.webview.config.mjs
 postcss.config.js
 tailwind.config.js
-tsconfig.json
-tsconfig.extension.json
-tsconfig.webview.json
+tsconfig*.json
 **/*.ts
 **/*.tsx
 .gitignore

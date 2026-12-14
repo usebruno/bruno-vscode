@@ -136,7 +136,7 @@ import type {
   WsResponseReceivedPayload
 } from './types';
 
-interface CollectionsState {
+export interface CollectionsState {
   collections: AppCollection[];
   collectionSortOrder: 'default' | 'alphabetical' | 'reverseAlphabetical';
   activeConnections: Array<{
