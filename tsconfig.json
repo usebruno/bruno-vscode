@@ -1,6 +1,6 @@
 {
   // Checks nothing itself; each referenced project covers one runtime. It extends the base so that
-  // esbuild and rsbuild, which read this file, keep the path aliases.
+  // esbuild, which reads this file, keeps the path aliases.
   "extends": "./tsconfig.base.json",
   "files": [],
   "references": [

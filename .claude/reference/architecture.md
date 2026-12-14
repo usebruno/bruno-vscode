@@ -134,8 +134,8 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
 
 ## Key dependencies (verify in `package.json` before assuming)
 
-- VS Code engine `^1.82.0`, but `@types/vscode` is still `^1.80`: an API newer than 1.80 needs the
-  types bumped, and one newer than 1.82 the engine too.
+- VS Code engine `^1.82.0`, with `@types/vscode` pinned to the same minimum (`~1.82.0`) so an API
+  newer than the oldest supported VS Code does not type-check; raising one means raising the other.
 - `@usebruno/*` at exact versions (`common`, `converters`, `filestore`, `js`, `lang`, `requests`,
   `schema`, `vm2`), bumped together by Dependabot's `usebruno` group.
 - Webview: react 19, `@reduxjs/toolkit ^1.8` (**v1**), `react-redux ^7`,
