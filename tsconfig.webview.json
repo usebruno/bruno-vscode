@@ -8,9 +8,8 @@
   },
   "include": [
     "src/webview/**/*",
+    "src/utils/**/*",
+    "src/bruno-types/**/*",
     "src/types/**/*"
-  ],
-  "references": [
-    { "path": "./tsconfig.shared.json" }
   ]
 }
