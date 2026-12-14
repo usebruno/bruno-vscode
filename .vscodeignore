@@ -12,7 +12,6 @@ tsconfig*.json
 **/*.ts
 **/*.tsx
 .gitignore
-.eslintrc*
 *.vsix
 
 # Tests, their fixtures (including mTLS test certificates), tooling and local editor settings never ship

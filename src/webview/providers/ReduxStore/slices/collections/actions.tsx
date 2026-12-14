@@ -46,7 +46,6 @@ interface IpcResponse {
  * Safely clone an item, excluding runtime properties that can cause stack overflow.
  * Uses JSON.parse/stringify to avoid issues with Immer proxies and circular references.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const safeCloneItem = (item: any): any => {
   if (!item) return item;
 
@@ -59,7 +58,6 @@ const safeCloneItem = (item: any): any => {
     'requestUid'
   ]);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const cloneItemRecursive = (obj: any): any => {
     if (!obj || typeof obj !== 'object') return obj;
 
@@ -67,7 +65,6 @@ const safeCloneItem = (item: any): any => {
       return obj.map(cloneItemRecursive);
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const filtered: any = {};
     for (const key of Object.keys(obj)) {
       if (!excludeProperties.has(key)) {
@@ -92,12 +89,10 @@ const safeCloneItem = (item: any): any => {
 /**
  * Safely clone a collection, excluding runtime properties from items that can cause stack overflow.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const safeCloneCollection = (collection: any): any => {
   if (!collection) return collection;
 
   // Clone the collection structure, but filter out response data from items
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const cloneItems = (items: any[]): any[] => {
     if (!items || !Array.isArray(items)) return items;
     return items.map((item) => {
@@ -203,7 +198,6 @@ const isYmlCollection = (collection: any): boolean =>
   collection?.format === 'yml' || Boolean(collection?.brunoConfig?.opencollection);
 
 // generate a unique names
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const generateUniqueName = (originalName: string, existingItems: any[], isFolder: boolean): { newName: string; newFilename: string } => {
   const baseName = originalName.replace(/\s*\(\d+\)$/, '');
   const baseFilename = sanitizeName(baseName);
@@ -1926,7 +1920,6 @@ export const copyEnvironment = (name: string, baseEnvUid: string, collectionUid:
 
     const { ipcRenderer } = window;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const variablesToCopy = (baseEnv.variables || [])
       .filter((v: any) => !v.ephemeral)
       .map(({ ephemeral, ...rest }: any) => rest);
@@ -2597,7 +2590,6 @@ export const openCollectionEvent = (uid: any, pathname: any, brunoConfig: any, s
     }
 
     // Collection doesn't exist - create it
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const collection: any = {
       version: '1',
       uid: uid,

@@ -18,7 +18,6 @@ import { createConnectionLoggingTransport, sslValidationMessage } from './connec
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 
 // Import digest auth helper using require due to type declaration issues in @usebruno/requests
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { addDigestInterceptor, handleNtlmRedirect } = require('@usebruno/requests') as {
   addDigestInterceptor: (axiosInstance: AxiosInstance, request: { digestConfig: { username?: string; password?: string } }) => void;
   handleNtlmRedirect: (requestConfig: AxiosRequestConfig, fromUrl: string, redirectUrl: string, forwardAuthorizationHeader: boolean) => void;
