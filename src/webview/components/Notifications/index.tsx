@@ -8,7 +8,8 @@ import { useApp } from 'providers/App';
 import {
   fetchNotifications,
   markAllNotificationsAsRead,
-  markNotificationAsRead
+  markNotificationAsRead,
+  type Notification
 } from 'providers/ReduxStore/slices/notifications';
 import { useDispatch, useSelector } from 'react-redux';
 import { humanizeDate, relativeDate } from 'utils/common';
@@ -23,7 +24,7 @@ const Notifications = () => {
   const notifications = useSelector((state: any) => state.notifications.notifications);
 
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
-  const [selectedNotification, setSelectedNotification] = useState<{ id: string; title?: string; date?: string; description?: string } | null>(null);
+  const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
 
   const notificationsStartIndex = (pageNumber - 1) * PAGE_SIZE;

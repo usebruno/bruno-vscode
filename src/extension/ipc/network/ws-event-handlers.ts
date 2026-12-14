@@ -81,14 +81,14 @@ interface PreparedWsRequest {
   envVars: Record<string, unknown>;
   runtimeVariables: Record<string, unknown>;
   body?: WsBody | undefined;
-  vars?: unknown | undefined;
+  vars?: unknown;
   collectionVariables?: Record<string, unknown> | undefined;
   folderVariables?: Record<string, unknown> | undefined;
   requestVariables?: Record<string, unknown> | undefined;
   globalEnvironmentVariables?: Record<string, unknown> | undefined;
   oauth2CredentialVariables?: Record<string, string> | undefined;
-  oauth2?: unknown | undefined;
-  oauth2Credentials?: unknown | undefined;
+  oauth2?: unknown;
+  oauth2Credentials?: unknown;
 }
 
 const prepareWsRequest = async (

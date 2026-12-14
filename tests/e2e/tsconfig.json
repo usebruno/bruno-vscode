@@ -1,29 +1,18 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2020",
+    // The tests run directly on Node rather than through a bundler.
     "module": "Node16",
     "moduleResolution": "Node16",
-    "esModuleInterop": true,
-    "skipLibCheck": true,
+    // Specs pass functions to page.evaluate, which run in the page.
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
     "composite": true,
     "noEmit": true,
-    "tsBuildInfoFile": "../../node_modules/.cache/tsc/e2e.tsbuildinfo",
-    "strict": false,
-    "noImplicitAny": true,
-    "noImplicitReturns": true,
-    "noImplicitThis": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "strictNullChecks": true,
-    "strictFunctionTypes": true,
-    "strictBindCallApply": true,
-    "strictPropertyInitialization": true,
-    "noFallthroughCasesInSwitch": true,
-    "useUnknownInCatchVariables": true,
-    "exactOptionalPropertyTypes": true,
-    "types": ["node"]
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/e2e.tsbuildinfo"
   },
   "include": [
     "**/*.ts"
-  ]
+  ],
+  // The base excludes *.spec.ts and *.test.ts, which here are the tests themselves.
+  "exclude": []
 }

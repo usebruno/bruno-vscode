@@ -4,11 +4,12 @@ import { getAppInstallDate } from 'utils/common/platform';
 import semver from 'semver';
 import type { AppDispatch } from '../index';
 
-interface Notification {
+export interface Notification {
   id: string;
   date: string;
   title?: string;
   message?: string;
+  description?: string;
   minVersion?: string;
   maxVersion?: string;
   read?: boolean;

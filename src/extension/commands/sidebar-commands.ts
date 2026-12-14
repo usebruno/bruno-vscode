@@ -1170,9 +1170,13 @@ async function handleNewRequest(item: Entity | undefined, getTarget: GetTargetFn
     return;
   }
 
-  const curlCommand = requestType.value === 'curl' ? await promptCurlCommand() : '';
-  if (curlCommand === undefined) {
-    return;
+  let curlCommand = '';
+  if (requestType.value === 'curl') {
+    const command = await promptCurlCommand();
+    if (!command) {
+      return;
+    }
+    curlCommand = command;
   }
 
   const name = await vscode.window.showInputBox({ prompt: 'Request name', validateInput: validateItemName });
@@ -1278,7 +1282,7 @@ async function openSettingsFile(entity: Entity): Promise<void> {
     if (format === 'yml') {
       const config = await findCollectionConfig(entity.uri);
       if (!config) {
-        throw new Error(`"${entity.label}" has no opencollection.yml`);
+        throw new Error(`"${entity.label}" has no opencollection.yml or opencollection.yaml`);
       }
       file = config;
     } else {

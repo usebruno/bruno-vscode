@@ -1,5 +1,6 @@
 // Copy this file into a suites folder, fix the imports and list it in runSuites([...]).
 // Export `desc`, `workspace` and `run` (`setup` is optional). Order: setup -> beforeEach builds `workspace` -> run -> afterEach.
+// `_test` and `_page` are prefixed only because the examples below are commented out; drop the `_` when you use one.
 import type { Page } from '@playwright/test';
 import type { test as Test } from './utils/fixtures';
 import type { Workspace } from './e2e-helper';
