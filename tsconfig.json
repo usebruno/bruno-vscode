@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2020",
-    "module": "commonjs",
+    "module": "esnext",
     "lib": ["ES2020", "DOM", "DOM.Iterable"],
     "strict": false,
     "esModuleInterop": true,
@@ -11,7 +11,9 @@
     "declaration": false,
     "declarationMap": false,
     "sourceMap": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
+    // @tabler/icons 1.x has no types in its "exports" map; its "types" field is what TypeScript can read.
+    "resolvePackageJsonExports": false,
     "allowSyntheticDefaultImports": true,
     "noImplicitAny": true,
     "noImplicitReturns": true,
@@ -26,20 +28,19 @@
     "useUnknownInCatchVariables": true,
     "exactOptionalPropertyTypes": true,
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
-      "@bruno-types": ["src/bruno-types"],
-      "@bruno-types/*": ["src/bruno-types/*"],
-      "components/*": ["src/webview/components/*"],
-      "providers/*": ["src/webview/providers/*"],
-      "hooks/*": ["src/webview/hooks/*"],
-      "utils/*": ["src/webview/utils/*"],
-      "themes/*": ["src/webview/themes/*"],
-      "assets/*": ["src/webview/assets/*"],
-      "selectors/*": ["src/webview/selectors/*"],
-      "ui/*": ["src/webview/ui/*"],
-      "views": ["src/webview/views"],
-      "views/*": ["src/webview/views/*"]
+      "@bruno-types": ["./src/bruno-types"],
+      "@bruno-types/*": ["./src/bruno-types/*"],
+      "components/*": ["./src/webview/components/*"],
+      "providers/*": ["./src/webview/providers/*"],
+      "hooks/*": ["./src/webview/hooks/*"],
+      "utils/*": ["./src/webview/utils/*"],
+      "themes/*": ["./src/webview/themes/*"],
+      "assets/*": ["./src/webview/assets/*"],
+      "selectors/*": ["./src/webview/selectors/*"],
+      "ui/*": ["./src/webview/ui/*"],
+      "views": ["./src/webview/views"],
+      "views/*": ["./src/webview/views/*"]
     },
     },
   "include": [

@@ -23,7 +23,6 @@ export interface RootState {
 }
 
 const isDevEnv = (): boolean => {
-  // @ts-expect-error - import.meta is available in Vite environment
   return import.meta.env.MODE === 'development';
 };
 
