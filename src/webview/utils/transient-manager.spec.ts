@@ -176,7 +176,7 @@ describe("create('ws')", () => {
     const item = transientManager.create(bruCollection, { ...metaDetails, type: 'ws' });
     const body = item.request.body as any;
     expect(body.mode).toBe('ws');
-    expect(body.ws).toEqual([{ name: 'message 1', type: 'json', content: '{}' }]);
+    expect(body.ws).toEqual([{ uid: expect.any(String), name: 'message 1', type: 'json', content: '{}' }]);
   });
 
   test('settings has timeout and keepAliveInterval', () => {

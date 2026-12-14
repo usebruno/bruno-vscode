@@ -284,37 +284,27 @@ const registerWsEventHandlers = (): void => {
       collection: Collection;
       environment: Environment | null;
       runtimeVariables: Record<string, string>;
-      messageContent?: string;
+      selectedMessageIndex: number;
     }];
 
-    const { item, collection, environment, messageContent } = params;
+    const { item, collection, environment, selectedMessageIndex } = params;
     const runtimeVariables = getRuntimeVariables(collection.uid);
 
     try {
       const itemCopy = cloneDeep(item);
       const preparedRequest = await prepareWsRequest(itemCopy, collection, environment, runtimeVariables, {});
 
-      // If messageContent is provided, find and queue that specific message (interpolated)
-      // Otherwise, queue all messages
-      if (messageContent !== undefined && messageContent !== null) {
-        const originalMessages = itemCopy.draft?.request?.body?.ws || itemCopy.request?.body?.ws || [];
-        const messageIndex = originalMessages.findIndex((msg) => msg.content === messageContent);
+      const messages = preparedRequest.body?.ws;
+      if (!Array.isArray(messages) || !messages.length) {
+        return { success: true };
+      }
 
-        if (messageIndex >= 0 && preparedRequest.body?.ws?.[messageIndex]) {
-          const message = preparedRequest.body.ws[messageIndex];
-          wsClient?.queueMessage(preparedRequest.uid, collection.uid, message.content, message.type);
-        } else {
-          // Message not found in request body, queue as-is
-          wsClient?.queueMessage(preparedRequest.uid, collection.uid, messageContent);
-        }
-      } else {
-        if (preparedRequest.body && preparedRequest.body.ws && Array.isArray(preparedRequest.body.ws)) {
-          preparedRequest.body.ws
-            .filter((message) => message && message.content)
-            .forEach((message) => {
-              wsClient?.queueMessage(preparedRequest.uid, collection.uid, message.content, message.type);
-            });
-        }
+      const message = Number.isInteger(selectedMessageIndex) ? messages[selectedMessageIndex] : undefined;
+      if (!message) {
+        throw new Error(`No WebSocket message at index ${selectedMessageIndex}`);
+      }
+      if (message.content) {
+        wsClient?.queueMessage(preparedRequest.uid, collection.uid, message.content, message.type);
       }
 
       return { success: true };
@@ -340,23 +330,12 @@ const registerWsEventHandlers = (): void => {
     const [requestId, code, reason] = args as [string, number | undefined, string | undefined];
 
     try {
-      wsClient?.close(requestId, code, reason);
+      await wsClient?.close(requestId, code, reason);
+
       return { success: true };
     } catch (error) {
       console.error('Error closing WebSocket connection:', error);
       return { success: false, error: (error as Error).message };
-    }
-  });
-
-  registerHandler('renderer:ws:is-connection-active', async (args) => {
-    const [requestId] = args as [string];
-
-    try {
-      const isActive = wsClient?.isConnectionActive(requestId) || false;
-      return { success: true, isActive };
-    } catch (error) {
-      console.error('Error checking WebSocket connection status:', error);
-      return { success: false, error: (error as Error).message, isActive: false };
     }
   });
 

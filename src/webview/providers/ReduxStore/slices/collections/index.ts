@@ -236,6 +236,48 @@ const getItemSeq = (data: any, fallback?: number | null): number => {
   return Number.isFinite(num) && num >= 1 ? num : (fallback ?? 1);
 };
 
+// Paths of the request's uid-keyed lists.
+const REQUEST_UID_PATHS = [
+  'params',
+  'headers',
+  'vars.req',
+  'vars.res',
+  'assertions',
+  'body.formUrlEncoded',
+  'body.multipartForm',
+  'body.file',
+  'body.ws'
+];
+
+type UidEntry = { uid?: string };
+
+const setAtPath = (target: Record<string, unknown>, [key, ...rest]: string[], value: unknown): Record<string, unknown> => ({
+  ...target,
+  [key]: rest.length ? setAtPath(target[key] as Record<string, unknown>, rest, value) : value
+});
+
+// Keep the stored list uids (by position) across a reparse, so a reload doesn't remount rows.
+const mergeRequestWithPreservedUids = <T extends object>(existingRequest: T | null | undefined, newRequest: T | null | undefined) => {
+  if (!existingRequest || !newRequest) {
+    return newRequest;
+  }
+
+  return REQUEST_UID_PATHS.reduce((merged, path) => {
+    const newEntries: unknown = get(merged, path);
+    const existingEntries: unknown = get(existingRequest, path);
+    if (!Array.isArray(newEntries) || !newEntries.length || !Array.isArray(existingEntries)) {
+      return merged;
+    }
+    const withUids = newEntries.map((entry: UidEntry, i: number) => {
+      const existingUid = (existingEntries[i] as UidEntry | undefined)?.uid;
+
+      return existingUid ? { ...entry, uid: existingUid } : entry;
+    });
+
+    return setAtPath(merged as Record<string, unknown>, path.split('.'), withUids) as T;
+  }, newRequest);
+};
+
 const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEventPayload) => {
   const { meta, data, partial, loading, size, error } = payload;
   const isHydrated = !item.partial && item.request !== undefined;
@@ -251,7 +293,7 @@ const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEven
 
   if (keepHydrated) return;
 
-  item.request = data?.request;
+  item.request = mergeRequestWithPreservedUids(item.request, data?.request);
   item.settings = data?.settings;
   item.examples = (data as any)?.examples;
   item.app = (data as any)?.app;
@@ -1908,7 +1950,7 @@ export const collectionsSlice = createSlice({
           existingItem.type = data?.type;
           existingItem.seq = getItemSeq(data, existingItem.seq);
           existingItem.tags = (data as any)?.tags;
-          existingItem.request = data?.request;
+          existingItem.request = mergeRequestWithPreservedUids(existingItem.request, data?.request);
           existingItem.settings = data?.settings;
           existingItem.examples = (data as any)?.examples;
           existingItem.app = (data as any)?.app;
@@ -2558,7 +2600,8 @@ export const collectionsSlice = createSlice({
           updatedResponse.responses = [...(currentResponse.responses || []), {
             message: data?.message,
             type: data?.type,
-            timestamp: data?.timestamp
+            timestamp: data?.timestamp,
+            seq: data?.seq
           }];
           break;
         case 'upgrade':
@@ -2571,7 +2614,8 @@ export const collectionsSlice = createSlice({
           updatedResponse.responses = [...(currentResponse.responses || []), {
             message: `Connected to ${data?.url}`,
             type: 'info',
-            timestamp: data?.timestamp
+            timestamp: data?.timestamp,
+            seq: data?.seq
           }];
           break;
         case 'close': {
@@ -2586,7 +2630,8 @@ export const collectionsSlice = createSlice({
           updatedResponse.responses = [...(currentResponse.responses || []), {
             type: code !== 1000 ? 'info' : 'error',
             message: reason.trim().length ? ['Closed:', reason.trim()].join(' ') : 'Closed',
-            timestamp
+            timestamp: data?.timestamp ?? Date.now(),
+            seq: data?.seq
           }];
           break;
         }
@@ -2600,7 +2645,8 @@ export const collectionsSlice = createSlice({
           updatedResponse.responses = [...(currentResponse.responses || []), {
             type: 'error',
             message: errorDetails || 'WebSocket error occurred',
-            timestamp
+            timestamp: data?.timestamp ?? Date.now(),
+            seq: data?.seq
           }];
           break;
         }

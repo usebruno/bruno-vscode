@@ -690,6 +690,12 @@ export const createVSCodeTheme = (mode: 'light' | 'dark') => {
       },
     },
 
+    ws: {
+      activeMessage: {
+        label: colors.textLinkFg,
+      },
+    },
+
     deprecationWarning: {
       bg: colors.listHoverBg,
       border: colors.errorFg,

@@ -1,9 +1,11 @@
 import type { KeyValue, Script, Variables, Auth } from '../common';
 
 export interface WebSocketMessage {
+  uid?: string;
   name?: string | null;
   type?: string | null;
   content?: string | null;
+  selected?: boolean;
 }
 
 export interface WebSocketRequestBody {

@@ -61,11 +61,16 @@ const WsQueryUrl = ({
 
   // Debounce interpolated URL to avoid excessive reconnections
   const debouncedInterpolatedURL = useDebounce(interpolatedURL, 400);
-  const previousDeboundedInterpolatedURL = useRef(debouncedInterpolatedURL);
+  // The URL the live connection was opened with, recorded on each new connection (however it was
+  // opened); until then it is taken from the first URL seen while connected.
+  const connectedURL = useRef<string | null>(null);
+  const connectionStartedAt = item.requestSent?.timestamp;
+  useEffect(() => {
+    connectedURL.current = interpolatedURL || null;
+  }, [connectionStartedAt]);
 
   const handleConnect = async () => {
     dispatch(wsConnectOnly(item, collection.uid));
-    previousDeboundedInterpolatedURL.current = interpolatedURL;
   };
 
   const handleDisconnect = async (e?: React.MouseEvent, notify = true) => {
@@ -116,17 +121,25 @@ const WsQueryUrl = ({
   };
 
   // Detect interpolated URL changes and reconnect if connection is active
+  // (once the debounce settles, so a URL typed just before connecting isn't taken for an edit).
   useEffect(() => {
-    if (connectionStatus !== 'connected') return;
-    if (previousDeboundedInterpolatedURL.current === debouncedInterpolatedURL) return;
-    if (debouncedInterpolatedURL === '') return;
-    handleReconnect();
-  }, [debouncedInterpolatedURL, connectionStatus]);
+    if (connectionStatus !== 'connected' || debouncedInterpolatedURL === '' || debouncedInterpolatedURL !== interpolatedURL) {
+      return;
+    }
+    if (connectedURL.current === null) {
+      connectedURL.current = debouncedInterpolatedURL;
+
+      return;
+    }
+    if (connectedURL.current !== debouncedInterpolatedURL) {
+      handleReconnect();
+    }
+  }, [debouncedInterpolatedURL, interpolatedURL, connectionStatus]);
 
   return (
     <StyledWrapper>
       <div className="flex items-center h-full">
-        <div className="flex items-center input-container flex-1 w-full min-w-0 pr-2 h-full relative">
+        <div className="flex items-center input-container flex-1 w-full min-w-0 pr-2 h-full relative" data-testid="ws-request-url">
           <div className="flex items-center justify-center px-[10px]">
             <span className="text-xs font-medium method-ws">WS</span>
           </div>

@@ -2,18 +2,31 @@ import classnames from 'classnames';
 import Documentation from 'components/Documentation/index';
 import RequestHeaders from 'components/RequestPane/RequestHeaders';
 import StatusDot from 'components/StatusDot/index';
+import ToolHint from 'components/ToolHint/index';
+import ActionIcon from 'ui/ActionIcon';
+import { IconPlus, IconWand } from '@tabler/icons';
 import { find } from 'lodash';
 import { updateRequestPaneTab } from 'providers/ReduxStore/slices/tabs';
-import { useEffect } from 'react';
+import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
+import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import toast from 'react-hot-toast';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
 import { getPropertyFromDraftOrRequest } from 'utils/collections/index';
+import { prettifyJsonString, uuid } from 'utils/common/index';
+import xmlFormat from 'xml-formatter';
 import WsBody from '../WsBody/index';
 import StyledWrapper from './StyledWrapper';
 import WSAuth from './WSAuth';
 import WSSettingsPane from '../WSSettingsPane/index';
 import { hasEffectiveAuth } from 'utils/auth';
 import { AUTH_MODES_WS } from 'utils/common/constants';
+import type { WebSocketMessage, WebSocketRequestBody } from '@bruno-types';
+
+const PRETTIFIERS: Record<string, (content: string) => string> = {
+  json: prettifyJsonString,
+  xml: (content) => xmlFormat(content, { collapseContent: true })
+};
 
 const WSRequestPane = ({
   item,
@@ -32,6 +45,59 @@ const WSRequestPane = ({
   };
 
   const focusedTab = find(tabs, (t) => t.uid === activeTabUid);
+  const body = getPropertyFromDraftOrRequest(item, 'request.body') as WebSocketRequestBody | undefined;
+  const [addedMessageUid, setAddedMessageUid] = useState<string | null>(null);
+
+  const addNewMessage = () => {
+    const currentMessages: WebSocketMessage[] = Array.isArray(body?.ws)
+      ? body.ws.map((msg) => ({ ...msg, selected: false }))
+      : [];
+    const uid = uuid();
+    currentMessages.push({
+      uid,
+      name: `message ${currentMessages.length + 1}`,
+      content: '',
+      type: 'json',
+      selected: true
+    });
+    dispatch(updateRequestBody({
+      content: currentMessages,
+      itemUid: item.uid,
+      collectionUid: collection.uid
+    }));
+    setAddedMessageUid(uid);
+  };
+
+  const onPrettifyAll = () => {
+    const currentMessages = [...(body?.ws || [])];
+    let changed = false;
+
+    currentMessages.forEach((msg, i) => {
+      const prettify = PRETTIFIERS[msg.type];
+      if (!prettify) {
+        return;
+      }
+      try {
+        const pretty = prettify(msg.content);
+        if (pretty !== msg.content) {
+          currentMessages[i] = { ...msg, content: pretty };
+          changed = true;
+        }
+      } catch (e) {
+        // Leave messages that don't parse unchanged.
+      }
+    });
+
+    if (changed) {
+      dispatch(updateRequestBody({
+        content: currentMessages,
+        itemUid: item.uid,
+        collectionUid: collection.uid
+      }));
+    } else {
+      toast.error('Nothing to prettify');
+    }
+  };
 
   // useEffect must be called before any early returns (React rules of hooks)
   useEffect(() => {
@@ -47,9 +113,9 @@ const WSRequestPane = ({
           <WsBody
             item={item}
             collection={collection}
-            hideModeSelector={true}
-            hidePrettifyButton={true}
             handleRun={handleRun}
+            onAddMessage={addNewMessage}
+            addedMessageUid={addedMessageUid}
           />
         );
       }
@@ -112,6 +178,20 @@ const WSRequestPane = ({
           Docs
           {docs && docs.length > 0 && <StatusDot type="default" testId="docs" />}
         </div>
+        {focusedTab.requestPaneTab === 'body' && (
+          <div className="flex items-center gap-2 ml-auto">
+            <ToolHint text="Prettify All" toolhintId="prettify-all-ws">
+              <ActionIcon data-testid="ws-prettify-all" onClick={onPrettifyAll}>
+                <IconWand size={14} strokeWidth={1.5} />
+              </ActionIcon>
+            </ToolHint>
+            <ToolHint text="Add Message" toolhintId="add-msg-ws">
+              <ActionIcon data-testid="ws-add-message" onClick={addNewMessage}>
+                <IconPlus size={15} strokeWidth={1.5} />
+              </ActionIcon>
+            </ToolHint>
+          </div>
+        )}
       </div>
       <section
         className={classnames('flex w-full flex-1 h-full mt-4')}

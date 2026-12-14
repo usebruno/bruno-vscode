@@ -29,6 +29,7 @@ export function buildCommonLocators(frame: FrameLike | Sidebar): PageLocators & 
 
 const buildLocators = (frame: FrameLike) => ({
   saveButton: () => frame.getByRole('button', { name: 'Save' }),
+  toast: (text: string) => frame.getByRole('status').filter({ hasText: text }),
   collectionSettings: {
     container: () => frame.getByTestId('collection-settings'),
     // Overview → Requests line, e.g. "2 requests in collection".
@@ -307,11 +308,23 @@ const buildLocators = (frame: FrameLike) => ({
   ws: {
     // "Connect" control in the URL bar (present only while disconnected).
     connectButton: () => frame.getByTestId('ws-connect-button'),
+    urlEditor: () => frame.getByTestId('ws-request-url').locator('.CodeMirror'),
+    runButton: () => frame.getByTestId('run-button'),
     // Strip shown once the socket is connected.
     connectionStatusStrip: () => frame.locator('.connection-status-strip'),
     // Text of an incoming message in the WS response pane.
     incomingMessage: () => frame.locator('.ws-message.ws-incoming .message-content'),
-    errorMessage: () => frame.locator('.ws-message.ws-error .message-content')
+    errorMessage: () => frame.locator('.ws-message.ws-error .message-content'),
+    addMessage: () => frame.getByTestId('ws-add-message'),
+    prettifyAll: () => frame.getByTestId('ws-prettify-all'),
+    messages: () => frame.getByTestId('ws-messages-container').locator('> div'),
+    message: (index: number) => frame.getByTestId(`ws-message-${index}`),
+    messageHeader: (index: number) => frame.getByTestId(`ws-message-header-${index}`),
+    messageLabel: (index: number) => frame.getByTestId(`ws-message-label-${index}`),
+    messageNameInput: (index: number) => frame.getByTestId(`ws-message-name-input-${index}`),
+    messageEditor: (index: number) => frame.getByTestId(`ws-message-body-${index}`).locator('.CodeMirror'),
+    sendMessage: (index: number) => frame.getByTestId(`ws-send-msg-${index}`),
+    deleteMessage: (index: number) => frame.getByTestId(`ws-delete-msg-${index}`)
   },
   runner: {
     runCollectionButton: () => frame.getByRole('button', { name: 'Run Collection' }),

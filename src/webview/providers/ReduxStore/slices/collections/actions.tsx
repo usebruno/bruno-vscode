@@ -8,7 +8,7 @@ import get from 'lodash/get';
 import set from 'lodash/set';
 import trim from 'lodash/trim';
 import type { RootState, AppDispatch } from 'providers/ReduxStore/index';
-import type { AppCollection, AppItem, DotEnvVariable, RequestSent } from '@bruno-types';
+import type { AppCollection, AppItem, DotEnvVariable, RequestSent, WebSocketMessage } from '@bruno-types';
 import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 
 /** Redux thunk action creator type */
@@ -129,7 +129,9 @@ import {
   isItemARequest,
   getAllVariables,
   transformRequestToSaveToFilesystem,
-  transformCollectionRootToSave
+  transformCollectionRootToSave,
+  getSelectedWsMessageIndex,
+  getPropertyFromDraftOrRequest
 } from 'utils/collections';
 import { waitForNextTick } from 'utils/common';
 import { uuid } from '@bruno-utils/uuid';
@@ -691,7 +693,7 @@ const extractPromptVariablesForRequest = async (item: AppItem, collection: AppCo
   });
 };
 
-export const sendRequest = (item: AppItem, collectionUid: string): ThunkAction<Promise<void>> => (dispatch, getState) => {
+export const sendRequest = (item: AppItem, collectionUid: string, wsMessageIndex?: number): ThunkAction<Promise<void>> => (dispatch, getState) => {
   const state = getState();
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
@@ -750,7 +752,9 @@ export const sendRequest = (item: AppItem, collectionUid: string): ThunkAction<P
           toast.error(err.message);
         });
     } else if (isWsRequest) {
-      sendWsRequest(itemCopy, collectionCopy, environment, collectionCopy.runtimeVariables)
+      const wsMessages: WebSocketMessage[] = getPropertyFromDraftOrRequest(itemCopy, 'request.body.ws') ?? [];
+      const wsSelectedMessageIndex = wsMessageIndex ?? getSelectedWsMessageIndex(wsMessages);
+      sendWsRequest(itemCopy, collectionCopy, environment, collectionCopy.runtimeVariables, wsSelectedMessageIndex)
         .then(() => resolve())
         .catch((err: Error) => {
           toast.error(err.message);

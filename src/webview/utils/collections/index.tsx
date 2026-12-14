@@ -5,7 +5,7 @@ import { sortByNameThenSequence } from 'utils/common/index';
 import path, { normalizePath } from 'utils/common/path';
 // @ts-expect-error - isRequestTagsIncluded may not be exported in type definitions
 import { isRequestTagsIncluded } from '@usebruno/common';
-import type { AppCollection, AppItem, Environment, UID } from '@bruno-types';
+import type { AppCollection, AppItem, Environment, UID, WebSocketMessage } from '@bruno-types';
 import { SCRIPT_ERROR_FIELDS } from '@bruno-types';
 
 const replaceTabsWithSpaces = (str: string | null | undefined, numSpaces = 2): string => {
@@ -758,13 +758,15 @@ export const transformRequestToSaveToFilesystem = (item: any) => {
         {
           name,
           content,
-          type
+          type,
+          selected
         }: any,
         index: number
       ) => ({
         name: name ? name : `message ${index + 1}`,
         type,
-        content: replaceTabsWithSpaces(content)
+        content: replaceTabsWithSpaces(content),
+        selected: selected || false
       }))
     };
   }
@@ -992,6 +994,7 @@ export const refreshUidsInItem = (item: AppItem): AppItem => {
   each(get(item, 'request.body.multipartForm'), (param: { uid?: string }) => (param.uid = uuid()));
   each(get(item, 'request.body.formUrlEncoded'), (param: { uid?: string }) => (param.uid = uuid()));
   each(get(item, 'request.body.file'), (param: { uid?: string }) => (param.uid = uuid()));
+  each(get(item, 'request.body.ws'), (message: { uid?: string }) => (message.uid = uuid()));
   each(get(item, 'request.assertions'), (assertion: { uid?: string }) => (assertion.uid = uuid()));
 
   return item;
@@ -1562,6 +1565,13 @@ export const getRequestItemsForCollectionRun = ({
 
 export const getPropertyFromDraftOrRequest = (item: any, propertyKey: any, defaultValue: any = null) => {
   return item.draft ? get(item, `draft.${propertyKey}`, defaultValue) : get(item, propertyKey, defaultValue);
+};
+
+// The message the URL bar's Send sends: the one marked selected, else the first.
+export const getSelectedWsMessageIndex = (messages: WebSocketMessage[]): number => {
+  const index = messages.findIndex((message) => message.selected);
+
+  return index >= 0 ? index : 0;
 };
 
 export const transformExampleToDraft = (example: any, newExample: any) => {
