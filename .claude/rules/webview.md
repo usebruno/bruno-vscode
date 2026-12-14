@@ -32,7 +32,7 @@ code must not deepen the dependency:
   app stay close to upstream so fixes can be ported both ways.
 - Flag `fs`, `path`, `process` or `vscode` imports anywhere under `src/webview`.
 - Imports use the rsbuild aliases (`components/`, `providers/`, `hooks/`, `utils/`, `themes/`,
-  `assets/`, `selectors/`, `ui/`, `views/`) and `@bruno-types`; `tsconfig.base.json` and
+  `assets/`, `selectors/`, `ui/`, `views/`) and `@bruno-types`; the root `tsconfig.json` and
   `vitest.config.ts` carry the same aliases, so a new alias is added in all three.
 
 ## Protocol

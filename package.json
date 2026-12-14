@@ -852,7 +852,7 @@
     "dev:webview": "rsbuild dev -c rsbuild.webview.config.mjs",
     "copy:ui": "node scripts/copy-ui.js",
     "copy:packages": "node scripts/copy-packages.js",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -p . && tsc -p src/extension && tsc -p src/webview && tsc -p tests/e2e",
     "package": "npx @vscode/vsce package --no-dependencies",
     "test": "vitest run",
     "test:watch": "vitest",
