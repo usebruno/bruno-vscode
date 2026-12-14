@@ -8,8 +8,6 @@
     // Set explicitly because the ES2020 target's default lib includes the DOM types. Configs for code
     // that runs in a page (src/webview, tests/e2e) add DOM themselves.
     "lib": ["ES2020"],
-    // Only the @types packages listed here are loaded. Node's are needed everywhere: the extension
-    // host and the tooling run on Node, and the webview bundle polyfills Buffer and process.
     "types": ["node"],
     "strict": false,
     "esModuleInterop": true,
