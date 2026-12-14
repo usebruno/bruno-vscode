@@ -590,7 +590,7 @@ export const collectionsSlice = createSlice({
             }
 
             const disabledQueryParams = filter(httpRequest.params, (p) => !p.enabled && p.type === 'query');
-            let enabledQueryParams = httpRequest.params.filter((p) => p.enabled && p.type === 'query');
+            let enabledQueryParams = filter(httpRequest.params, (p) => !!p.enabled && p.type === 'query');
             let oldPathParams = filter(httpRequest.params, (p) => p.type === 'path');
             let newPathParams: ParamType[] = [];
 
@@ -606,7 +606,7 @@ export const collectionsSlice = createSlice({
 
               // Once found, remove it - to accommodate duplicate query params
               if (existingQueryParam) {
-                enabledQueryParams = enabledQueryParams.filter((p) => p?.uid !== existingQueryParam?.uid);
+                enabledQueryParams = filter(enabledQueryParams, (p) => p?.uid !== existingQueryParam?.uid);
               }
             });
 

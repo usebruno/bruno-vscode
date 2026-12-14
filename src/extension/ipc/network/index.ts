@@ -161,7 +161,7 @@ interface BrunoRequest extends OAuth2CredentialRequest {
   } | undefined;
   // data property is used by BrunoRequest class for getBody()
   // This should be set based on body mode for scripts/assertions to work
-  data?: unknown | undefined;
+  data?: unknown;
   auth?: {
     mode?: string;
     basic?: { username?: string; password?: string };

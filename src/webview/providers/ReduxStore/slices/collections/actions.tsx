@@ -1760,12 +1760,12 @@ export const newWsRequest = (params: NewWsRequestParams): ThunkAction<Promise<vo
   });
 };
 
-export const loadGrpcMethodsFromReflection = (item: AppItem, collectionUid: string, url: string): ThunkAction<Promise<void>> => async (_dispatch, getState) => {
+export const loadGrpcMethodsFromReflection = (item: AppItem, collectionUid: string, url: string): ThunkAction<Promise<unknown>> => async (_dispatch, getState) => {
   const state = getState();
   const collection = findCollectionByUid(state.collections.collections, collectionUid);
   const { globalEnvironments, activeGlobalEnvironmentUid } = state.globalEnvironments;
 
-  return new Promise<void>(async (resolve, reject) => {
+  return new Promise<unknown>(async (resolve, reject) => {
     if (!collection) {
       return reject(new Error('Collection not found'));
     }
@@ -1789,7 +1789,7 @@ export const loadGrpcMethodsFromReflection = (item: AppItem, collectionUid: stri
       }
     } catch (error) {
       if (error === 'cancelled') {
-        return resolve(); // Resolve without error if user cancels prompt
+        return resolve(undefined); // Resolve without error if user cancels prompt
       }
       return reject(error);
     }
@@ -1802,7 +1802,7 @@ export const loadGrpcMethodsFromReflection = (item: AppItem, collectionUid: stri
         environment,
         runtimeVariables
       })
-      .then(() => resolve())
+      .then(resolve)
       .catch(reject);
   });
 };
