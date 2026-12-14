@@ -480,21 +480,26 @@ export function registerSidebarCommands(
     const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
     const uri = input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText ? input.uri : undefined;
 
-    if (!treeView.visible || uri?.toString() === activeUri) {
+    if (uri?.toString() === activeUri) {
       return;
     }
 
-    activeUri = undefined;
+    activeUri = uri?.toString();
+    if (!treeView.visible) {
+      return;
+    }
+
     const entity = uri && await provider.findRequestEntity(uri);
     if (entity) {
       await treeView.reveal(entity, { select: true, focus: false });
-      activeUri = entity.uri.toString();
     }
   };
 
   const onTabsChanged = (): void => {
     // A reveal can fail while the tree is mid-refresh; the next tab change tries again.
-    void selectActiveRequest().catch((): void => undefined);
+    void selectActiveRequest().catch((): void => {
+      activeUri = undefined;
+    });
   };
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(onTabsChanged),
