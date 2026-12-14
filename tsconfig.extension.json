@@ -1,5 +1,6 @@
 {
-  // The extension host runs in Node, so it gets the Node runtime's lib and no DOM.
+  // The extension host runs in Node, so it gets the Node runtime's lib and no DOM. The shared code is
+  // checked here too, which keeps browser-only APIs out of it.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
@@ -9,10 +10,9 @@
   },
   "include": [
     "src/extension/**/*",
+    "src/utils/**/*",
+    "src/bruno-types/**/*",
     "src/types/modules.d.ts",
     "src/types/usebruno.d.ts"
-  ],
-  "references": [
-    { "path": "./tsconfig.shared.json" }
   ]
 }

@@ -4,7 +4,6 @@
   "extends": "./tsconfig.base.json",
   "files": [],
   "references": [
-    { "path": "./tsconfig.shared.json" },
     { "path": "./tsconfig.extension.json" },
     { "path": "./tsconfig.webview.json" },
     { "path": "./tsconfig.tools.json" },

@@ -116,13 +116,15 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
   the emitted scripts in rsbuild's order (chunk dependency order).
 - Typecheck: `tsc -b` over project references. `tsconfig.json` checks nothing itself: it lists
   the projects and extends `tsconfig.base.json` (compiler options, strict flags with `strict`
-  itself off, path aliases), which esbuild reads for the aliases. Each file belongs to one project:
-  `tsconfig.shared.json` (`src/utils`, `src/bruno-types`; no DOM, since both sides import it),
+  itself off, path aliases), which esbuild reads for the aliases. The projects, all `noEmit`:
   `tsconfig.extension.json` (the host; Node's ES2021 lib, no DOM), `tsconfig.webview.json` (DOM,
   plus the `src/types` augmentations), `tsconfig.tools.json` (the vitest and Playwright configs
-  and `src/__mocks__`) and `tests/e2e`. The shared project emits declarations, which the others
-  check against, into `node_modules/.cache/tsc`; the rest are `noEmit`. Ambient declarations for
-  untyped packages are in `src/types/modules.d.ts` and `src/types/usebruno.d.ts`.
+  and `src/__mocks__`) and `tests/e2e`. The shared `src/utils` and `src/bruno-types` are in both
+  the extension and the webview project, so they are checked against each side, the host's check
+  keeping browser-only APIs out of them; no project references another, as a referenced project
+  would have to emit declarations. `tsc -b` keeps its build info in `node_modules/.cache/tsc`.
+  Ambient declarations for untyped packages are in `src/types/modules.d.ts` and
+  `src/types/usebruno.d.ts`.
 - Debug: `.vscode/launch.json` → "Run Bruno Extension" (extension host with
   `--extensionDevelopmentPath`, source maps from `dist/`).
 - Unit tests: vitest, `src/**/*.{spec,test}.ts`, Node environment, `vscode` aliased to
