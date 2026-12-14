@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 import jsyaml from 'js-yaml';
 import { exportApiSpec } from './openapi-spec';
 
@@ -10,7 +11,7 @@ const exportItem = (name: string, body: Record<string, unknown>) => {
         type: 'http-request',
         name,
         depth: 1,
-        request: { method: 'POST', url: 'https://example.com/upload', body }
+        request: { method: 'POST', url: `https://example.com/${name}`, body }
       }
     ]
   });
@@ -39,7 +40,7 @@ describe('exportApiSpec request bodies', () => {
       formUrlEncoded: [{ name: 'user', value: 'bruno' }]
     });
 
-    expect(spec.paths['/upload']?.post?.requestBody).toEqual({ $ref: '#/components/requestBodies/login' });
+    expect(spec.paths['/login']?.post?.requestBody).toEqual({ $ref: '#/components/requestBodies/login' });
     expect(spec.components.requestBodies.login).toBeDefined();
     expect(spec.components.schemas.login).toBeDefined();
   });
@@ -47,6 +48,6 @@ describe('exportApiSpec request bodies', () => {
   it('exports a text body as text/plain', () => {
     const spec = exportItem('note', { mode: 'text', text: 'hello' });
 
-    expect(spec.paths['/upload']?.post?.requestBody).toEqual({ content: { 'text/plain': { schema: { type: 'string' } } } });
+    expect(spec.paths['/note']?.post?.requestBody).toEqual({ content: { 'text/plain': { schema: { type: 'string' } } } });
   });
 });

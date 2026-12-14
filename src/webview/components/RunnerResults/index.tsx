@@ -300,7 +300,7 @@ export default function RunnerResults({
                 autoCorrect="off"
                 autoCapitalize="off"
                 spellCheck="false"
-                value={delay ?? undefined}
+                value={delay ?? ''}
                 onChange={(e) => setDelay(e.target.value)}
               />
             </div>
