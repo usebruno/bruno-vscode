@@ -42,7 +42,7 @@ import {
 } from '../utils/workspace-config';
 import { prepareWorkspaceConfigForClient } from './workspace';
 import { parseBruFileMeta, hydrateRequestWithUuid } from '../utils/collection';
-import collectionWatcher from '../app/collection-watcher';
+import collectionWatcher, { type CollectionWatcher } from '../app/collection-watcher';
 import { transformBrunoConfigBeforeSave } from '../utils/transformBrunoConfig';
 import { defaultBrunoConfig, defaultCollectionRoot } from '../../utils/collection';
 import { DEFAULT_GITIGNORE } from '../utils/constants';
@@ -78,18 +78,6 @@ interface BrunoConfig {
   [key: string]: unknown;
 }
 
-/** Message sender type for sending events to webview */
-type MessageSender = (channel: string, ...args: unknown[]) => void;
-
-interface CollectionWatcherInterface {
-  hasWatcher(path: string): boolean;
-  getAllWatcherPaths(): string[];
-  addWatcher(watchPath: string, collectionUid: string): void;
-  removeWatcher(watchPath: string, collectionUid?: string): void;
-  loadSingleRequest?(requestFilePath: string, collectionUid: string, collectionPath: string, targetSender?: MessageSender): Promise<void>;
-  setupWatchersOnly?(watchPath: string, collectionUid: string): void;
-}
-
 const envHasSecrets = (environment: Environment): boolean => {
   const secrets = _.filter(environment.variables, (v) => v.secret);
   return secrets && secrets.length > 0;
@@ -119,7 +107,7 @@ const validatePathIsInsideCollection = (filePath: string): void => {
   }
 };
 
-const registerCollectionIpc = (watcher: CollectionWatcherInterface): void => {
+const registerCollectionIpc = (watcher: CollectionWatcher): void => {
   registerHandler('renderer:create-collection', async (args) => {
     const [collectionName, collectionFolderNameInput, collectionLocation, options = {}] = args as [string, string, string, { format?: string }];
 

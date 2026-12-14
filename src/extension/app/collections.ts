@@ -13,16 +13,10 @@ import {
 } from '../utils/workspace-config';
 import { prepareWorkspaceConfigForClient } from '../ipc/workspace';
 import { parseCollection } from '../utils/parse';
+import type { CollectionWatcher } from './collection-watcher';
 
 // Message sender type - will be set by the extension (variadic args)
 type MessageSender = (channel: string, ...args: unknown[]) => void;
-
-interface CollectionWatcher {
-  hasWatcher(collectionPath: string): boolean;
-  addWatcher(watchPath: string, collectionUid: string): void;
-  loadSingleRequest(requestFilePath: string, collectionUid: string, collectionPath: string, targetSender?: MessageSender): Promise<void>;
-  setupWatchersOnly(watchPath: string, collectionUid: string): void;
-}
 
 // Event emitter for internal events
 type EventEmitter = (event: string, ...args: unknown[]) => void;
