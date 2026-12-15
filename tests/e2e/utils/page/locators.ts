@@ -354,6 +354,7 @@ const buildLocators = (frame: FrameLike) => ({
   },
   logs: {
     container: () => frame.getByTestId('bruno-logs-container'),
+    clearButton: () => frame.getByRole('button', { name: 'Clear' }),
   },
   sandboxMode: {
     selector: () => frame.getByTestId('sandbox-mode-selector'),
