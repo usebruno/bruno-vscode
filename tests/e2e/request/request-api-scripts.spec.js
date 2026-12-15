@@ -18,14 +18,16 @@ import { TEST_SERVER_LOCAL_URL } from '../utils/urls';
 const FIXTURE_PATH = path.resolve(__dirname, 'fixtures/api-scripts-collection.yml');
 
 test.describe('Request API Scripts', () => {
-    for (const sandboxMode of ['developer', 'safe']) {
-        test(`Verify the listed api scripts supported in Bruno extension app [${sandboxMode}]`, async ({ page, tmpDir }) => {
-            const collectionName = 'API Scripts collection';
-            const folderName = 'api script folder';
-            const requestName = 'ping';
-            const requestUrl = `${TEST_SERVER_LOCAL_URL}/raw-body/:id?from=fixture`;
-            const { sidebar } = await createSetup({ collections: [FIXTURE_PATH] }, page, tmpDir);
+    test('Verify the listed api scripts supported in Bruno extension app', async ({ page, tmpDir }) => {
+        // One VS Code instance covers both developer and safe sandbox modes, so this test runs longer than the default.
 
+        const collectionName = 'API Scripts collection';
+        const folderName = 'api script folder';
+        const requestName = 'ping';
+        const requestUrl = `${TEST_SERVER_LOCAL_URL}/raw-body/:id?from=fixture`;
+        const { sidebar } = await createSetup({ collections: [FIXTURE_PATH] }, page, tmpDir);
+
+        for (const sandboxMode of ['developer', 'safe']) {
             await expandCollection(sidebar, collectionName);
             await expandFolder(sidebar, folderName);
             await sidebar.clickRequest(collectionName, requestName);
@@ -122,11 +124,11 @@ test.describe('Request API Scripts', () => {
             await sidebar.clickRequest(collectionName, 'disable-parsing-response-json');
             await sendRequest(activeEditor(page), 200);
 
-            const logs = await test.step("Open the logframe", async () => {
+            const logsFrame = await test.step("Open the logframe", async () => {
                 await runCommand(page, 'Bruno Logs: Focus on Logs View');
-                const logsFrame = await getWebviewFrame(page, (frame) => buildCommonLocators(frame).logs.container());
-                return buildCommonLocators(logsFrame).logs.container();
+                return getWebviewFrame(page, (frame) => buildCommonLocators(frame).logs.container());
             });
+            const logs = buildCommonLocators(logsFrame).logs.container();
 
             await test.step("Verify req.getUrl() returns the correct url at collection, folder, and request levels", async () => {
                 await expect(logs).toContainText(`[collection] ${requestUrl}`);
@@ -276,7 +278,13 @@ test.describe('Request API Scripts', () => {
             await test.step('Verify req.disableParsingResponseJson() keeps the JSON response body as a raw string', async () => {
                 await expect(logs).toContainText('[disableParsingResponseJson] string');
             });
-        });
-    }
+
+            await test.step(`Clear logs, close panel and close all tabs [${sandboxMode}]`, async () => {
+                await buildCommonLocators(logsFrame).logs.clearButton().click();
+                await runCommand(page, 'View: Close Panel');
+                await runCommand(page, 'View: Close All Editors');
+            });
+        }
+    });
 
 });
