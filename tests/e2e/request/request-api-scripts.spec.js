@@ -33,6 +33,95 @@ test.describe('Request API Scripts', () => {
             await editorLocators(page).sandboxMode.option(sandboxMode).click();
             await sendRequestByName(page, requestName);
 
+            await test.step("Verify req.setHeader(name, value) sends the header the script sets", async () => {
+                await sidebar.clickRequest(collectionName, 'set-header');
+                await sendRequest(activeEditor(page), 200);
+                await verifyResponsePane(page, 'set-header', { tab: 'Response' }, { contains: ['x-set-by-req', 'from-set-header'] });
+            });
+
+            await test.step('Verify req.setUrl() updates the request url', async () => {
+                const updatedUrl = `${TEST_SERVER_LOCAL_URL}/ping`;
+
+                await sidebar.clickRequest(collectionName, 'set-url');
+                await sendRequest(activeEditor(page), 200);
+                await verifyResponsePane(page, 'set-url', { tab: 'Response' }, { contains: ['pong'] });
+                await openResponseTab(page, 'set-url', { tab: 'Timeline', section: 'Request' });
+
+                await expect(buildCommonLocators(activeEditor(page)).timeline.lastItem()).toContainText(updatedUrl);
+            });
+
+            await test.step('Verify req.setMethod() changes the request method', async () => {
+                const updatedMethod = 'POST';
+                const rawBodyUrl = `${TEST_SERVER_LOCAL_URL}/raw-body`;
+
+                await sidebar.clickRequest(collectionName, 'set-method');
+                await sendRequest(activeEditor(page), 200);
+                await openResponseTab(page, 'set-method', { tab: 'Timeline', section: 'Request' });
+
+                await expect(buildCommonLocators(activeEditor(page)).timeline.lastItem()).toContainText(`${updatedMethod}${rawBodyUrl}`);
+            });
+
+            await test.step('Verify req.setHeaders(headers) adds new headers and overwrites matching ones', async () => {
+                await sidebar.clickRequest(collectionName, 'set-headers');
+                await sendRequest(activeEditor(page), 200);
+                await verifyResponsePane(
+                    page,
+                    'set-headers',
+                    { tab: 'Timeline', section: 'Request' },
+                    {
+                        contains: ['x-batch-one', 'from-batch-one', 'x-batch-two', 'from-batch-two', 'overridden-by-set-headers']
+                    }
+                );
+            });
+
+            await test.step('Verify req.deleteHeader(name) removes the named request header', async () => {
+                await sidebar.clickRequest(collectionName, 'delete-header');
+                await sendRequest(activeEditor(page), 200);
+                await openResponseTab(page, 'delete-header', { tab: 'Timeline', section: 'Request' });
+                const deleteHeaderTimeline = editorLocators(page).timeline.panel(editorLocators(page).timeline.lastItem(), 'Request');
+                await expect(deleteHeaderTimeline).not.toContainText('x-delete-me');
+                await expect(deleteHeaderTimeline).not.toContainText('remove-me');
+            });
+
+            await test.step('Verify req.deleteHeaders(names) removes the specified request headers', async () => {
+                // same request used for req.deleteHeader(name) and req.deleteHeaders(names) so it utilizes the same timeline item
+                const deleteHeaderTimeline = editorLocators(page).timeline.panel(editorLocators(page).timeline.lastItem(), 'Request');
+                await expect(deleteHeaderTimeline).not.toContainText('x-delete-one');
+                await expect(deleteHeaderTimeline).not.toContainText('remove-one');
+                await expect(deleteHeaderTimeline).not.toContainText('x-delete-two');
+                await expect(deleteHeaderTimeline).not.toContainText('remove-two');
+            });
+
+            await sidebar.clickRequest(collectionName, 'get-body');
+            await sendRequest(activeEditor(page), 200);
+
+            await test.step('Verify req.setBody(body) replaces the request body with the object passed', async () => {
+                await sidebar.clickRequest(collectionName, 'set-body');
+                await sendRequest(activeEditor(page), 200);
+                await verifyResponsePane(
+                    page,
+                    'set-body',
+                    { tab: 'Response' },
+                    {
+                        contains: ['username', 'bruno-user', 'password', 'bruno-pass', 'requestedAt'],
+                        notContains: ['original-body'],
+                    }
+                );
+            });
+
+            await test.step('Verify req.setTimeout(milliseconds) fails the request when the response is slower', async () => {
+                await sendRequestByName(page, 'set-timeout');
+                await expect(editorLocators(page).responsePane()).toContainText(/timeout/i);
+            });
+
+            if (sandboxMode === 'developer') {
+                await sendRequestByName(page, 'on-fail');
+                await expect(editorLocators(page).responsePane()).toContainText(/timeout/i);
+            }
+
+            await sidebar.clickRequest(collectionName, 'disable-parsing-response-json');
+            await sendRequest(activeEditor(page), 200);
+
             const logs = await test.step("Open the logframe", async () => {
                 await runCommand(page, 'Bruno Logs: Focus on Logs View');
                 const logsFrame = await getWebviewFrame(page, (frame) => buildCommonLocators(frame).logs.container());
@@ -170,138 +259,22 @@ test.describe('Request API Scripts', () => {
                 await expect(logs).toContainText(`[request-header-count] ${expectedCount}`);
             });
 
-            await test.step("Close logs panel", async () => {
-                await runCommand(page, 'View: Close Panel');
-            });
-
-            await test.step("Verify req.setHeader(name, value) sends the header the script sets", async () => {
-                await sidebar.clickRequest(collectionName, 'set-header');
-                await sendRequest(activeEditor(page), 200);
-                await verifyResponsePane(page, 'set-header', { tab: 'Response' }, { contains: ['x-set-by-req', 'from-set-header'] });
-            });
-
-            await test.step('Verify req.setUrl() updates the request url', async () => {
-                const updatedUrl = `${TEST_SERVER_LOCAL_URL}/ping`;
-
-                await sidebar.clickRequest(collectionName, 'set-url');
-                await sendRequest(activeEditor(page), 200);
-                await verifyResponsePane(page, 'set-url', { tab: 'Response' }, { contains: ['pong'] });
-                await openResponseTab(page, 'set-url', { tab: 'Timeline', section: 'Request' });
-
-                await expect(buildCommonLocators(activeEditor(page)).timeline.lastItem()).toContainText(updatedUrl);
-            });
-
-            await test.step('Verify req.setMethod() changes the request method', async () => {
-                const updatedMethod = 'POST';
-                const rawBodyUrl = `${TEST_SERVER_LOCAL_URL}/raw-body`;
-
-                await sidebar.clickRequest(collectionName, 'set-method');
-                await sendRequest(activeEditor(page), 200);
-                await openResponseTab(page, 'set-method', { tab: 'Timeline', section: 'Request' });
-
-                await expect(buildCommonLocators(activeEditor(page)).timeline.lastItem()).toContainText(`${updatedMethod}${rawBodyUrl}`);
-            });
-
-            await test.step('Verify req.setHeaders(headers) adds new headers and overwrites matching ones', async () => {
-                await sidebar.clickRequest(collectionName, 'set-headers');
-                await sendRequest(activeEditor(page), 200);
-                await verifyResponsePane(
-                    page,
-                    'set-headers',
-                    { tab: 'Timeline', section: 'Request' },
-                    {
-                        contains: ['x-batch-one', 'from-batch-one', 'x-batch-two', 'from-batch-two', 'overridden-by-set-headers']
-                    }
-                );
-            });
-
-            await test.step('Verify req.deleteHeader(name) removes the named request header', async () => {
-                await sidebar.clickRequest(collectionName, 'delete-header');
-                await sendRequest(activeEditor(page), 200);
-                await openResponseTab(page, 'delete-header', { tab: 'Timeline', section: 'Request' });
-                const deleteHeaderTimeline = editorLocators(page).timeline.panel(editorLocators(page).timeline.lastItem(), 'Request');
-                await expect(deleteHeaderTimeline).not.toContainText('x-delete-me');
-                await expect(deleteHeaderTimeline).not.toContainText('remove-me');
-            });
-
-            await test.step('Verify req.deleteHeaders(names) removes the specified request headers', async () => {
-                // same request used for req.deleteHeader(name) and req.deleteHeaders(names) so it utilizes the same timeline item
-                const deleteHeaderTimeline = editorLocators(page).timeline.panel(editorLocators(page).timeline.lastItem(), 'Request');
-                await expect(deleteHeaderTimeline).not.toContainText('x-delete-one');
-                await expect(deleteHeaderTimeline).not.toContainText('remove-one');
-                await expect(deleteHeaderTimeline).not.toContainText('x-delete-two');
-                await expect(deleteHeaderTimeline).not.toContainText('remove-two');
-            });
-
             await test.step('Verify req.getBody(options) returns the parsed body by default and the raw body with raw: true', async () => {
-                await sidebar.clickRequest(collectionName, 'get-body');
-                await sendRequest(activeEditor(page), 200);
-
-                const bodyLogs = await test.step('Open the logframe', async () => {
-                    await runCommand(page, 'Bruno Logs: Focus on Logs View');
-                    const logsFrame = await getWebviewFrame(page, (frame) => buildCommonLocators(frame).logs.container());
-                    return buildCommonLocators(logsFrame).logs.container();
-                });
-                await expect(bodyLogs).toContainText('[getBody-raw] { "name": "bruno", "id": 1 }');
-                await runCommand(page, 'View: Close Panel');
-            });
-
-            await test.step('Verify req.setBody(body) replaces the request body with the object passed', async () => {
-                await sidebar.clickRequest(collectionName, 'set-body');
-                await sendRequest(activeEditor(page), 200);
-                await verifyResponsePane(
-                    page,
-                    'set-body',
-                    { tab: 'Response' },
-                    {
-                        contains: ['username', 'bruno-user', 'password', 'bruno-pass', 'requestedAt'],
-                        notContains: ['original-body'],
-                    }
-                );
-            });
-
-            await test.step('Verify req.setTimeout(milliseconds) fails the request when the response is slower', async () => {
-                await sendRequestByName(page, 'set-timeout');
-                await expect(editorLocators(page).responsePane()).toContainText(/timeout/i);
+                await expect(logs).toContainText('[getBody-raw] { "name": "bruno", "id": 1 }');
             });
 
             await test.step('Verify req.getTimeout() returns the timeout set by the script', async () => {
-                const timeoutLogs = await test.step('Open the logframe', async () => {
-                    await runCommand(page, 'Bruno Logs: Focus on Logs View');
-                    const logsFrame = await getWebviewFrame(page, (frame) => buildCommonLocators(frame).logs.container());
-                    return buildCommonLocators(logsFrame).logs.container();
-                });
-                await expect(timeoutLogs).toContainText('[getTimeout] 500');
-                await runCommand(page, 'View: Close Panel');
+                await expect(logs).toContainText('[getTimeout] 500');
             });
 
             if (sandboxMode === 'developer') {
                 await test.step('Verify req.onFail(callback) runs the callback with the error when the request fails', async () => {
-                    await sendRequestByName(page, 'on-fail');
-                    await expect(editorLocators(page).responsePane()).toContainText(/timeout/i);
-
-                    const onFailLogs = await test.step('Open the logframe', async () => {
-                        await runCommand(page, 'Bruno Logs: Focus on Logs View');
-                        const logsFrame = await getWebviewFrame(page, (frame) => buildCommonLocators(frame).logs.container());
-                        return buildCommonLocators(logsFrame).logs.container();
-                    });
-                    await expect(onFailLogs).toContainText(/\[onFail\] .*timeout/i);
-                    await runCommand(page, 'View: Close Panel');
+                    await expect(logs).toContainText(/\[onFail\] .*timeout/i);
                 });
             }
 
             await test.step('Verify req.disableParsingResponseJson() keeps the JSON response body as a raw string', async () => {
-                await sidebar.clickRequest(collectionName, 'disable-parsing-response-json');
-                await sendRequest(activeEditor(page), 200);
-
-                const disableParseLogs = await test.step('Open the logframe', async () => {
-                    await runCommand(page, 'Bruno Logs: Focus on Logs View');
-                    const logsFrame = await getWebviewFrame(page, (frame) => buildCommonLocators(frame).logs.container());
-                    return buildCommonLocators(logsFrame).logs.container();
-                });
-
-                await expect(disableParseLogs).toContainText('[disableParsingResponseJson] string');
-                await runCommand(page, 'View: Close Panel');
+                await expect(logs).toContainText('[disableParsingResponseJson] string');
             });
         });
     }
