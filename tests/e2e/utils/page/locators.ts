@@ -352,6 +352,13 @@ const buildLocators = (frame: FrameLike) => ({
     filterButton: (label: 'All' | 'Passed' | 'Failed' | 'Skipped') =>
       frame.getByRole('button', { name: label })
   },
+  logs: {
+    container: () => frame.getByTestId('bruno-logs-container'),
+  },
+  sandboxMode: {
+    selector: () => frame.getByTestId('sandbox-mode-selector'),
+    option: (mode: 'safe' | 'developer') => frame.getByTestId(`sandbox-mode-${mode}`),
+  },
   preferences: {
     root: () => frame.getByTestId('preferences'),
     tab: (name: 'General' | 'About') => frame.getByRole('tab', { name }),

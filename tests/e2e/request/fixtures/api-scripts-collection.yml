@@ -1,0 +1,242 @@
+opencollection: 1.0.0
+info:
+  name: API Scripts collection
+request:
+  headers:
+    - name: x-collection-header
+      value: from-collection
+  scripts:
+    - type: before-request
+      code: |
+        console.log('[collection]', req.getUrl());
+        console.log('[collection-host]', req.getHost());
+        console.log('[collection-path]', req.getPath());
+        console.log('[collection-query]', req.getQueryString());
+        console.log('[collection-params]', JSON.stringify(req.getPathParams()));
+        console.log('[collection-method]', req.getMethod());
+        console.log('[collection-name]', req.getName());
+        console.log('[collection-tags]', JSON.stringify(req.getTags()));
+        console.log('[collection-headers]', JSON.stringify(req.getHeaders()));
+        console.log('[collection-header]', 'x-collection-header', req.getHeader('x-collection-header'));
+        console.log('[collection-execution-mode]', req.getExecutionMode());
+        console.log('[collection-header-list]', 'X-Collection-Header', req.headerList.get('X-Collection-Header'));
+        const collectionHeader = req.headerList.one('X-Collection-Header');
+        console.log('[collection-header-one]', collectionHeader.key, collectionHeader.value);
+        console.log('[collection-header-all]', JSON.stringify(req.headerList.all().map((h) => h.key).sort()));
+        console.log('[collection-header-count]', req.headerList.count());
+items:
+  - info:
+      name: api script folder
+      type: folder
+    request:
+      headers:
+        - name: x-folder-header
+          value: from-folder
+      scripts:
+        - type: before-request
+          code: |
+            console.log('[folder]', req.getUrl());
+            console.log('[folder-host]', req.getHost());
+            console.log('[folder-path]', req.getPath());
+            console.log('[folder-query]', req.getQueryString());
+            console.log('[folder-params]', JSON.stringify(req.getPathParams()));
+            console.log('[folder-method]', req.getMethod());
+            console.log('[folder-name]', req.getName());
+            console.log('[folder-tags]', JSON.stringify(req.getTags()));
+            console.log('[folder-headers]', JSON.stringify(req.getHeaders()));
+            console.log('[folder-header]', 'x-folder-header', req.getHeader('x-folder-header'));
+            console.log('[folder-execution-mode]', req.getExecutionMode());
+            console.log('[folder-header-list]', 'X-Folder-Header', req.headerList.get('X-Folder-Header'));
+            const folderHeader = req.headerList.one('X-Folder-Header');
+            console.log('[folder-header-one]', folderHeader.key, folderHeader.value);
+            console.log('[folder-header-all]', JSON.stringify(req.headerList.all().map((h) => h.key).sort()));
+            console.log('[folder-header-count]', req.headerList.count());
+    items:
+      - info:
+          name: ping
+          type: http
+          seq: 1
+          tags:
+            - smoke
+            - fixture
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/raw-body/:id?from=fixture"
+          headers:
+            - name: x-fixture
+              value: from-fixture
+            - name: x-trace-id
+              value: trace-42
+          params:
+            - name: id
+              value: "42"
+              type: path
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                console.log('[request]', req.getUrl());
+                console.log('[request-host]', req.getHost());
+                console.log('[request-path]', req.getPath());
+                console.log('[request-query]', req.getQueryString());
+                console.log('[request-params]', JSON.stringify(req.getPathParams()));
+                console.log('[request-method]', req.getMethod());
+                console.log('[request-name]', req.getName());
+                console.log('[request-tags]', JSON.stringify(req.getTags()));
+                console.log('[request-headers]', JSON.stringify(req.getHeaders()));
+                console.log('[request-header]', 'x-fixture', req.getHeader('x-fixture'));
+                console.log('[request-execution-mode]', req.getExecutionMode());
+                console.log('[request-header-list]', 'X-Fixture', req.headerList.get('X-Fixture'));
+                const requestHeader = req.headerList.one('X-Fixture');
+                console.log('[request-header-one]', requestHeader.key, requestHeader.value);
+                console.log('[request-header-all]', JSON.stringify(req.headerList.all().map((h) => h.key).sort()));
+                console.log('[request-header-count]', req.headerList.count());
+      - info:
+          name: set-url
+          type: http
+          seq: 2
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/raw-body"
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.setUrl('http://127.0.0.1:8081/ping');
+                console.log('[setUrl]', req.getUrl());
+      - info:
+          name: set-header
+          type: http
+          seq: 3
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/headers"
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.setHeader('x-set-by-req', 'from-set-header');
+      - info:
+          name: set-method
+          type: http
+          seq: 4
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/raw-body"
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.setMethod('POST');
+                console.log('[setMethod]', req.getMethod());
+      - info:
+          name: set-headers
+          type: http
+          seq: 5
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/headers"
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.setHeaders({ 'x-batch-one': 'from-batch-one', 'x-batch-two': 'from-batch-two', 'x-collection-header': 'overridden-by-set-headers' });
+      - info:
+          name: delete-header
+          type: http
+          seq: 6
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/headers"
+          headers:
+            - name: x-keep-header
+              value: keep-me
+            - name: x-delete-me
+              value: remove-me
+            - name: x-delete-one
+              value: remove-one
+            - name: x-delete-two
+              value: remove-two
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.deleteHeader('x-delete-me');
+                req.deleteHeaders(['x-delete-one', 'x-delete-two']);
+      - info:
+          name: get-body
+          type: http
+          seq: 8
+        http:
+          method: POST
+          url: "http://127.0.0.1:8081/api/echo/json"
+          headers:
+            - name: Content-Type
+              value: application/json
+          body:
+            type: json
+            data: '{ "name": "bruno", "id": 1 }'
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                console.log('[getBody-raw]', req.getBody({ raw: true }));
+      - info:
+          name: set-body
+          type: http
+          seq: 9
+        http:
+          method: POST
+          url: "http://127.0.0.1:8081/api/echo/json"
+          headers:
+            - name: Content-Type
+              value: application/json
+          body:
+            type: json
+            data: '{ "original": "original-body" }'
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.setBody({ username: 'bruno-user', password: 'bruno-pass', requestedAt: new Date().toISOString() });
+      - info:
+          name: set-timeout
+          type: http
+          seq: 10
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/delay/3000"
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.setTimeout(500);
+                console.log('[getTimeout]', req.getTimeout());
+      - info:
+          name: on-fail
+          type: http
+          seq: 11
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/delay/3000"
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.setTimeout(500);
+                req.onFail((err) => console.log('[onFail]', err.message));
+      - info:
+          name: disable-parsing-response-json
+          type: http
+          seq: 12
+        http:
+          method: GET
+          url: "http://127.0.0.1:8081/headers"
+        runtime:
+          scripts:
+            - type: before-request
+              code: |
+                req.disableParsingResponseJson();
+            - type: after-response
+              code: |
+                console.log('[disableParsingResponseJson]', typeof res.getBody());
