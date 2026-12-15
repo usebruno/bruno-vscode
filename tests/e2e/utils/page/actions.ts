@@ -130,6 +130,13 @@ export async function expandFolder(sidebar: Sidebar, folderName: string): Promis
   await sidebar.expandFolder(folderName);
 }
 
+export async function reloadWindow(page: Page): Promise<void> {
+  const reloaded = page.waitForEvent('load');
+  await runCommand(page, 'Developer: Reload Window');
+  await reloaded;
+  await page.locator('.monaco-workbench .activitybar').waitFor({ timeout: 30_000 });
+}
+
 export async function collapseCollection(sidebar: Sidebar, collectionName: string): Promise<void> {
   await sidebar.collapseCollection(collectionName);
 }
@@ -1080,7 +1087,7 @@ export async function reloadWindow(page: Page): Promise<void> {
  * Type a tag into a tag field. Closes the suggestion list first, because Enter
  * would only pick the hint.
  */
-async function typeRunnerTag(page: Page, frame: Frame, input: Locator, tag: string): Promise<void> {
+async function typeRunnerTag(page: Page, frame: Frame | FrameLocator, input: Locator, tag: string): Promise<void> {
   await input.waitFor({ state: 'visible', timeout: 10_000 });
   await input.click();
   await page.keyboard.type(tag, { delay: 20 });
@@ -1506,6 +1513,18 @@ export async function setHeaders(page: Page, target: string, rows: TableRow[]): 
   const itemType = await openTab(page, target, 'Headers');
   const { headersTable } = buildCommonLocators(activeEditor(page));
   await addTableRows(page, headersTable(itemType), rows, 'editor');
+  await saveItem(page, itemType);
+}
+
+// e.g. setSettings('request-1', { tags: ['smoke'] })
+export async function setSettings(page: Page, request: string, settings: { tags?: string[] }): Promise<void> {
+  const itemType = await openTab(page, request, 'Settings');
+  const editor = activeEditor(page);
+
+  for (const tag of settings.tags ?? []) {
+    await typeRunnerTag(page, editor, buildCommonLocators(editor).runner.requestTagInput(), tag);
+  }
+
   await saveItem(page, itemType);
 }
 
