@@ -60,6 +60,13 @@ function handleMessage(message: IpcMessage): void {
     }
   }
 
+  // State VS Code keeps for this webview across a restart, set by the host.
+  if (message.type === 'event' && message.channel === 'main:set-webview-state') {
+    getVsCodeApi().setState(message.args?.[0]);
+
+    return;
+  }
+
   if (message.type === 'event' && message.channel) {
     const listeners = eventListeners.get(message.channel);
     const args = message.args || [];

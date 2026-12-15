@@ -40,7 +40,8 @@
   "activationEvents": [
     "workspaceContains:**/bruno.json",
     "workspaceContains:**/opencollection.yaml",
-    "workspaceContains:**/opencollection.yml"
+    "workspaceContains:**/opencollection.yml",
+    "onWebviewPanel:bruno.transientRequest"
   ],
   "main": "./dist/extension.js",
   "contributes": {

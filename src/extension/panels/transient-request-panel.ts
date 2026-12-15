@@ -40,11 +40,14 @@ interface IpcMessage {
 // Track open transient panels by item uid
 const transientPanels = new Map<string, vscode.WebviewPanel>();
 
+const TRANSIENT_VIEW_TYPE = 'bruno.transientRequest';
+
 const savedPanels = new Set<string>();
 
 /** An open transient request: what the extension knows at open, and the item once the webview reports it. */
 interface OpenTransient {
   collectionUid: string;
+  collectionPath: string;
   /** As given at open; `item.name` is the name as edited since. */
   name: string;
   /** The request as the webview last reported it; absent until it is built there. */
@@ -53,6 +56,27 @@ interface OpenTransient {
 
 // By item uid. An entry outlives its panel for the Undo grace period, so a reopen finds the item.
 const openTransients = new Map<string, OpenTransient>();
+
+/**
+ * Transient requests by item uid, kept so their panels can be restored after a restart.
+ * Written one uid at a time, so entries for panels not yet revived are kept.
+ */
+const STORAGE_KEY = 'bruno.transientRequests';
+
+let storage: vscode.Memento | undefined;
+
+function readStoredTransients(): Record<string, OpenTransient> {
+  return storage?.get<Record<string, OpenTransient>>(STORAGE_KEY, {}) ?? {};
+}
+
+function storeTransient(itemUid: string, open: OpenTransient): void {
+  void storage?.update(STORAGE_KEY, { ...readStoredTransients(), [itemUid]: open });
+}
+
+function forgetTransient(itemUid: string): void {
+  const { [itemUid]: _forgotten, ...rest } = readStoredTransients();
+  void storage?.update(STORAGE_KEY, rest);
+}
 
 /** The next free "Untitled N" among the transient requests open in `collectionUid`. */
 function nextTransientName(collectionUid: string): string {
@@ -116,10 +140,10 @@ export async function openTransientRequestPanel(
   }
 
   // Reopened within the Undo grace period, the entry still holds the item; keep it.
-  openTransients.set(itemUid, { ...openTransients.get(itemUid), collectionUid, name: itemName });
+  openTransients.set(itemUid, { ...openTransients.get(itemUid), collectionUid, collectionPath, name: itemName });
 
   const panel = vscode.window.createWebviewPanel(
-    'bruno.transientRequest',
+    TRANSIENT_VIEW_TYPE,
     itemName,
     vscode.ViewColumn.One,
     {
@@ -128,6 +152,41 @@ export async function openTransientRequestPanel(
     }
   );
 
+  setupTransientPanel(context, panel, itemUid, itemName, collectionUid, collectionPath, create);
+}
+
+/** Restores transient request panels after a restart. */
+export function registerTransientRequestSerializer(context: vscode.ExtensionContext): vscode.Disposable {
+  storage = context.workspaceState;
+
+  return vscode.window.registerWebviewPanelSerializer(TRANSIENT_VIEW_TYPE, {
+    async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: unknown) {
+      const itemUid = state && typeof state === 'object' && 'transientItemUid' in state ? state.transientItemUid : undefined;
+      const stored = typeof itemUid === 'string' ? readStoredTransients()[itemUid] : undefined;
+
+      // Nothing stored: the request was saved or closed before the restart.
+      if (typeof itemUid !== 'string' || !stored?.item || transientPanels.has(itemUid)) {
+        panel.dispose();
+
+        return;
+      }
+
+      openTransients.set(itemUid, stored);
+      panel.webview.options = WebviewHelper.getWebviewOptions(context.extensionUri);
+      setupTransientPanel(context, panel, itemUid, stored.name, stored.collectionUid, stored.collectionPath);
+    }
+  });
+}
+
+function setupTransientPanel(
+  context: vscode.ExtensionContext,
+  panel: vscode.WebviewPanel,
+  itemUid: string,
+  itemName: string,
+  collectionUid: string,
+  collectionPath: string,
+  create?: NewTransientRequest
+): void {
   panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'bruno-icon.png');
 
   transientPanels.set(itemUid, panel);
@@ -151,6 +210,8 @@ export async function openTransientRequestPanel(
     if (savedPanels.has(itemUid)) {
       savedPanels.delete(itemUid);
       openTransients.delete(itemUid);
+      forgetTransient(itemUid);
+
       return;
     }
 
@@ -168,6 +229,7 @@ export async function openTransientRequestPanel(
       (_progress, token) => new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           openTransients.delete(itemUid);
+          forgetTransient(itemUid);
           resolve();
         }, GRACE_MS);
 
@@ -199,6 +261,9 @@ export async function openTransientRequestPanel(
     // 1) Seed collection metadata and the transient item in Redux immediately.
     const loadedUid = await loadCollectionMetadata(collectionPath, webviewSender);
     const uid = loadedUid || collectionUid;
+
+    // Kept by VS Code across a restart, so the serializer can find the item.
+    stateManager.sendTo(webview, 'main:set-webview-state', { transientItemUid: itemUid });
 
     const item = openTransients.get(itemUid)?.item;
     if (item) {
@@ -318,6 +383,7 @@ export async function openTransientRequestPanel(
           const open = updatedUid && item ? openTransients.get(updatedUid) : undefined;
           if (open) {
             open.item = item;
+            storeTransient(updatedUid, open);
           }
         }
         if (channel === 'transient:item-ready' && args?.[0]) {
