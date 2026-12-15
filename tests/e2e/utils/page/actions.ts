@@ -1087,7 +1087,7 @@ export async function reloadWindow(page: Page): Promise<void> {
  * Type a tag into a tag field. Closes the suggestion list first, because Enter
  * would only pick the hint.
  */
-async function typeRunnerTag(page: Page, frame: Frame | FrameLocator, input: Locator, tag: string): Promise<void> {
+async function typeRunnerTag(page: Page, frame: Frame, input: Locator, tag: string): Promise<void> {
   await input.waitFor({ state: 'visible', timeout: 10_000 });
   await input.click();
   await page.keyboard.type(tag, { delay: 20 });
@@ -1519,10 +1519,13 @@ export async function setHeaders(page: Page, target: string, rows: TableRow[]): 
 // e.g. setSettings('request-1', { tags: ['smoke'] })
 export async function setSettings(page: Page, request: string, settings: { tags?: string[] }): Promise<void> {
   const itemType = await openTab(page, request, 'Settings');
-  const editor = activeEditor(page);
+  const { requestSettings } = editorLocators(page);
 
   for (const tag of settings.tags ?? []) {
-    await typeRunnerTag(page, editor, buildCommonLocators(editor).runner.requestTagInput(), tag);
+    await requestSettings.tagInput().click();
+    await page.keyboard.insertText(tag);
+    await page.keyboard.press('Enter');
+    await requestSettings.tag(tag).waitFor();
   }
 
   await saveItem(page, itemType);

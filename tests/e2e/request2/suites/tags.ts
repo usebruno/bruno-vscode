@@ -30,7 +30,7 @@ async function verifyRequestLevelTags(page: Page) {
   await reloadWindow(page);
 
   await openTab(page, 'request-1', 'Settings');
-  await expect(editorLocators(page).runner.tagChipButton(TAG)).toBeVisible();
+  await expect(editorLocators(page).requestSettings.tag(TAG)).toBeVisible();
 }
 
 export async function run(page: Page) {
