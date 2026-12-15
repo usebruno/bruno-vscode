@@ -10,7 +10,6 @@ debugMiddleware.startListening({
     console.debug('action', action.type);
     // Avoid logging full payload/state which can cause stack overflow with circular refs
     // console.debug('action.payload', action.payload);
-    // console.debug(listenerApi.getState());
   }
 });
 
