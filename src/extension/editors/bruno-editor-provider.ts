@@ -50,8 +50,10 @@ interface ScriptErrorFocus {
 
 const pendingVariablesModeRequests = new Map<string, { collectionRoot: string }>();
 const pendingScriptErrorFocus = new Map<string, ScriptErrorFocus>();
-// Stores view data per webview so renderer:ready can re-send as fallback
 const viewDataByWebview = new Map<vscode.Webview, Record<string, unknown>>();
+// The first load is posted before the webview can listen, and a remote window can drop those
+// messages, so renderer:ready runs the load again once the webview is mounted.
+const collectionLoadByWebview = new Map<vscode.Webview, { params: CollectionLoadParams; loading: Promise<void> }>();
 const webviewByFilePath = new Map<string, vscode.Webview>();
 
 function syncTabTitleWithRequestName(
@@ -170,6 +172,7 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
       stateManager.removeWebview(webviewPanel.webview);
       unregisterDocument(document.uri.fsPath);
       viewDataByWebview.delete(webviewPanel.webview);
+      collectionLoadByWebview.delete(webviewPanel.webview);
       webviewByFilePath.delete(path.normalize(document.uri.fsPath));
     });
 
@@ -185,12 +188,13 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
 
     // Start collection loading immediately in parallel with webview initialization.
     if (collectionRoot) {
-      this._loadCollection({
+      const params: CollectionLoadParams = {
         filePath,
         collectionRoot,
         isVariablesMode,
         webviewPanel
-      });
+      };
+      collectionLoadByWebview.set(webviewPanel.webview, { params, loading: this._loadCollection(params) });
     }
   }
 
@@ -361,14 +365,16 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
         });
 
         if (channel === 'renderer:ready') {
-          // Collection loading already started in resolveCustomTextEditor.
           // The renderer:ready handler (preferences/global-envs) was invoked above.
-          // Re-send view data as fallback in case the proactive send was missed.
-          const storedViewData = viewDataByWebview.get(webview);
-          if (storedViewData) {
-            stateManager.sendTo(webview, 'main:set-view', storedViewData);
-          }
+          // Replay the collection, the item and the view to this webview, now that it listens.
           clearCurrentWebview();
+          const collectionLoad = collectionLoadByWebview.get(webview);
+          if (collectionLoad) {
+            const { params } = collectionLoad;
+            const loading = collectionLoad.loading.then(() => this._loadCollection(params));
+            collectionLoadByWebview.set(webview, { params, loading });
+          }
+
           return;
         }
       } catch (error) {
