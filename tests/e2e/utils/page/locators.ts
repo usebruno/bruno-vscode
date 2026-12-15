@@ -202,6 +202,10 @@ const buildLocators = (frame: FrameLike) => ({
     selectFile: () => frame.getByTestId('file-picker-button').first(),
     selectedFileName: () => frame.getByTestId('file-picker-file-name').first()
   },
+  requestSettings: {
+    tagInput: () => frame.getByTestId('tag-input'),
+    tag: (tag: string) => frame.getByRole('button', { name: tag })
+  },
   oauth2: {
     authModeSelector: () => frame.getByTestId('oauth2-auth-mode-selector'),
     grantTypeSelector: () => frame.getByTestId('oauth2-grant-type-selector'),
