@@ -57,15 +57,15 @@ const WSBody = ({
   const hasMessages = messages.length > 0;
   const [paneHeight, setPaneHeight] = useState(0);
   useEffect(() => {
-    const el = messagesContainerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') {
+    const messagesContainer = messagesContainerRef.current;
+    if (!messagesContainer || typeof ResizeObserver === 'undefined') {
       return;
     }
-    const ro = new ResizeObserver(() => setPaneHeight(el.clientHeight));
-    ro.observe(el);
-    setPaneHeight(el.clientHeight);
+    const resizeObserver = new ResizeObserver(() => setPaneHeight(messagesContainer.clientHeight));
+    resizeObserver.observe(messagesContainer);
+    setPaneHeight(messagesContainer.clientHeight);
 
-    return () => ro.disconnect();
+    return () => resizeObserver.disconnect();
   }, [hasMessages]);
 
   const selectMessage = (index: number) => {
@@ -111,7 +111,7 @@ const WSBody = ({
   // Scroll the list so the given message's header sits at the top.
   const scrollMessageToTop = (uid: string) => {
     const index = messages.findIndex((m) => m.uid === uid);
-    if (index < 0) {
+    if (index === -1) {
       return;
     }
     runOnScrollFrames(ALIGN_FRAMES, (list) => {

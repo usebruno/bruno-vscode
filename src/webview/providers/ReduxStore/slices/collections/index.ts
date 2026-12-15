@@ -268,13 +268,13 @@ const mergeRequestWithPreservedUids = <T extends object>(existingRequest: T | nu
     if (!Array.isArray(newEntries) || !newEntries.length || !Array.isArray(existingEntries)) {
       return merged;
     }
-    const withUids = newEntries.map((entry: UidEntry, i: number) => {
+    const entries = newEntries.map((entry: UidEntry, i: number) => {
       const existingUid = (existingEntries[i] as UidEntry | undefined)?.uid;
 
       return existingUid ? { ...entry, uid: existingUid } : entry;
     });
 
-    return setAtPath(merged as Record<string, unknown>, path.split('.'), withUids) as T;
+    return setAtPath(merged as Record<string, unknown>, path.split('.'), entries) as T;
   }, newRequest);
 };
 

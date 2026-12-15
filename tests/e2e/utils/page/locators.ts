@@ -315,16 +315,21 @@ const buildLocators = (frame: FrameLike) => ({
     // Text of an incoming message in the WS response pane.
     incomingMessage: () => frame.locator('.ws-message.ws-incoming .message-content'),
     errorMessage: () => frame.locator('.ws-message.ws-error .message-content'),
-    addMessage: () => frame.getByTestId('ws-add-message'),
-    prettifyAll: () => frame.getByTestId('ws-prettify-all'),
-    messages: () => frame.getByTestId('ws-messages-container').locator('> div'),
-    message: (index: number) => frame.getByTestId(`ws-message-${index}`),
-    messageHeader: (index: number) => frame.getByTestId(`ws-message-header-${index}`),
-    messageLabel: (index: number) => frame.getByTestId(`ws-message-label-${index}`),
-    messageNameInput: (index: number) => frame.getByTestId(`ws-message-name-input-${index}`),
-    messageEditor: (index: number) => frame.getByTestId(`ws-message-body-${index}`).locator('.CodeMirror'),
-    sendMessage: (index: number) => frame.getByTestId(`ws-send-msg-${index}`),
-    deleteMessage: (index: number) => frame.getByTestId(`ws-delete-msg-${index}`)
+    prettifyAll: () => frame.getByTestId('ws-prettify-all')
+  },
+  messages: {
+    addButton: () => frame.getByTestId('ws-add-message').or(frame.getByTestId('grpc-add-message-button')),
+    items: () => frame.getByTestId(/^(ws|grpc)-messages-container$/).locator('> div'),
+    item: (index: number) => frame.getByTestId(/^(ws|grpc)-messages-container$/).locator('> div').nth(index),
+    header: (index: number) => frame.getByTestId(`ws-message-header-${index}`)
+      .or(frame.getByTestId('grpc-messages-container').locator('> div').nth(index).locator('.message-toolbar')),
+    label: (index: number) => frame.getByTestId(`ws-message-label-${index}`)
+      .or(frame.getByTestId('grpc-messages-container').locator('> div').nth(index).locator('.message-label')),
+    nameInput: (index: number) => frame.getByTestId(`ws-message-name-input-${index}`),
+    editor: (index: number) => frame.getByTestId(/^(ws|grpc)-messages-container$/).locator('> div').nth(index).locator('.CodeMirror'),
+    sendButton: (index: number) => frame.getByTestId(`ws-send-msg-${index}`).or(frame.getByTestId(`grpc-send-message-${index}`)),
+    deleteButton: (index: number) => frame.getByTestId(`ws-delete-msg-${index}`)
+      .or(frame.getByTestId('grpc-messages-container').locator('> div').nth(index).locator('.toolbar-btn.delete'))
   },
   runner: {
     runCollectionButton: () => frame.getByRole('button', { name: 'Run Collection' }),

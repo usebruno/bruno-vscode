@@ -106,7 +106,11 @@ const WsQueryUrl = ({
 
   // Detect interpolated URL changes and attempt a disconnect
   useEffect(() => {
-    if (connectionStatus !== CONNECTION_STATUS.CONNECTED || previousDeboundedInterpolatedURL.current === debouncedInterpolatedURL || debouncedInterpolatedURL === '') {
+    if (
+      connectionStatus !== CONNECTION_STATUS.CONNECTED
+      || previousDeboundedInterpolatedURL.current === debouncedInterpolatedURL
+      || !debouncedInterpolatedURL
+    ) {
       return;
     }
     setConnectionStatus(CONNECTION_STATUS.DISCONNECTING);

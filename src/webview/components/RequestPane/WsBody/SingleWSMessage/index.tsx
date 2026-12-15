@@ -87,7 +87,7 @@ export const SingleWSMessage = ({
     if (trimmed === displayName) {
       return;
     }
-    const currentMessages = [...(body.ws || [])];
+    const currentMessages = Array.isArray(body.ws) ? [...body.ws] : [];
     currentMessages[index] = {
       ...currentMessages[index],
       name: trimmed
@@ -100,14 +100,31 @@ export const SingleWSMessage = ({
   };
 
   const handleNameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      saveName(editValue);
-    } else if (e.key === 'Escape') {
-      setEditValue(displayName);
-      setIsEditing(false);
-    } else if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
-      // Commit the name; VS Code's save keybinding saves the request.
-      saveName(editValue);
+    switch (e.key) {
+      case 'Enter':
+        saveName(editValue);
+        break;
+      case 'Escape':
+        setEditValue(displayName);
+        setIsEditing(false);
+        break;
+      case 's':
+      case 'S':
+        if (e.metaKey || e.ctrlKey) {
+          // Commit the name; VS Code's save keybinding saves the request.
+          saveName(editValue);
+        }
+        break;
+    }
+  };
+
+  const handleHeaderKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) {
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onToggle();
     }
   };
 
@@ -199,15 +216,7 @@ export const SingleWSMessage = ({
         role="button"
         tabIndex={0}
         onClick={onToggle}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) {
-            return;
-          }
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onToggle();
-          }
-        }}
+        onKeyDown={handleHeaderKeyDown}
       >
         <div className="accordion-left">
           {isExpanded ? (
@@ -253,7 +262,7 @@ export const SingleWSMessage = ({
                 <IconSend size={14} strokeWidth={1.5} />
               </button>
             </ToolHint>
-            {(body.ws || []).length > 1 && (
+            {body.ws?.length > 1 && (
               <ToolHint text="Delete" toolhintId={`delete-msg-${index}`} place="bottom">
                 <button onClick={onDeleteMessage} className="hover-action-btn delete" data-testid={`ws-delete-msg-${index}`}>
                   <IconTrash size={14} strokeWidth={1.5} />

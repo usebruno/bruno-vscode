@@ -1020,10 +1020,14 @@ export async function openRequestPaneTab(editor: Frame, tabName: string): Promis
  * Run a VS Code command via the Command Palette.
  */
 export async function runCommand(page: Page, command: string): Promise<void> {
-  // A focused webview keeps F1 for itself, so take the focus back to the workbench first.
+  // A focused webview keeps F1 for itself, so take the focus back to the workbench first. The window
+  // itself can also be left without focus after editors close and reopen, and then drops the keys.
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLIFrameElement) {
       document.activeElement.blur();
+    }
+    if (!document.hasFocus()) {
+      window.focus();
     }
   });
   await page.keyboard.press('F1');
@@ -1198,82 +1202,83 @@ export async function connectWebSocket(page: Page, request: string): Promise<voi
   await editorLocators(page).ws.connectButton().click();
 }
 
-// Adds a WebSocket message, keeping its default name.
-export async function addWsMessage(page: Page): Promise<void> {
-  const { ws } = editorLocators(page);
-  const index = await ws.messages().count();
+// Adds a message with its default name through the Body tab's Add Message.
+async function addMessage(page: Page): Promise<void> {
+  const { messages } = editorLocators(page);
+  const index = await messages.items().count();
 
-  await ws.addMessage().click();
-  await ws.messageNameInput(index).press('Enter');
-  await ws.messageLabel(index).waitFor();
-  await ws.messageHeader(index).evaluate((header) => new Promise<void>((resolve, reject) => {
-    let lastTop = Number.NaN;
-    let stillFrames = 0;
-    const deadline = setTimeout(() => {
-      reject(new Error('The new WebSocket message did not hold still for 5 frames within 5s'));
-    }, 5_000);
-    const check = () => {
-      const top = header.getBoundingClientRect().top;
-
-      stillFrames = top === lastTop ? stillFrames + 1 : 0;
-      lastTop = top;
-      if (stillFrames >= 5) {
-        clearTimeout(deadline);
-        resolve();
-      } else {
-        requestAnimationFrame(check);
-      }
-    };
-
-    requestAnimationFrame(check);
-  }));
+  await messages.addButton().click();
+  await messages.item(index).waitFor();
+  // A new WebSocket message opens with its name in edit; Enter keeps the default name.
+  if (await messages.nameInput(index).count()) {
+    await messages.nameInput(index).press('Enter');
+  }
+  await messages.label(index).waitFor();
 }
 
-export async function setWsMessage(page: Page, index: number, content: string): Promise<void> {
-  const editor = editorLocators(page).ws.messageEditor(index);
+// Replaces a message's content and waits for the editor to show it.
+async function setMessage(page: Page, index: number, content: string): Promise<void> {
+  const editor = editorLocators(page).messages.editor(index);
 
   await setCodeMirrorValue(page, editor, content);
   await editor.filter({ hasText: content.split('\n')[0].trim() }).waitFor();
 }
 
-export async function sendWsMessage(page: Page, index: number): Promise<void> {
-  await clickWsMessageAction(page, index, editorLocators(page).ws.sendMessage(index));
+// Writes each content into the message at its position, adding messages as needed, then saves.
+// e.g. setMessages(page, 'ws-request', ['{"id":1}', 'hello'])
+export async function setMessages(page: Page, request: string, contents: string[]): Promise<void> {
+  await openRequestEditor(page, request);
+  const { tabs, messages } = editorLocators(page);
+  await tabs.byKey('body').click();
+  await messages.item(0).waitFor();
+
+  for (const [index, content] of contents.entries()) {
+    if (index >= await messages.items().count()) {
+      await addMessage(page);
+    }
+    await setMessage(page, index, content);
+  }
+  await saveRequest(page);
 }
 
-async function clickWsMessageAction(page: Page, index: number, action: Locator): Promise<void> {
-  const { ws } = editorLocators(page);
+// A message's actions show on hover, so hover its header and retry if a repaint hides them.
+async function clickMessageAction(page: Page, index: number, action: Locator): Promise<void> {
+  const { messages } = editorLocators(page);
 
   await expect(async () => {
-    await ws.messageHeader(index).hover({ timeout: 2_000 });
+    await messages.header(index).hover({ timeout: 2_000 });
     await action.click({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });
 }
 
-// Renames a WebSocket message by double-clicking its label.
-export async function renameWsMessage(page: Page, index: number, name: string): Promise<void> {
-  const { ws } = editorLocators(page);
-
-  await ws.messageLabel(index).dblclick();
-  await ws.messageNameInput(index).fill(name);
-  await ws.messageNameInput(index).press('Enter');
-  await ws.messageLabel(index).waitFor();
+export async function sendMessage(page: Page, index: number): Promise<void> {
+  await clickMessageAction(page, index, editorLocators(page).messages.sendButton(index));
 }
 
-// Deletes a WebSocket message (offered only when there are two or more).
-export async function deleteWsMessage(page: Page, index: number): Promise<void> {
-  const { ws } = editorLocators(page);
-  const count = await ws.messages().count();
+export async function deleteMessage(page: Page, index: number): Promise<void> {
+  const { messages } = editorLocators(page);
+  const count = await messages.items().count();
 
-  await clickWsMessageAction(page, index, ws.deleteMessage(index));
-  await ws.message(count - 1).waitFor({ state: 'detached' });
+  await clickMessageAction(page, index, messages.deleteButton(index));
+  await messages.item(count - 1).waitFor({ state: 'detached' });
+}
+
+// Renames a WebSocket message by double-clicking its label.
+export async function renameMessage(page: Page, index: number, name: string): Promise<void> {
+  const { messages } = editorLocators(page);
+
+  await messages.label(index).dblclick();
+  await messages.nameInput(index).fill(name);
+  await messages.nameInput(index).press('Enter');
+  await messages.label(index).waitFor();
 }
 
 // Selects the WebSocket message the URL bar's Send sends.
-export async function selectWsMessage(page: Page, index: number): Promise<void> {
-  const { ws } = editorLocators(page);
+export async function selectMessage(page: Page, index: number): Promise<void> {
+  const { messages } = editorLocators(page);
 
-  await ws.messageLabel(index).click();
-  await ws.message(index).and(activeEditor(page).locator(':not(.disabled)')).waitFor();
+  await messages.label(index).click();
+  await messages.item(index).and(activeEditor(page).locator(':not(.disabled)')).waitFor();
 }
 
 async function saveItem(page: Page, itemType: 'collection' | 'folder' | 'request') {

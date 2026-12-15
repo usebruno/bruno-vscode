@@ -1571,7 +1571,7 @@ export const getPropertyFromDraftOrRequest = (item: any, propertyKey: any, defau
 export const getSelectedWsMessageIndex = (messages: WebSocketMessage[]): number => {
   const index = messages.findIndex((message) => message.selected);
 
-  return index >= 0 ? index : 0;
+  return Math.max(index, 0);
 };
 
 export const transformExampleToDraft = (example: any, newExample: any) => {

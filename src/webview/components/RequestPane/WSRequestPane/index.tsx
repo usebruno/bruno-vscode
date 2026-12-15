@@ -69,7 +69,7 @@ const WSRequestPane = ({
   };
 
   const onPrettifyAll = () => {
-    const currentMessages = [...(body?.ws || [])];
+    const currentMessages = body?.ws ? [...body.ws] : [];
     let changed = false;
 
     currentMessages.forEach((msg, i) => {
