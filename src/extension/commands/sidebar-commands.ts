@@ -472,34 +472,38 @@ export function registerSidebarCommands(
   // Paste is hidden until something has been copied in this session.
   void vscode.commands.executeCommand('setContext', HAS_COPIED_ITEM_KEY, false);
 
-  let activeUri: string | undefined;
+  let lastActiveTabUri: string | undefined;
 
   // Select the row of the request shown in the active editor, so the tree
   // follows the editor the way the webview sidebar highlighted it.
   const selectActiveRequest = async (): Promise<void> => {
     const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
     const uri = input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText ? input.uri : undefined;
+    const tabUri = uri?.toString();
+    const previousTabUri = lastActiveTabUri;
 
-    if (uri?.toString() === activeUri) {
+    if (tabUri === previousTabUri) {
       return;
     }
 
-    activeUri = uri?.toString();
-    if (!treeView.visible) {
+    if (!uri || !treeView.visible) {
+      lastActiveTabUri = tabUri;
+
       return;
     }
 
-    const entity = uri && await provider.findRequestEntity(uri);
+    const entity = await provider.findRequestEntity(uri);
     if (entity) {
       await treeView.reveal(entity, { select: true, focus: false });
+    }
+
+    if (lastActiveTabUri === previousTabUri) {
+      lastActiveTabUri = tabUri;
     }
   };
 
   const onTabsChanged = (): void => {
-    // A reveal can fail while the tree is mid-refresh; the next tab change tries again.
-    void selectActiveRequest().catch((): void => {
-      activeUri = undefined;
-    });
+    void selectActiveRequest().catch((): void => { });
   };
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(onTabsChanged),

@@ -423,7 +423,7 @@ async function verifySearch(setup: Setup) {
   });
 }
 
-async function verifyActiveRequestReveal(page: Page, setup: Setup) {
+async function verifyTreeRevealsActiveTabs(page: Page, setup: Setup) {
   const { sidebar } = setup;
 
   const openRequest = async (collection: string, folder: string, request: string) => {
@@ -945,7 +945,7 @@ test('Sidebar actions: welcome view, collections, folders, requests, transient r
   const setup = await test.step('Collections rendered', () => verifyCollections(workbench, tmpDir));
 
   await test.step('Search', () => verifySearch(setup));
-  await test.step('Active request reveal', () => verifyActiveRequestReveal(workbench, setup));
+  await test.step('Reveal active tabs', () => verifyTreeRevealsActiveTabs(workbench, setup));
   await test.step('Collection functionalities', () => verifyCollectionFunctionalities(workbench, setup));
   await test.step('Folder functionalities', () => verifyFolderFunctionalities(workbench, setup));
   await test.step('Request functionalities', () => verifyRequestFunctionalities(workbench, setup));
