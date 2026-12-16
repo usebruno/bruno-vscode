@@ -20,7 +20,6 @@ interface EnvironmentListProps {
 
 const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironmentUid, unsavedEnvironmentUids }: EnvironmentListProps) => {
   const [searchText, setSearchText] = useState('');
-  // The name button of each rendered row
   const environmentNameButtons = useRef(new Map<UID, HTMLButtonElement>());
 
   const filteredEnvironments = environments.filter(({ name }) => {

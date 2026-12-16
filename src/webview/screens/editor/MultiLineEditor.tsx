@@ -101,7 +101,7 @@ const createEditor = (element: HTMLDivElement, setup: EditorSetup) => {
     // A screen reader can read the text of an editable element, not of CodeMirror's hidden textarea
     inputStyle: 'contenteditable',
     screenReaderLabel: label,
-    // A masked text is drawn as a bullet per character, so the text itself is not in the page
+    // A masked text is drawn as a bullet per character so that a screen reader does not read the text out
     specialChars: isMaskedRef.current ? EVERY_CHARACTER : CodeMirror.defaults.specialChars,
     specialCharPlaceholder: (character) => {
       return (isMaskedRef.current

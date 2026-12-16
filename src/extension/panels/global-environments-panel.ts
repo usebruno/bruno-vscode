@@ -99,7 +99,7 @@ const readState = (): GlobalEnvironmentsScreenState => {
   };
 };
 
-/** Writes the edit of `environment` to the store when it can be saved, and says what came of it. */
+/** Writes the edit of `environment` to the store when it can be saved and returns the save status. */
 const saveDraft = (environment: GlobalEnvironment): DraftSave['status'] => {
   const draft = prepareDraftSave(
     drafts.get(environment.uid) ?? environment.variables,
@@ -193,6 +193,17 @@ async function handleUnsavedEdits(context: vscode.ExtensionContext): Promise<voi
   selectedEnvironmentUid = null;
   drafts.clear();
 }
+
+/** Forgets the edits of environments that are gone, deleted here or in another window. */
+const dropDraftsOfDeletedEnvironments = (): void => {
+  const environments = globalEnvironmentsStore.getGlobalEnvironments();
+
+  for (const uid of drafts.keys()) {
+    if (!environments.some((environment) => environment.uid === uid)) {
+      drafts.delete(uid);
+    }
+  }
+};
 
 const sendState = (): void => {
   if (!screen) {
@@ -488,7 +499,12 @@ const exportEnvironments = async (panel: vscode.WebviewPanel, environmentUid?: U
       return;
     }
 
-    const { folder, files } = buildEnvironmentExport(environments, format, EXPORT_BASE_NAME, takenNames, getExportedUsing());
+    const { folder, files } = buildEnvironmentExport(environments, {
+      format,
+      baseName: EXPORT_BASE_NAME,
+      existingFileNames: takenNames,
+      exportedUsing: getExportedUsing()
+    });
     const directory = folder ? vscode.Uri.joinPath(target, folder) : target;
 
     if (folder) {
@@ -535,7 +551,8 @@ export function runEnvironmentMenuAction(action: EnvironmentMenuAction, environm
     return;
   }
 
-  runPrompt(() => ENVIRONMENT_MENU_ACTIONS[action](panel, environmentUid));
+  runPrompt(() => ENVIRONMENT_MENU_ACTIONS[action](panel, environmentUid))
+    .catch(() => vscode.window.showErrorMessage(`Failed to ${action} the environment`));
 }
 
 const handleMessage = (panel: vscode.WebviewPanel, message: GlobalEnvironmentsScreenMessage): void => {
@@ -574,15 +591,15 @@ const handleMessage = (panel: vscode.WebviewPanel, message: GlobalEnvironmentsSc
       break;
 
     case 'global-environments:rename-environment':
-      runPrompt(() => renameEnvironment(panel, message.environmentUid));
+      runEnvironmentMenuAction('rename', message.environmentUid);
       break;
 
     case 'global-environments:copy-environment':
-      runPrompt(() => copyEnvironment(panel, message.environmentUid));
+      runEnvironmentMenuAction('copy', message.environmentUid);
       break;
 
     case 'global-environments:delete-environment':
-      runPrompt(() => deleteEnvironment(panel, message.environmentUid));
+      runEnvironmentMenuAction('delete', message.environmentUid);
       break;
 
     case 'global-environments:import-environments':
@@ -601,7 +618,6 @@ const handleMessage = (panel: vscode.WebviewPanel, message: GlobalEnvironmentsSc
 };
 
 export function openGlobalEnvironmentsScreen(context: vscode.ExtensionContext): void {
-  // If already open in some tab
   if (screen) {
     screen.reveal();
 
@@ -619,7 +635,10 @@ export function openGlobalEnvironmentsScreen(context: vscode.ExtensionContext): 
   screen = panel;
 
   const listeners = [
-    globalEnvironmentsStore.onDidChange(sendState),
+    globalEnvironmentsStore.onDidChange(() => {
+      dropDraftsOfDeletedEnvironments();
+      sendState();
+    }),
     webview.onDidReceiveMessage((message: GlobalEnvironmentsScreenMessage) => {
       handleMessage(panel, message);
     })

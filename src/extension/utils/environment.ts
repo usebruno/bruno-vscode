@@ -213,7 +213,7 @@ export function prepareEnvironmentsForImport(
       variables
     };
 
-    // The store drops an environment that fails the schema without a word
+    // The store drops an environment that fails the schema silently
     if (!environmentSchema.isValidSync(environment)) {
       throw new Error(`"${name}" is not a valid environment`);
     }
@@ -232,19 +232,25 @@ export interface EnvironmentExport {
   files: { fileName: string; content: unknown }[];
 }
 
+export interface EnvironmentExportOptions {
+  format: EnvironmentExportFormat;
+  /** The name of the file or folder that holds more than one environment. */
+  baseName: string;
+  /** What the target folder already holds. */
+  existingFileNames: string[];
+  exportedUsing: string;
+}
+
 export function buildEnvironmentExport(
   environments: Environment[],
-  format: EnvironmentExportFormat,
-  baseName: string,
-  existingFileNames: string[],
-  exportedUsing: string
+  { format, baseName, existingFileNames, exportedUsing }: EnvironmentExportOptions
 ): EnvironmentExport {
   const info = {
     type: 'bruno-environment',
     exportedAt: new Date().toISOString(),
     exportedUsing
   };
-  /** A name `takenNames` does not hold. */
+  /** Returns a name not already in `takenNames`. */
   const createUniqueName = (name: string, extension: string, takenNames: string[]): string => {
     // Compared without case: on some filesystems `Dev.json` and `dev.json` are one file
     const isTaken = (candidate: string) => {

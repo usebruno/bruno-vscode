@@ -338,6 +338,7 @@ describe('prepareEnvironmentsForImport', () => {
 
 describe('buildEnvironmentExport', () => {
   const EXPORTED_USING = 'Bruno VS Code Extension/v1.2.3';
+  const exportOptions = { baseName: 'bruno-global-environments', exportedUsing: EXPORTED_USING };
 
   const dev = createEnvironment('Dev', [
     createVariable('host', 'localhost'),
@@ -365,10 +366,7 @@ describe('buildEnvironmentExport', () => {
     expect(
       buildEnvironmentExport(
         [dev],
-        'single-object',
-        'bruno-global-environments',
-        [],
-        EXPORTED_USING
+        { ...exportOptions, format: 'single-object', existingFileNames: [] }
       )
     ).toEqual({
       folder: undefined,
@@ -382,10 +380,7 @@ describe('buildEnvironmentExport', () => {
   it('writes several environments into one file', () => {
     const { folder, files } = buildEnvironmentExport(
       [dev, prod],
-      'single-file',
-      'bruno-global-environments',
-      [],
-      EXPORTED_USING
+      { ...exportOptions, format: 'single-file', existingFileNames: [] }
     );
 
     expect(folder).toBeUndefined();
@@ -399,7 +394,7 @@ describe('buildEnvironmentExport', () => {
   });
 
   it('writes several environments as a file each, in a folder', () => {
-    const { folder, files } = buildEnvironmentExport([dev, prod], 'folder', 'bruno-global-environments', [], EXPORTED_USING);
+    const { folder, files } = buildEnvironmentExport([dev, prod], { ...exportOptions, format: 'folder', existingFileNames: [] });
 
     expect(folder).toBe('bruno-global-environments');
     expect(files).toEqual([
@@ -412,29 +407,20 @@ describe('buildEnvironmentExport', () => {
     expect(
       buildEnvironmentExport(
         [dev],
-        'single-object',
-        'bruno-global-environments',
-        ['dev.json'],
-        EXPORTED_USING
+        { ...exportOptions, format: 'single-object', existingFileNames: ['dev.json'] }
       ).files[0].fileName
     ).toBe('Dev copy.json');
 
     expect(
       buildEnvironmentExport(
         [dev, prod],
-        'single-file',
-        'bruno-global-environments',
-        ['bruno-global-environments.json'],
-        EXPORTED_USING
+        { ...exportOptions, format: 'single-file', existingFileNames: ['bruno-global-environments.json'] }
       ).files[0].fileName
     ).toBe('bruno-global-environments copy.json');
 
     const inFolder = buildEnvironmentExport(
       [dev, prod],
-      'folder',
-      'bruno-global-environments',
-      ['bruno-global-environments', 'Dev.json'],
-      EXPORTED_USING
+      { ...exportOptions, format: 'folder', existingFileNames: ['bruno-global-environments', 'Dev.json'] }
     );
 
     expect(inFolder.folder).toBe('bruno-global-environments copy');
@@ -444,10 +430,7 @@ describe('buildEnvironmentExport', () => {
   it('keeps apart two environments whose names make the same file name', () => {
     const { files } = buildEnvironmentExport(
       [createEnvironment('a b'), createEnvironment('a_b')],
-      'folder',
-      'bruno-global-environments',
-      [],
-      EXPORTED_USING
+      { ...exportOptions, format: 'folder', existingFileNames: [] }
     );
 
     expect(files.map(({ fileName }) => fileName)).toEqual(['a_b.json', 'a_b copy.json']);
