@@ -1403,6 +1403,18 @@ export async function setSettings(page: Page, request: string, settings: { tags?
   await saveItem(page, itemType);
 }
 
+export async function removeTags(page: Page, request: string, tags: string[]): Promise<void> {
+  const itemType = await openTab(page, request, 'Settings');
+  const { requestSettings } = editorLocators(page);
+
+  for (const tag of tags) {
+    await requestSettings.tagRemove(tag).click();
+    await requestSettings.tag(tag).waitFor({ state: 'detached' });
+  }
+
+  await saveItem(page, itemType);
+}
+
 export async function setAssertions(page: Page, request: string, rows: TableRow[]): Promise<void> {
   await openTab(page, request, 'Assert');
   await addTableRows(page, activeEditor(page).getByTestId('assertions-table'), rows, 'input');

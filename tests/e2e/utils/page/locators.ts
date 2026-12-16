@@ -204,7 +204,8 @@ const buildLocators = (frame: FrameLike) => ({
   },
   requestSettings: {
     tagInput: () => frame.getByTestId('tag-input'),
-    tag: (tag: string) => frame.getByRole('button', { name: tag })
+    tag: (tag: string) => frame.getByRole('button', { name: tag }),
+    tagRemove: (tag: string) => frame.getByRole('button', { name: tag }).getByTitle('Remove tag')
   },
   oauth2: {
     authModeSelector: () => frame.getByTestId('oauth2-auth-mode-selector'),
