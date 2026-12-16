@@ -1,5 +1,6 @@
 /**
- * Opens a WebviewPanel for a transient (in-memory) request.
+ * Opens a WebviewPanel for a transient request: one not saved to disk, whose snapshot is kept
+ * in workspace state so its panel is restored across a reload or restart.
  *
  * Unlike regular requests that open via the custom editor provider (requires a file on disk),
  * transient requests use a standalone WebviewPanel. The panel loads the same React app
@@ -78,11 +79,15 @@ function forgetTransient(itemUid: string): void {
   void storage?.update(STORAGE_KEY, rest);
 }
 
-/** The next free "Untitled N" among the transient requests open in `collectionUid`. */
+/**
+ * The next free "Untitled N" among the transient requests open in `collectionUid`. Stored ones
+ * count too: after a restart, VS Code revives a hidden panel only once its tab is shown.
+ */
 function nextTransientName(collectionUid: string): string {
   let max = 0;
+  const transients = { ...readStoredTransients(), ...Object.fromEntries(openTransients) };
 
-  for (const open of openTransients.values()) {
+  for (const open of Object.values(transients)) {
     if (open.collectionUid !== collectionUid) {
       continue;
     }
@@ -139,8 +144,13 @@ export async function openTransientRequestPanel(
     }
   }
 
-  // Reopened within the Undo grace period, the entry still holds the item; keep it.
-  openTransients.set(itemUid, { ...openTransients.get(itemUid), collectionUid, collectionPath, name: itemName });
+  // Reopened within the Undo grace period, the entry still holds the item; keep it, and store
+  // it again, as closing the panel forgot it.
+  const open: OpenTransient = { ...openTransients.get(itemUid), collectionUid, collectionPath, name: itemName };
+  openTransients.set(itemUid, open);
+  if (open.item) {
+    storeTransient(itemUid, open);
+  }
 
   const panel = vscode.window.createWebviewPanel(
     TRANSIENT_VIEW_TYPE,
@@ -203,14 +213,15 @@ function setupTransientPanel(
   });
 
   panel.onDidDispose(() => {
-    // The panel is gone either way; only the item is kept for the restore.
+    // The panel is gone either way; only the item is kept for the restore, and in memory only,
+    // so a reload during the grace period cannot leave it stored for good.
     stateManager.removeWebview(webview);
     transientPanels.delete(itemUid);
+    forgetTransient(itemUid);
 
     if (savedPanels.has(itemUid)) {
       savedPanels.delete(itemUid);
       openTransients.delete(itemUid);
-      forgetTransient(itemUid);
 
       return;
     }
@@ -229,7 +240,6 @@ function setupTransientPanel(
       (_progress, token) => new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           openTransients.delete(itemUid);
-          forgetTransient(itemUid);
           resolve();
         }, GRACE_MS);
 

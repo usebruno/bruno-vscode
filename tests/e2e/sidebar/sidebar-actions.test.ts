@@ -31,6 +31,7 @@ import {
   openRequestTab,
   pasteIntoCollection,
   pasteOntoItem,
+  reloadWindow,
   removeCollection,
   renameCollection,
   renameItem,
@@ -787,11 +788,11 @@ async function verifyTransientRequests(page: Page, setup: Setup) {
     await setRequestUrl(page, pane, editedUrl);
     await expect(buildCommonLocators(pane).requestUrl.editor()).toContainText(editedUrl);
 
-    await runCommand(page, 'Developer: Reload Window');
+    await reloadWindow(page);
     await openBrunoSidebar(page);
 
     await expect(workbench.editorTab('Untitled 5')).toBeVisible();
-    await expect(activeEditor(page).locator('.input-container .CodeMirror').first()).toContainText(editedUrl);
+    await expect(buildCommonLocators(activeEditor(page)).requestUrl.editor()).toContainText(editedUrl);
 
     // Cleanup the restored request
     await workbench.editorTabClose('Untitled 5').click();
