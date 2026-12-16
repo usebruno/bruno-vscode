@@ -16,7 +16,9 @@ trust the repo. The tests drive a real VS Code window over CDP with the extensio
 
 1. **Find the area's combined test** — `tests/e2e/sidebar/sidebar-actions.test.ts` for the
    sidebar and anything reached from it, `tests/e2e/collection/collection-lifecycle.test.ts` for
-   collection settings, requests, runner and export; other areas under `tests/e2e/<area>/`. A new
+   collection settings, requests, runner and export,
+   `tests/e2e/environments/global-environments/global-environments.test.ts` for the Global
+   Environments screen; other areas under `tests/e2e/<area>/`. A new
    flow is a **step in that test**, built on its `createSetup` workspace and `ctx`, placed where it
    falls in the user's day (see, work, reorder, export, remove, import). Only start a new test
    when the area has none, and a one-flow spec only when the flow cannot share a window (another

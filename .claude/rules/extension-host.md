@@ -16,11 +16,14 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
 - **A new screen is native first**: a tree view, quick pick, input box, VS Code dialog, status bar
   item, or a custom editor over a `TextDocument`. The native sidebar
   (`views/NativeSidebarViewProvider.ts` + `commands/sidebar-commands.ts`) is the reference.
-- **Otherwise a light webview**: the host sends the data it renders, the webview posts user actions
-  back, and the host can send everything again on `onDidChangeViewState` when the panel becomes
-  visible, so the panel is rebuildable without `retainContextWhenHidden`.
+- **Native UI is accessible**: a tree row and a status bar item carry `accessibilityInformation`,
+  a quick pick or input box a title or placeholder.
+- **Otherwise a light webview** (`src/webview/screens`, `.claude/rules/screens.md`): its panel is
+  created without `retainContextWhenHidden` and rebuilt from host state each time it is shown.
+  `panels/global-environments-panel.ts` is the reference. Such a panel is not registered with
+  `stateManager`, so the full app's broadcasts do not reach it.
 - **Flag** a new `retainContextWhenHidden`, a new panel whose content exists only in the webview,
-  and new state the host could hold but a webview keeps for itself. The seven existing retained
+  and new state the host could hold but a webview keeps for itself. The six existing retained
   panels (`panels/*`, and the custom editor, whose option is set where `extension.ts` registers
   it) are work in progress, not a finding on
   code the change does not touch.
@@ -84,7 +87,8 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   menu.
 - Keybindings scope on `activeCustomEditorId`, `activeWebviewPanelId` or
   `focusedView == bruno.nativeSidebarView && !inputFocus`. The save shortcut routes through
-  `stateManager.lastActiveEditorWebview`, so a new panel kind registers itself there.
+  `stateManager.lastActiveEditorWebview`, so a new panel kind registers itself there; a
+  light screen has its own save command (`bruno.saveGlobalEnvironment`).
 - `showOpenDialog` / `showSaveDialog` take a full `defaultUri`; a bare file name opens the dialog
   at the filesystem root.
 - VS Code focuses a webview after showing it, which closes a quick pick the host just opened:
@@ -116,6 +120,11 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   migrated in `migration/*`, so a renamed key needs a migration, not a silent reset.
 - Preferences, global environments, cookies, OAuth2 and secrets each have a store module; read it
   before adding a key, and never log a value from one.
+- The global environments store fires `onDidChange` on every write. A new writer (a command, a
+  panel) calls the store and does not broadcast by hand; a host surface that shows them listens
+  to that event.
+- For about 200 ms after two quick writes `globalState.get` can return the older one. No store
+  guards against it: an e2e test waits half a second between two writes to the same store.
 
 ## Tooling and assets
 

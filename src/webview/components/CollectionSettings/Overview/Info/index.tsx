@@ -4,6 +4,7 @@ import { IconFolder, IconWorld, IconApi } from '@tabler/icons';
 import { areItemsLoading, getItemsLoadStats } from 'utils/collections/index';
 import { useSelector, useDispatch } from 'react-redux';
 import { addTab } from 'providers/ReduxStore/slices/tabs';
+import { ipcRenderer } from 'utils/ipc';
 import StyledWrapper from './StyledWrapper';
 
 interface InfoProps {
@@ -65,15 +66,7 @@ const Info = ({
                 <button
                   type="button"
                   className="text-link cursor-pointer hover:underline text-left bg-transparent"
-                  onClick={() => {
-                    dispatch(
-                      addTab({
-                        uid: `${collection.uid}-global-environment-settings`,
-                        collectionUid: collection.uid,
-                        type: 'global-environment-settings'
-                      })
-                    );
-                  }}
+                  onClick={() => ipcRenderer.send('sidebar:open-global-environments')}
                 >
                   {globalEnvironmentCount} global environment{globalEnvironmentCount !== 1 ? 's' : ''}
                 </button>

@@ -15,7 +15,7 @@ import store from 'providers/ReduxStore';
 import { defineCodeMirrorBrunoVariablesMode } from 'utils/common/codemirror';
 import { MaskedEditor } from 'utils/common/masked-editor';
 import { setupAutoComplete } from 'utils/codemirror/autocomplete';
-import { variableNameRegex } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 
 // Extended element interface for CodeMirror wrapper elements
 interface ExtendedElement extends Element {
@@ -302,7 +302,7 @@ export const renderVarInfo = (token: any, options: any) => {
   header.appendChild(scopeBadge);
   into.appendChild(header);
 
-  const isValidVariableName = scopeInfo.type === 'process.env' || scopeInfo.type === 'dynamic' || scopeInfo.type === 'oauth2' || variableNameRegex.test(variableName);
+  const isValidVariableName = scopeInfo.type === 'process.env' || scopeInfo.type === 'dynamic' || scopeInfo.type === 'oauth2' || VARIABLE_NAME_REGEX.test(variableName);
 
   if (!isValidVariableName) {
     const warningNote = document.createElement('div');

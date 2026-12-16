@@ -1,6 +1,6 @@
 import React from 'react';
 import GradientCloseButton from './GradientCloseButton';
-import { IconVariable, IconSettings, IconRun, IconFolder, IconShieldLock, IconDatabase, IconWorld } from '@tabler/icons';
+import { IconVariable, IconSettings, IconRun, IconFolder, IconShieldLock, IconDatabase } from '@tabler/icons';
 
 interface SpecialTabProps {
   handleCloseClick?: (...args: unknown[]) => unknown;
@@ -65,14 +65,6 @@ const SpecialTab = ({
           <>
             <IconDatabase size={14} strokeWidth={1.5} className="special-tab-icon flex-shrink-0" />
             <span className="ml-1 tab-name">Environments</span>
-          </>
-        );
-      }
-      case 'global-environment-settings': {
-        return (
-          <>
-            <IconWorld size={14} strokeWidth={1.5} className="special-tab-icon flex-shrink-0" />
-            <span className="ml-1 tab-name">Global Environments</span>
           </>
         );
       }

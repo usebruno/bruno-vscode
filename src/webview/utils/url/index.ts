@@ -1,6 +1,6 @@
 import { interpolate } from '@usebruno/common';
 
-import { parseParamsFromUrl, parsePathParams, splitOnFirst, type PathParam } from '../../../utils/url';
+import { parseParamsFromUrl, parsePathParams, splitOnFirst, type PathParam } from '@bruno-utils/url';
 
 // Shared with the extension host, which reads params from a request URL too.
 export { parseParamsFromUrl, parsePathParams, splitOnFirst };

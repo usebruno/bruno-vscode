@@ -8,7 +8,7 @@ import { filter, find, each } from 'lodash';
 import yaml from 'js-yaml';
 const { parseEnvironment, stringifyEnvironment } = require('@usebruno/filestore');
 import { writeFile, createDirectory } from '../utils/filesystem';
-import { generateUidBasedOnHash, uuid } from '../utils/common';
+import { generateUidBasedOnHash } from '../utils/common';
 import { decryptStringSafe } from '../utils/encryption';
 import type { BrunoVariableDataType } from '@usebruno/common/utils';
 import EnvironmentSecretsStore from './env-secrets';

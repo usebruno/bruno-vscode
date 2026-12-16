@@ -11,8 +11,7 @@ export type TabType =
   | 'collection-runner'
   | 'collection-settings'
   | 'folder-settings'
-  | 'environment-settings'
-  | 'global-environment-settings';
+  | 'environment-settings';
 
 export type RequestPaneTab =
   | 'params'

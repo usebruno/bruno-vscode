@@ -98,7 +98,6 @@ interface AppState {
   idbConnectionReady: boolean;
   screenWidth: number;
   isEnvironmentSettingsModalOpen: boolean;
-  isGlobalEnvironmentSettingsModalOpen: boolean;
   showPreferences: boolean;
   preferences: Preferences;
   generateCode: GenerateCodeSettings;
@@ -118,7 +117,6 @@ const initialState: AppState = {
   idbConnectionReady: false,
   screenWidth: 500,
   isEnvironmentSettingsModalOpen: false,
-  isGlobalEnvironmentSettingsModalOpen: false,
   showPreferences: false,
   preferences: {
     request: {
@@ -206,12 +204,6 @@ export const appSlice = createSlice({
     closeEnvironmentSettingsModal: (state: AppState) => {
       state.isEnvironmentSettingsModalOpen = false;
     },
-    openGlobalEnvironmentSettingsModal: (state: AppState) => {
-      state.isGlobalEnvironmentSettingsModalOpen = true;
-    },
-    closeGlobalEnvironmentSettingsModal: (state: AppState) => {
-      state.isGlobalEnvironmentSettingsModalOpen = false;
-    },
     showPreferences: (state: AppState, action: PayloadAction<boolean>) => {
       state.showPreferences = action.payload;
     },
@@ -243,8 +235,6 @@ export const {
   setClipboard,
   openEnvironmentSettingsModal,
   closeEnvironmentSettingsModal,
-  openGlobalEnvironmentSettingsModal,
-  closeGlobalEnvironmentSettingsModal,
   showPreferences,
   updateLeftSidebarWidth,
   updateIsDragging,

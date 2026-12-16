@@ -9,6 +9,9 @@ The React webview is a port of the Bruno desktop app's UI running inside VS Code
 It has no `vscode` module, no Node APIs and no filesystem; everything comes and goes through
 `utils/ipc.ts` (`invoke` / `send` / `on` over `acquireVsCodeApi().postMessage`).
 
+`src/webview/screens/` is the exception: this file describes the full app, and for a file under
+`screens/` the rule is `.claude/rules/screens.md`.
+
 ## Direction (work in progress)
 
 The extension is moving away from this heavy webview: native VS Code components where they fit,
@@ -32,8 +35,8 @@ code must not deepen the dependency:
   app stay close to upstream so fixes can be ported both ways.
 - Flag `fs`, `path`, `process` or `vscode` imports anywhere under `src/webview`.
 - Imports use the rsbuild aliases (`components/`, `providers/`, `hooks/`, `utils/`, `themes/`,
-  `assets/`, `selectors/`, `ui/`, `views/`) and `@bruno-types`; `tsconfig.json` and
-  `vitest.config.ts` carry the same aliases, so a new alias is added in all three.
+  `assets/`, `selectors/`, `ui/`, `views/`), `@bruno-types`, and `@bruno-utils/…` for `src/utils`;
+  `tsconfig.json` and `vitest.config.ts` carry the same aliases, so a new alias is added in all three.
 
 ## Protocol
 
@@ -74,9 +77,11 @@ code must not deepen the dependency:
 
 `CODING_STANDARDS.md` React is the source: hooks imported by name (never `React.useX`),
 `useEffect` only when derived state or a handler cannot do it, memoize only when it pays, a
-component is controlled or uncontrolled, Tailwind for layout and the styled-components `theme`
-prop for colours (a hardcoded colour breaks the other themes; `themes/vscode.ts` maps VS Code's
-`--vscode-*` variables). Each component owns a directory with its `index.tsx` and `StyledWrapper`.
+component is controlled or uncontrolled. In the full app, Tailwind is for layout and the
+styled-components `theme` prop for colours (a hardcoded colour breaks the other themes;
+`themes/vscode.ts` maps VS Code's `--vscode-*` variables), and each component owns a directory
+with its `index.tsx` and `StyledWrapper`. Under `screens/` it is Tailwind only: no
+styled-components, no `StyledWrapper`.
 
 ## Test hooks
 

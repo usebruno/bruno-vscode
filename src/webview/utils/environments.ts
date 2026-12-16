@@ -1,6 +1,6 @@
 import isEqual from 'lodash/isEqual';
-import { uuid } from './common/index';
-import type { EnvironmentVariable, UID, BrunoVariableDataType } from '@bruno-types';
+import { uuid } from '@bruno-utils/uuid';
+import type { BrunoVariableDataType } from '@bruno-types';
 
 interface ScriptVarEntry {
   name: string;
@@ -104,11 +104,6 @@ interface EnvVariableInput {
   dataType?: BrunoVariableDataType;
 }
 
-interface BuildEnvVariableOptions {
-  envVariable: EnvVariableInput;
-  withUuid?: boolean;
-}
-
 interface BuildPersistedOptions {
   mode?: 'save' | 'merge';
   persistedNames?: Set<string>;
@@ -147,25 +142,4 @@ export const buildPersistedEnvVariables = (variables: EnvVariableInput[] | unkno
   }
   // default to save mode
   return src.map(toPersistedEnvVarForSave);
-};
-
-export const buildEnvVariable = ({ envVariable: obj, withUuid = false }: BuildEnvVariableOptions): EnvironmentVariable | Omit<EnvironmentVariable, 'uid'> => {
-  const envVariable: Omit<EnvironmentVariable, 'uid'> = {
-    name: obj.name ?? '',
-    value: !!obj.secret ? '' : (obj.value ?? ''),
-    type: 'text',
-    enabled: obj.enabled !== false,
-    secret: !!obj.secret,
-    // 'string' is the implicit default — never materialize it as an explicit @string annotation.
-    ...(obj.dataType && obj.dataType !== 'string' ? { dataType: obj.dataType } : {})
-  };
-
-  if (!withUuid) {
-    return envVariable;
-  }
-
-  return {
-    uid: uuid() as UID,
-    ...envVariable
-  };
 };

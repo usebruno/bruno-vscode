@@ -8,7 +8,7 @@ import { newHttpRequest, newGrpcRequest, newWsRequest } from 'providers/ReduxSto
 import HttpMethodSelector from 'components/RequestPane/QueryUrl/HttpMethodSelector';
 import { getRequestFromCurlCommand } from 'utils/curl';
 import { IconCaretDown } from '@tabler/icons';
-import { sanitizeName, validateName, validateNameError } from 'utils/common/regex';
+import { sanitizeName, validateName, validateNameError } from '@bruno-utils/regex';
 import Dropdown from 'components/Dropdown';
 import Portal from 'components/Portal';
 import Modal from 'components/Modal';

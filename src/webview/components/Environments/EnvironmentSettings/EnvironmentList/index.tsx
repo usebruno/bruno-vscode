@@ -24,7 +24,7 @@ import {
 } from 'providers/ReduxStore/slices/collections/actions';
 import { setEnvironmentsDraft, clearEnvironmentsDraft } from 'providers/ReduxStore/slices/collections';
 import { addGlobalEnvironment, renameGlobalEnvironment, selectGlobalEnvironment } from 'providers/ReduxStore/slices/global-environments';
-import { validateName, validateNameError } from 'utils/common/regex';
+import { validateName, validateNameError } from '@bruno-utils/regex';
 import toast from 'react-hot-toast';
 
 const EMPTY_ARRAY: DotEnvFile[] = [];

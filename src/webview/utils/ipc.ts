@@ -1,8 +1,4 @@
-interface VsCodeApi {
-  postMessage(message: any): void;
-  getState(): unknown;
-  setState(state: any): void;
-}
+import type { WebviewApi } from 'vscode-webview';
 
 interface IpcMessage {
   type: 'invoke' | 'send' | 'response' | 'event';
@@ -12,8 +8,6 @@ interface IpcMessage {
   result?: unknown;
   error?: string;
 }
-
-declare function acquireVsCodeApi(): VsCodeApi;
 
 type EventCallback = (...args: unknown[]) => void;
 
@@ -26,9 +20,9 @@ const eventListeners = new Map<string, Set<EventCallback>>();
 // individual listeners register.
 const pendingEventQueue: Array<{ channel: string; args: unknown[] }> = [];
 
-let vscode: VsCodeApi | null = null;
+let vscode: WebviewApi<unknown> | null = null;
 
-function getVsCodeApi(): VsCodeApi {
+function getVsCodeApi(): WebviewApi<unknown> {
   if (!vscode) {
     if (typeof acquireVsCodeApi === 'function') {
       try {

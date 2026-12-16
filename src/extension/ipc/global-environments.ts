@@ -1,21 +1,9 @@
 
+import type { Environment, EnvironmentVariable } from '@bruno-types';
 import { registerHandler, broadcastToAllWebviews } from './handlers';
 import { globalEnvironmentsStore } from '../store/global-environments';
-import { generateUniqueName, sanitizeName } from '../utils/filesystem';
-
-interface EnvironmentVariable {
-  uid?: string;
-  name: string;
-  value: string;
-  secret?: boolean;
-  enabled?: boolean;
-}
-
-interface Environment {
-  uid: string;
-  name: string;
-  variables: EnvironmentVariable[];
-}
+import { sanitizeName } from '../../utils/regex';
+import { generateUniqueName } from '../utils/filesystem';
 
 interface CreateEnvironmentParams {
   uid: string;
@@ -65,9 +53,17 @@ interface WorkspaceEnvironmentsManager {
   selectGlobalEnvironmentByPath(workspacePath: string, params: { environmentUid: string | null }): Promise<void>;
 }
 
+/** Sends the stored global environments and the active one to every webview. */
+export const broadcastGlobalEnvironments = (): void => {
+  broadcastToAllWebviews('main:load-global-environments', {
+    globalEnvironments: globalEnvironmentsStore.getGlobalEnvironments(),
+    activeGlobalEnvironmentUid: globalEnvironmentsStore.getActiveGlobalEnvironmentUid()
+  });
+};
+
 const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceEnvironmentsManager): void => {
   // Helper: broadcast current global environments state to all webviews
-  const broadcastGlobalEnvironments = async (workspacePath?: string) => {
+  const broadcastWorkspaceGlobalEnvironments = async (workspacePath?: string) => {
     const globalEnvironments = workspacePath && workspaceEnvironmentsManager
       ? (await workspaceEnvironmentsManager.getGlobalEnvironmentsByPath(workspacePath)).globalEnvironments
       : globalEnvironmentsStore.getGlobalEnvironments();
@@ -99,7 +95,7 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
           name: uniqueName,
           variables
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
         return result;
       }
 
@@ -110,7 +106,6 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
       const uniqueName = generateUniqueName(sanitizedName, (n) => existingNames.includes(n));
 
       globalEnvironmentsStore.addGlobalEnvironment({ uid, name: uniqueName, variables });
-      await broadcastGlobalEnvironments();
 
       return { name: uniqueName };
     } catch (error) {
@@ -129,12 +124,11 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
           environmentUid,
           variables
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
         return { success: true };
       }
 
       globalEnvironmentsStore.saveGlobalEnvironment({ environmentUid, variables });
-      await broadcastGlobalEnvironments();
       return { success: true };
     } catch (error) {
       console.error('Error in renderer:save-global-environment:', error);
@@ -152,12 +146,11 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
           environmentUid,
           name
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
         return { success: true };
       }
 
       globalEnvironmentsStore.renameGlobalEnvironment({ environmentUid, name });
-      await broadcastGlobalEnvironments();
       return { success: true };
     } catch (error) {
       console.error('Error in renderer:rename-global-environment:', error);
@@ -174,12 +167,11 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
         await workspaceEnvironmentsManager.deleteGlobalEnvironmentByPath(workspacePath, {
           environmentUid
         });
-        await broadcastGlobalEnvironments(workspacePath);
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
         return { success: true };
       }
 
       globalEnvironmentsStore.deleteGlobalEnvironment({ environmentUid });
-      await broadcastGlobalEnvironments();
       return { success: true };
     } catch (error) {
       console.error('Error in renderer:delete-global-environment:', error);
@@ -196,12 +188,10 @@ const registerGlobalEnvironmentsIpc = (workspaceEnvironmentsManager?: WorkspaceE
         await workspaceEnvironmentsManager.selectGlobalEnvironmentByPath(workspacePath, {
           environmentUid
         });
+        await broadcastWorkspaceGlobalEnvironments(workspacePath);
       } else {
         globalEnvironmentsStore.selectGlobalEnvironment({ environmentUid });
       }
-
-      // Broadcast global env change to all tabs
-      await broadcastGlobalEnvironments(workspacePath);
 
       return { success: true };
     } catch (error) {

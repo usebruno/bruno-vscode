@@ -15,7 +15,7 @@
  * folder inheritance and relative paths behave as for a saved request.
  */
 
-import type { NewTransientRequest, RequestKind } from '../../utils/collection';
+import type { NewTransientRequest, RequestKind } from '@bruno-utils/collection';
 
 interface TransientItem {
   uid: string;

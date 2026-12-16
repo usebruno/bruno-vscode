@@ -13,7 +13,7 @@ import {
 
 const { dotenvToJson } = require('@usebruno/lang');
 
-import { uuid } from '../utils/common';
+import { uuid } from '../../utils/uuid';
 import { getRequestUid } from '../cache/requestUids';
 import { decryptStringSafe } from '../utils/encryption';
 import { parseValueByDataType, BrunoVariableDataType } from '@usebruno/common/utils';

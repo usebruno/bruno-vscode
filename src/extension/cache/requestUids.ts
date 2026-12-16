@@ -1,4 +1,5 @@
-import { uuid, generateUidBasedOnHash } from '../utils/common';
+import { generateUidBasedOnHash } from '../utils/common';
+import { uuid } from '../../utils/uuid';
 
 interface Example {
   uid?: string;

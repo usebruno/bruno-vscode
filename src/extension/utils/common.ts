@@ -1,4 +1,3 @@
-import { customAlphabet } from 'nanoid';
 import iconv from 'iconv-lite';
 import { cloneDeep } from 'lodash';
 import FormData from 'form-data';
@@ -26,14 +25,6 @@ interface ParsedData {
   data: unknown;
   dataBuffer: Buffer | null;
 }
-
-// a customized version of nanoid without using _ and -
-export const uuid = (): string => {
-  // https://github.com/ai/nanoid/blob/main/url-alphabet/index.js
-  const urlAlphabet = 'useandom26T198340PX75pxJACKVERYMINDBUSHWOLFGQZbfghjklqvwyzrict';
-  const customNanoId = customAlphabet(urlAlphabet, 21);
-  return customNanoId();
-};
 
 export const stringifyJson = async (str: unknown): Promise<string> => {
   try {

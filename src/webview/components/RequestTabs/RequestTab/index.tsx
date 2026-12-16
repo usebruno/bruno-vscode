@@ -3,8 +3,6 @@ import get from 'lodash/get';
 import { closeTabs, makeTabPermanent } from 'providers/ReduxStore/slices/tabs';
 import { saveRequest, saveCollectionRoot, saveFolderRoot, saveEnvironment } from 'providers/ReduxStore/slices/collections/actions';
 import { deleteRequestDraft, deleteCollectionDraft, deleteFolderDraft, clearEnvironmentsDraft } from 'providers/ReduxStore/slices/collections';
-import { clearGlobalEnvironmentDraft } from 'providers/ReduxStore/slices/global-environments';
-import { saveGlobalEnvironment } from 'providers/ReduxStore/slices/global-environments';
 import { useTheme } from 'providers/Theme';
 import { useDispatch, useSelector } from 'react-redux';
 import { findItemInCollection, hasRequestChanges } from 'utils/collections';
@@ -55,7 +53,6 @@ const RequestTab = ({
   const [showConfirmCollectionClose, setShowConfirmCollectionClose] = useState(false);
   const [showConfirmFolderClose, setShowConfirmFolderClose] = useState(false);
   const [showConfirmEnvironmentClose, setShowConfirmEnvironmentClose] = useState(false);
-  const [showConfirmGlobalEnvironmentClose, setShowConfirmGlobalEnvironmentClose] = useState(false);
 
   const menuDropdownRef = useRef<{ show: () => void } | null>(null);
 
@@ -169,8 +166,6 @@ const RequestTab = ({
   const hasDraft = tab.type === 'collection-settings' && collection?.draft;
   const hasFolderDraft = tab.type === 'folder-settings' && folder?.draft;
   const hasEnvironmentDraft = tab.type === 'environment-settings' && collection?.environmentsDraft;
-  const globalEnvironmentDraft = useSelector((state) => state.globalEnvironments.globalEnvironmentDraft);
-  const hasGlobalEnvironmentDraft = tab.type === 'global-environment-settings' && globalEnvironmentDraft;
 
   const handleCloseEnvironmentSettings = (event: any) => {
     if (!collection?.environmentsDraft) {
@@ -182,17 +177,7 @@ const RequestTab = ({
     setShowConfirmEnvironmentClose(true);
   };
 
-  const handleCloseGlobalEnvironmentSettings = (event: any) => {
-    if (!globalEnvironmentDraft) {
-      return handleCloseClick(event);
-    }
-
-    event.stopPropagation();
-    event.preventDefault();
-    setShowConfirmGlobalEnvironmentClose(true);
-  };
-
-  if (['collection-settings', 'collection-overview', 'folder-settings', 'variables', 'collection-runner', 'environment-settings', 'global-environment-settings'].includes(tab.type)) {
+  if (['collection-settings', 'collection-overview', 'folder-settings', 'variables', 'collection-runner', 'environment-settings'].includes(tab.type)) {
     return (
       <StyledWrapper
         className={`flex items-center justify-between tab-container px-2 ${tab.preview ? 'italic' : ''}`}
@@ -275,32 +260,6 @@ const RequestTab = ({
             }}
           />
         )}
-        {showConfirmGlobalEnvironmentClose && tab.type === 'global-environment-settings' && (
-          <ConfirmCloseEnvironment
-            isGlobal={true}
-            onCancel={() => setShowConfirmGlobalEnvironmentClose(false)}
-            onCloseWithoutSave={() => {
-              dispatch(clearGlobalEnvironmentDraft());
-              dispatch(closeTabs({ tabUids: [tab.uid] }));
-              setShowConfirmGlobalEnvironmentClose(false);
-            }}
-            onSaveAndClose={() => {
-              const draft = globalEnvironmentDraft;
-              if (draft?.environmentUid && draft?.variables) {
-                (dispatch(saveGlobalEnvironment({ variables: draft.variables, environmentUid: draft.environmentUid })) as unknown as Promise<void>)
-                  .then(() => {
-                    dispatch(clearGlobalEnvironmentDraft());
-                    dispatch(closeTabs({ tabUids: [tab.uid] }));
-                    setShowConfirmGlobalEnvironmentClose(false);
-                    toast.success('Global environment saved');
-                  })
-                  .catch((err: any) => {
-                    toast.error('Failed to save global environment');
-                  });
-              }
-            }}
-          />
-        )}
         {tab.type === 'folder-settings' && !folder ? (
           <RequestTabNotFound handleCloseClick={handleCloseClick} />
         ) : tab.type === 'folder-settings' ? (
@@ -309,8 +268,6 @@ const RequestTab = ({
           <SpecialTab handleCloseClick={handleCloseCollectionSettings} handleDoubleClick={() => dispatch(makeTabPermanent({ uid: tab.uid }))} type={tab.type} tabName={collection?.name} hasDraft={hasDraft} />
         ) : tab.type === 'environment-settings' ? (
           <SpecialTab handleCloseClick={handleCloseEnvironmentSettings} handleDoubleClick={() => dispatch(makeTabPermanent({ uid: tab.uid }))} type={tab.type} hasDraft={hasEnvironmentDraft} />
-        ) : tab.type === 'global-environment-settings' ? (
-          <SpecialTab handleCloseClick={handleCloseGlobalEnvironmentSettings} handleDoubleClick={() => dispatch(makeTabPermanent({ uid: tab.uid }))} type={tab.type} hasDraft={hasGlobalEnvironmentDraft} />
         ) : (
           <SpecialTab handleCloseClick={handleCloseClick} handleDoubleClick={() => dispatch(makeTabPermanent({ uid: tab.uid }))} type={tab.type} />
         )}

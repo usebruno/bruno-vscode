@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { IconTrash, IconAlertCircle, IconGripVertical, IconMinusVertical } from '@tabler/icons';
 import { Tooltip } from 'react-tooltip';
-import { uuid } from 'utils/common';
+import { uuid } from '@bruno-utils/uuid';
 import StyledWrapper from './StyledWrapper';
 
 interface EditableTableProps {

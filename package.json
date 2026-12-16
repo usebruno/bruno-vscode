@@ -299,6 +299,31 @@
         "icon": "$(globe)"
       },
       {
+        "command": "bruno.saveGlobalEnvironment",
+        "title": "Save Global Environment",
+        "category": "Bruno"
+      },
+      {
+        "command": "bruno.exportGlobalEnvironment",
+        "title": "Export",
+        "category": "Bruno"
+      },
+      {
+        "command": "bruno.renameGlobalEnvironment",
+        "title": "Rename",
+        "category": "Bruno"
+      },
+      {
+        "command": "bruno.copyGlobalEnvironment",
+        "title": "Copy",
+        "category": "Bruno"
+      },
+      {
+        "command": "bruno.deleteGlobalEnvironment",
+        "title": "Delete",
+        "category": "Bruno"
+      },
+      {
         "command": "bruno.openPreferences",
         "title": "Open Preferences",
         "category": "Bruno",
@@ -662,7 +687,49 @@
           "group": "9_danger@1"
         }
       ],
+      "webview/context": [
+        {
+          "command": "bruno.exportGlobalEnvironment",
+          "when": "webviewId == 'bruno.globalEnvironments' && webviewSection == 'environment'",
+          "group": "1_export@1"
+        },
+        {
+          "command": "bruno.renameGlobalEnvironment",
+          "when": "webviewId == 'bruno.globalEnvironments' && webviewSection == 'environment'",
+          "group": "3_edit@1"
+        },
+        {
+          "command": "bruno.copyGlobalEnvironment",
+          "when": "webviewId == 'bruno.globalEnvironments' && webviewSection == 'environment'",
+          "group": "3_edit@2"
+        },
+        {
+          "command": "bruno.deleteGlobalEnvironment",
+          "when": "webviewId == 'bruno.globalEnvironments' && webviewSection == 'environment'",
+          "group": "9_danger@1"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "bruno.saveGlobalEnvironment",
+          "when": "activeWebviewPanelId == 'bruno.globalEnvironments'"
+        },
+        {
+          "command": "bruno.exportGlobalEnvironment",
+          "when": "false"
+        },
+        {
+          "command": "bruno.renameGlobalEnvironment",
+          "when": "false"
+        },
+        {
+          "command": "bruno.copyGlobalEnvironment",
+          "when": "false"
+        },
+        {
+          "command": "bruno.deleteGlobalEnvironment",
+          "when": "false"
+        },
         {
           "command": "bruno.sidebar.createCollection"
         },
@@ -807,6 +874,12 @@
         "when": "activeCustomEditorId == 'bruno.requestEditor'"
       },
       {
+        "command": "bruno.saveGlobalEnvironment",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "activeWebviewPanelId == 'bruno.globalEnvironments'"
+      },
+      {
         "command": "bruno.sidebar.rename",
         "key": "f2",
         "when": "focusedView == bruno.nativeSidebarView && !inputFocus"
@@ -846,10 +919,12 @@
     "build": "npm run build:extension && npm run build:webview",
     "build:extension": "node esbuild.extension.mjs",
     "build:method-icons": "node scripts/build-method-icons.mjs",
-    "build:webview": "rsbuild build -c rsbuild.webview.config.mjs",
+    "build:webview": "rsbuild build -c rsbuild.webview.config.mjs && rsbuild build -c rsbuild.screens.config.mjs",
     "dev": "npm run dev:extension & npm run dev:webview",
     "dev:extension": "node esbuild.extension.mjs --watch",
-    "dev:webview": "rsbuild dev -c rsbuild.webview.config.mjs",
+    "dev:webview": "npm run dev:webview:app & npm run dev:webview:screens",
+    "dev:webview:app": "rsbuild dev -c rsbuild.webview.config.mjs",
+    "dev:webview:screens": "rsbuild build --watch -c rsbuild.screens.config.mjs",
     "copy:ui": "node scripts/copy-ui.js",
     "copy:packages": "node scripts/copy-packages.js",
     "lint": "eslint src",
@@ -874,6 +949,7 @@
     "@rsbuild/plugin-react": "^1.0.7",
     "@rsbuild/plugin-sass": "^1.1.0",
     "@rsbuild/plugin-styled-components": "^1.6.0",
+    "@types/codemirror": "^5.60.18",
     "@types/cors": "^2.8.19",
     "@types/decomment": "^0.9.5",
     "@types/express": "^5.0.6",
@@ -885,6 +961,7 @@
     "@types/styled-components": "^5.1.26",
     "@types/uuid": "^10.0.0",
     "@types/vscode": "^1.80.0",
+    "@types/vscode-webview": "^1.57.5",
     "@typescript-eslint/eslint-plugin": "^7.0.0",
     "@typescript-eslint/parser": "^7.0.0",
     "@vitest/coverage-v8": "^4.1.2",
@@ -924,6 +1001,7 @@
     "axios": "^1.8.3",
     "axios-ntlm": "^1.4.6",
     "classnames": "^2.3.1",
+    "clsx": "^2.1.1",
     "codemirror": "^5.65.3",
     "codemirror-graphql": "2.1.1",
     "cookie": "^0.6.0",

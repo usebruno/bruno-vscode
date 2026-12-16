@@ -68,7 +68,10 @@ export type {
 export type {
   GlobalEnvironment,
   GlobalEnvironmentSettings,
-  GlobalEnvironmentsState
+  GlobalEnvironmentsState,
+  GlobalEnvironmentsScreenState,
+  GlobalEnvironmentsHostMessage,
+  GlobalEnvironmentsScreenMessage
 } from './global-environments';
 
 export type {

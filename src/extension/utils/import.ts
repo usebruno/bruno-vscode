@@ -20,7 +20,8 @@ import {
 } from '../../utils/collection';
 
 import { writeCollectionConfig, type CollectionRootFile } from './collection-v2';
-import { sanitizeName, uniqueFolderName } from './filesystem';
+import { sanitizeName } from '../../utils/regex';
+import { uniqueFolderName } from './filesystem';
 import { writeText } from './file';
 
 /** File kinds the Bruno app can import, in the order they are tested. */

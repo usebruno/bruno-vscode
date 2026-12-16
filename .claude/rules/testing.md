@@ -69,6 +69,7 @@ context menus are workbench DOM and can be driven. Native OS dialogs cannot.
 
 - `locators.ts` — `buildCommonLocators`, grouped by UI section; `actions.ts` — exported actions;
   `assertions.ts` — shared checks (`verifyRequestPane`, `sendRequestAndVerify`); `sidebar/index.ts` — the sidebar driver (`openBrunoSidebar(page)`);
+  `prompts.ts` — the input box, quick pick and file dialog; `global-environments.ts` — the light screen's driver;
   `webviews.ts` — `activeEditor`, `getWebviewFrame`, IPC mocks. Read a module's `export`s for
   the current set before writing a helper.
 - **No raw selectors in specs.** A new UI section gets a locator group or module linked into
@@ -78,7 +79,8 @@ context menus are workbench DOM and can be driven. Native OS dialogs cannot.
   does not assert; `expect(...).toPass()` there only as a retry around a flaky interaction such as
   a context menu. A driver does not validate the test's intent: it does what the extension allows
   and waits for the result.
-- **Waits.** No `page.waitForTimeout`, no sleeps; every wait names the DOM change that proves the
+- **Waits.** No `page.waitForTimeout`, no sleeps (the one exception: half a second between two
+  writes to one store, `.claude/rules/extension-host.md`); every wait names the DOM change that proves the
   step is done. Every poll has a deadline and a reason in its error; `for (;;)` is not allowed. A
   `click`, `fill` or `boundingBox` inside a loop carries its own `timeout` so a vanished element
   fails the step instead of hanging to the test timeout.
@@ -95,6 +97,10 @@ context menus are workbench DOM and can be driven. Native OS dialogs cannot.
 - Context menus are driven by keyboard and retried; a repaint can close one.
 - VS Code focuses a webview after showing it, which closes a quick pick: a shortcut that opens a
   prompt is sent only once the webview iframe holds focus after a tab switch.
+- A light screen's webview is created anew when its tab is shown: take its locators again. An
+  edit reaches the host a moment after it is typed; before hiding or closing the tab, wait for
+  something the host answers.
+- VS Code shows three notifications raised within 800 ms and drops the rest.
 - Commands hidden from the palette (`menus.commandPalette` with `"when": "false"`) are run from
   their menu; Collapse All is run from the view title's overflow menu, where the user meets it.
 

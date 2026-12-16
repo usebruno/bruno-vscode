@@ -8,17 +8,16 @@ import { jsonToDotenv } from '@usebruno/common/utils';
 import type { BrunoCollection } from '@bruno-types';
 import { registerHandler, registerEventListener, sendToWebview, broadcastToAllWebviews, emit, getCurrentWebview } from './handlers';
 import { stateManager } from '../webview/state-manager';
+import { sanitizeName, validateName } from '../../utils/regex';
 import {
   writeFile,
   hasBruExtension,
   isDirectory,
   createDirectory,
-  sanitizeName,
   safeToRename,
   hasRequestExtension,
   getCollectionFormat,
   searchForRequestFiles,
-  validateName,
   sizeInMB,
   safeWriteFileSync,
   copyPath,

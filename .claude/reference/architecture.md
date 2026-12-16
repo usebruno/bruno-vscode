@@ -28,6 +28,8 @@ src/
     providers/          App (useIpcEvents.ts), ReduxStore (slices/, middlewares/), Theme, Hotkeys, Toaster, PromptVariables
     utils/              ipc.ts (the VS Code API shim), transient-manager.ts, codemirror/, importers/, exporters/ ...
     shims/              browser builds of @usebruno/common utils, converters, graphql-docs
+    screens/            light webview screens, apart from the app above (bundled by rsbuild, with
+                        its own config, into dist/screens/<screen>.js + .css; see .claude/rules/screens.md)
   utils/                shared by both sides: collection.ts (formats, BrunoConfig, importer sniffing), url, curl, json
   bruno-types/          shared types (@bruno-types): common, requests, collection, app
   __mocks__/vscode.ts   the vscode module for vitest
@@ -49,7 +51,8 @@ the IPC handlers (`registerIpcHandlers`), the OAuth2 URI handler, then the surfa
 | Collections sidebar | native tree `bruno.nativeSidebarView` in the Bruno activity-bar container, with search, drag and drop, welcome content | `views/NativeSidebarViewProvider.ts`, `SidebarDragAndDropController.ts`, `commands/sidebar-commands.ts` |
 | Bruno Collections (explorer) | tree `bruno.workspaceCollections` | `views/WorkspaceCollectionsProvider.ts`, `commands/tree-commands.ts` |
 | Logs | webview view `bruno.logsView` in the panel area | `views/LogsViewProvider.ts`, `store/logs.ts` |
-| Panels | `WebviewPanel`s: runner, environment settings, global environments, export, preferences, transient request | `panels/*.ts` |
+| Panels | `WebviewPanel`s: runner, environment settings, export, preferences, transient request | `panels/*.ts` |
+| Light screens | `WebviewPanel`s that are not retained and are rebuilt from host state: global environments | `panels/global-environments-panel.ts`, `src/webview/screens/` |
 | Status bar | preferences and global environments items | `extension.ts` (`setupPreferences`, `setupGlobalEnvironments`) |
 
 All the commands, menus (`editor/title`, `explorer/context`, `view/title`, `view/item/context`,
@@ -113,7 +116,9 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
   `vscode` external, Node built-ins external, packages resolved from the local `node_modules`).
   `rsbuild.webview.config.mjs` builds `src/webview/index.tsx` to `dist/webview/` with React,
   styled-components, Sass and Node-polyfill plugins and the path aliases; `WebviewHelper` injects
-  the emitted scripts in rsbuild's order (chunk dependency order).
+  the emitted scripts in rsbuild's order (chunk dependency order). `rsbuild.screens.config.mjs`
+  builds each light screen's `src/webview/screens/<screen>/index.tsx` to one
+  `dist/screens/<screen>.js` and `.css`, with Tailwind from `tailwind.screens.config.mjs`.
 - Debug: `.vscode/launch.json` → "Run Bruno Extension" (extension host with
   `--extensionDevelopmentPath`, source maps from `dist/`).
 - Unit tests: vitest, `src/**/*.{spec,test}.ts`, Node environment, `vscode` aliased to

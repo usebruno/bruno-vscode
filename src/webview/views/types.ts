@@ -23,7 +23,6 @@ export type ViewType =
   | 'collection-settings'  // Collection configuration
   | 'folder-settings'      // Folder configuration
   | 'collection-runner'    // Runner results view
-  | 'global-environments'  // Global environment variables
   | 'environment-settings' // Collection environment settings
   | 'variables'            // Collection variables editor
   | 'collection-overview'  // Collection overview
@@ -91,10 +90,6 @@ export const VIEW_CONFIGS: Record<ViewType, ViewConfig> = {
   'collection-runner': {
     viewType: 'collection-runner',
     requiresCollection: true,
-  },
-  'global-environments': {
-    viewType: 'global-environments',
-    requiresCollection: false,
   },
   'environment-settings': {
     viewType: 'environment-settings',

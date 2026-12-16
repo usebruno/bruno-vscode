@@ -10,7 +10,7 @@ import set from 'lodash/set';
 import trim from 'lodash/trim';
 import type { RootState, AppDispatch } from 'providers/ReduxStore/index';
 import type { AppCollection, AppItem, DotEnvVariable, RequestSent } from '@bruno-types';
-import { variableNameRegex } from 'utils/common/regex';
+import { VARIABLE_NAME_REGEX } from '@bruno-utils/regex';
 
 /** Redux thunk action creator type */
 type ThunkAction<R = void> = (dispatch: AppDispatch, getState: () => RootState) => R;
@@ -145,7 +145,8 @@ import {
   transformRequestToSaveToFilesystem,
   transformCollectionRootToSave
 } from 'utils/collections';
-import { uuid, waitForNextTick } from 'utils/common';
+import { waitForNextTick } from 'utils/common';
+import { uuid } from '@bruno-utils/uuid';
 import { cancelNetworkRequest, connectWS, sendGrpcRequest, sendNetworkRequest, sendWsRequest } from 'utils/network/index';
 import { callIpc } from 'utils/common/ipc';
 import brunoClipboard from 'utils/bruno-clipboard';
@@ -200,7 +201,7 @@ import {
   getTreePathFromCollectionToItem,
   mergeHeaders
 } from 'utils/collections/index';
-import { sanitizeName } from 'utils/common/regex';
+import { sanitizeName } from '@bruno-utils/regex';
 import { buildPersistedEnvVariables, applyScriptVars, getScriptModifiedKeys } from 'utils/environments';
 import { safeParseJSON, safeStringifyJSON } from 'utils/common/index';
 import { resolveInheritedAuth } from 'utils/auth';
@@ -291,7 +292,7 @@ const validateRequestNames = (item: any): string | null => {
   // Validate request vars
   const reqVars = request.vars?.req || [];
   for (const v of reqVars) {
-    if (v.name && v.name.trim() !== '' && !variableNameRegex.test(v.name)) {
+    if (v.name && v.name.trim() !== '' && !VARIABLE_NAME_REGEX.test(v.name)) {
       return `Invalid variable name "${v.name}". Must only contain alphanumeric characters, "-", "_", "."`;
     }
   }
@@ -299,7 +300,7 @@ const validateRequestNames = (item: any): string | null => {
   // Validate response vars
   const resVars = request.vars?.res || [];
   for (const v of resVars) {
-    if (v.name && v.name.trim() !== '' && !variableNameRegex.test(v.name)) {
+    if (v.name && v.name.trim() !== '' && !VARIABLE_NAME_REGEX.test(v.name)) {
       return `Invalid variable name "${v.name}". Must only contain alphanumeric characters, "-", "_", "."`;
     }
   }
