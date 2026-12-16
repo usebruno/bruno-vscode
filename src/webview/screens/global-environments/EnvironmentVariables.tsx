@@ -42,10 +42,10 @@ const EnvironmentVariables = ({ environmentUid, variables, activeVariables, onCh
     ));
   };
 
-  const removeVariable = (uid: UID, row: HTMLTableRowElement) => {
+  const removeVariable = (uid: UID, row: HTMLTableRowElement | null) => {
     // The pressed button goes with its row, so focus moves to the name in the row after it.
     // There is always one: the blank row is last and has no delete button.
-    row.nextElementSibling.querySelector<HTMLInputElement>('input[type="text"]').focus();
+    row?.nextElementSibling?.querySelector<HTMLInputElement>('input[type="text"]')?.focus();
     onChange(variables.filter((variable) => variable.uid !== uid));
   };
 

@@ -228,7 +228,7 @@ export type EnvironmentExportFormat = 'single-object' | 'single-file' | 'folder'
 
 export interface EnvironmentExport {
   /** The folder the files go in, when the format is one file per environment. */
-  folder?: string;
+  folder?: string | undefined;
   files: { fileName: string; content: unknown }[];
 }
 

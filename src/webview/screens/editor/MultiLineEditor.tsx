@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { MutableRefObject } from 'react';
 import CodeMirror from 'codemirror';
 import 'codemirror/addon/display/placeholder';
 import 'codemirror/addon/hint/show-hint';
@@ -18,7 +18,7 @@ interface MultiLineEditorProps {
   value: string;
   placeholder?: string;
   /** Masked until its eye button is pressed. */
-  isSecret?: boolean;
+  isSecret?: boolean | undefined;
   /** What `{{name}}` can refer to. */
   variables: Variables;
   onChange: (value: string) => void;
@@ -53,9 +53,9 @@ interface EditorSetup {
   placeholder: string;
   label: string;
   // Read each time: the editor outlives the render that created it
-  isMaskedRef: RefObject<boolean>;
-  variablesRef: RefObject<Variables>;
-  onChangeRef: RefObject<(value: string) => void>;
+  isMaskedRef: MutableRefObject<boolean>;
+  variablesRef: MutableRefObject<Variables>;
+  onChangeRef: MutableRefObject<(value: string) => void>;
   /** A variable was asked for: by key when `isFocused`, by the pointer resting on it otherwise. */
   onShowVariable: (reference: ShownReference) => void;
   onHideVariable: () => void;
@@ -227,7 +227,7 @@ const MultiLineEditor = ({ label, value, placeholder = '', isSecret = false, var
     setReferencedVariable(null);
 
     if (returnFocus) {
-      editorRef.current.focus();
+      editorRef.current?.focus();
     }
   };
 
@@ -261,17 +261,17 @@ const MultiLineEditor = ({ label, value, placeholder = '', isSecret = false, var
 
   useEffect(() => {
     // After typing, the prop comes back as what the editor already holds: setting it would move the caret
-    if (editorRef.current.getValue() !== value) {
+    if (editorRef.current && editorRef.current.getValue() !== value) {
       editorRef.current.setValue(value);
     }
   }, [value]);
 
   useEffect(() => {
-    editorRef.current.setOption('screenReaderLabel', editorLabel);
+    editorRef.current?.setOption('screenReaderLabel', editorLabel);
   }, [editorLabel]);
 
   useEffect(() => {
-    editorRef.current.setOption('placeholder', placeholder);
+    editorRef.current?.setOption('placeholder', placeholder);
   }, [placeholder]);
 
   // New variables: the mode is defined again, and setting it again highlights the text again
@@ -279,14 +279,14 @@ const MultiLineEditor = ({ label, value, placeholder = '', isSecret = false, var
     if (variablesRef.current !== variables) {
       variablesRef.current = variables;
       defineVariablesMode(variables);
-      editorRef.current.setOption('mode', 'brunovariables');
+      editorRef.current?.setOption('mode', 'brunovariables');
     }
   }, [variables]);
 
   // Setting the option draws the lines again
   useEffect(() => {
     isMaskedRef.current = isMasked;
-    editorRef.current.setOption(
+    editorRef.current?.setOption(
       'specialChars',
       isMasked ? EVERY_CHARACTER : CodeMirror.defaults.specialChars
     );

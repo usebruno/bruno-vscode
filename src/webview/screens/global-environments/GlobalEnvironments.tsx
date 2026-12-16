@@ -67,7 +67,7 @@ const GlobalEnvironments = () => {
 
     return {
       values: Object.fromEntries(enabledVariables.map(({ name, value }) => [name, value])),
-      secrets: enabledVariables.filter(({ secret }) => secret).map(({ name }) => name),
+      secrets: enabledVariables.filter(({ secret }) => secret).map(({ name }) => name || ''),
       scope: 'Global'
     };
   }, [activeEnvironment]);
@@ -79,7 +79,7 @@ const GlobalEnvironments = () => {
   const { environments, activeEnvironmentUid, selectedEnvironmentUid } = globalEnvsState;
   const selectedEnvironment = environments.find((environment) => environment.uid === selectedEnvironmentUid);
 
-  if (!selectedEnvironment) {
+  if (!selectedEnvironmentUid || !selectedEnvironment) {
     return (
       <div className="flex flex-col items-center gap-3 pt-24" data-testid="global-environments-empty-state">
         <p className="font-medium text-descriptionForeground">No Global Environments</p>

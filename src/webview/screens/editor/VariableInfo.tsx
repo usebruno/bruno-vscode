@@ -87,7 +87,7 @@ const VariableInfo = ({ variables, referencedVariable, onClose, onMouseEnter, on
   const [isRevealed, setIsRevealed] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
 
-  const { scope, note, warning, value, isSecret } = describeVariable(name, variables);
+  const { scope, note, warning, value, isSecret = false } = describeVariable(name, variables);
   const text = value === undefined ? '' : valueToString(value, 2);
   const isMasked = isSecret && !isRevealed;
 
