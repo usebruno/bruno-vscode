@@ -172,9 +172,12 @@ async function handleUnsavedEdits(context: vscode.ExtensionContext): Promise<voi
       return;
     }
 
-    // Read again: an environment may have been saved or deleted in another window meanwhile
+    // Read again: an environment may have been saved or deleted in another window meanwhile.
+    // Only the environments the question named are saved
     const refusedEnvironments = choice === 'Save'
-      ? getUnsavedEnvironments().filter((environment) => saveDraft(environment) === 'invalid')
+      ? getUnsavedEnvironments()
+        .filter(({ uid }) => unsaved.some((environment) => environment.uid === uid))
+        .filter((environment) => saveDraft(environment) === 'invalid')
       : [];
 
     if (refusedEnvironments.length > 0) {
