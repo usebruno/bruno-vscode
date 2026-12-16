@@ -179,6 +179,7 @@ async function verifyReopening(page: Page, setup: Setup) {
         // The saved selection (the second message) is restored, not the default (the first).
         await expect(messages.item(1)).not.toHaveClass(/disabled/);
         await expect(messages.item(0)).toHaveClass(/disabled/);
+        await expect(messages.editor(1)).toContainText(SECOND_MESSAGE);
       });
     });
   }
