@@ -1,0 +1,33 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as vscode from 'vscode';
+import { getExportUri } from './file';
+
+const collection = vscode.Uri.file('/home/me/apis/payments');
+const folder = (path: string) => ({ uri: vscode.Uri.file(path), name: path, index: 0 });
+
+function openFolders(paths: string[], containing?: string): void {
+  (vscode.workspace as { workspaceFolders?: unknown }).workspaceFolders = paths.map(folder);
+  vi.mocked(vscode.workspace.getWorkspaceFolder).mockReturnValue(containing ? folder(containing) : undefined);
+}
+
+describe('getExportUri', () => {
+  afterEach(() => openFolders([]));
+
+  it('starts in the workspace folder that holds the collection', () => {
+    openFolders(['/home/me/web', '/home/me/apis'], '/home/me/apis');
+
+    expect(getExportUri(collection, 'payments.zip').path).toBe('/home/me/apis/payments.zip');
+  });
+
+  it('starts in the first workspace folder for a collection outside the workspace', () => {
+    openFolders(['/home/me/web', '/home/me/docs']);
+
+    expect(getExportUri(collection, 'payments.zip').path).toBe('/home/me/web/payments.zip');
+  });
+
+  it('starts beside the collection when no folder is open', () => {
+    openFolders([]);
+
+    expect(getExportUri(collection, 'payments.zip').path).toBe('/home/me/apis/payments.zip');
+  });
+});

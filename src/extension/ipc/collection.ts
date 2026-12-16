@@ -25,6 +25,7 @@ import {
   isValidDotEnvFilename,
   posixifyPath
 } from '../utils/filesystem';
+import { getExportUri } from '../utils/file';
 import { openCollectionDialog, openCollectionsByPathname, loadCollectionMetadata } from '../app/collections';
 import { writeFileViaVSCode, isDocumentRegistered } from '../editors/dirty-state-manager';
 import { generateUidBasedOnHash, stringifyJson, safeParseJSON } from '../utils/common';
@@ -1195,7 +1196,7 @@ const registerCollectionIpc = (watcher: CollectionWatcher): void => {
 
     const saveUri = await vscode.window.showSaveDialog({
       title: 'Export Collection as ZIP',
-      defaultUri: vscode.Uri.file(`${sanitizeName(collectionName)}.zip`),
+      defaultUri: getExportUri(vscode.Uri.file(collectionPath), `${sanitizeName(collectionName)}.zip`),
       filters: { 'Zip Files': ['zip'] }
     });
     if (!saveUri) {
@@ -1212,14 +1213,15 @@ const registerCollectionIpc = (watcher: CollectionWatcher): void => {
           if (!ignoredDirectories.includes(entry.name)) {
             addDirectoryToArchive(fullPath, path.posix.join(archivePath, entry.name));
           }
-        } else {
+        } else if (vscode.Uri.file(fullPath).toString() !== saveUri.toString()) {
+          // An earlier export saved inside the collection is being replaced, not exported.
           zip.addLocalFile(fullPath, archivePath);
         }
       }
     };
 
     addDirectoryToArchive(collectionPath, '');
-    await zip.writeZipPromise(saveUri.fsPath);
+    await vscode.workspace.fs.writeFile(saveUri, await zip.toBufferPromise());
 
     return saveUri.fsPath;
   });

@@ -66,6 +66,16 @@ export async function doesItExist(uri: vscode.Uri): Promise<boolean> {
   }
 }
 
+/**
+ * Where a save dialog for an export of `collection` starts: its workspace folder, else the first one,
+ * else beside the collection. A bare file name would open the dialog at the filesystem root.
+ */
+export function getExportUri(collection: vscode.Uri, fileName: string): vscode.Uri {
+  const folder = vscode.workspace.getWorkspaceFolder(collection) ?? vscode.workspace.workspaceFolders?.[0];
+
+  return vscode.Uri.joinPath(folder?.uri ?? dirname(collection), fileName);
+}
+
 /** Next seq for a new item in `dir`: one past the number of requests already there. */
 export async function getNextSequenceNumber(dir: vscode.Uri, format: CollectionFormat): Promise<number> {
   const entries = await vscode.workspace.fs.readDirectory(dir);

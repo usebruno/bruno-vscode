@@ -10,6 +10,8 @@ import {
 import { openCollection, loadCollectionMetadata, setMessageSender as setCollectionsMessageSender } from '../app/collections';
 import { setMessageSender as setWatcherMessageSender } from '../app/collection-watcher';
 import collectionWatcher from '../app/collection-watcher';
+import { getExportUri } from '../utils/file';
+import { sanitizeName } from '../../utils/regex';
 
 interface IpcMessage {
   type: 'invoke' | 'send';
@@ -116,7 +118,7 @@ export async function openExportCollectionPanel(
         };
 
         const saveUri = await vscode.window.showSaveDialog({
-          defaultUri: vscode.Uri.file(defaultFileName),
+          defaultUri: getExportUri(vscode.Uri.file(collectionPath), sanitizeName(defaultFileName)),
           filters: filters ? Object.fromEntries(filters.map(f => [f.name, f.extensions])) : { 'JSON Files': ['json'] }
         });
 

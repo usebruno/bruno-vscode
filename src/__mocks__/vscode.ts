@@ -2,6 +2,7 @@
  * Mock for the 'vscode' module used in unit tests.
  * Stubs out VS Code APIs that extension code imports.
  */
+import { posix } from 'path';
 import { vi } from 'vitest';
 
 export const Uri = {
@@ -24,7 +25,8 @@ export const Uri = {
     fsPath: path,
     with: () => Uri.file(path),
     toString: () => `file://${path}`
-  })
+  }),
+  joinPath: (uri: { path: string }, ...segments: string[]) => Uri.file(posix.join(uri.path, ...segments))
 };
 
 export const env = {
@@ -110,6 +112,7 @@ export const workspace = {
     inspect: vi.fn()
   }),
   workspaceFolders: [] as any[],
+  getWorkspaceFolder: vi.fn(),
   applyEdit: vi.fn().mockResolvedValue(true),
   openTextDocument: vi.fn(),
   onDidChangeTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),
