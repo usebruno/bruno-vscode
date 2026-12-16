@@ -8,6 +8,7 @@ import {
     sendRequest,
     editorLocators,
     sendRequestByName,
+    setSandboxMode,
     runCommand,
 } from '../utils/page/actions';
 import { activeEditor, getWebviewFrame } from '../utils/page/webviews';
@@ -31,11 +32,10 @@ test.describe('Request API Scripts', () => {
             await expandCollection(sidebar, collectionName);
             await expandFolder(sidebar, folderName);
             await sidebar.clickRequest(collectionName, requestName);
-            await editorLocators(page).sandboxMode.selector().click();
-            await editorLocators(page).sandboxMode.option(sandboxMode).click();
-            await sendRequestByName(page, requestName);
+            await setSandboxMode(page, sandboxMode);
+            await sendRequest(activeEditor(page), 404);
 
-            await test.step("Verify req.setHeader(name, value) sends the header the script sets", async () => {
+            await test.step("Verify req.setHeader(name, value) sends the header for the request", async () => {
                 await sidebar.clickRequest(collectionName, 'set-header');
                 await sendRequest(activeEditor(page), 200);
                 await verifyResponsePane(page, 'set-header', { tab: 'Response' }, { contains: ['x-set-by-req', 'from-set-header'] });
@@ -52,7 +52,7 @@ test.describe('Request API Scripts', () => {
                 await expect(buildCommonLocators(activeEditor(page)).timeline.lastItem()).toContainText(updatedUrl);
             });
 
-            await test.step('Verify req.setMethod() changes the request method', async () => {
+            await test.step('Verify req.setMethod() changes the request method in runtime execution', async () => {
                 const updatedMethod = 'POST';
                 const rawBodyUrl = `${TEST_SERVER_LOCAL_URL}/raw-body`;
 
@@ -63,7 +63,7 @@ test.describe('Request API Scripts', () => {
                 await expect(buildCommonLocators(activeEditor(page)).timeline.lastItem()).toContainText(`${updatedMethod}${rawBodyUrl}`);
             });
 
-            await test.step('Verify req.setHeaders(headers) adds new headers and overwrites matching ones', async () => {
+            await test.step('Verify req.setHeaders(headers) adds new headers', async () => {
                 await sidebar.clickRequest(collectionName, 'set-headers');
                 await sendRequest(activeEditor(page), 200);
                 await verifyResponsePane(
@@ -85,7 +85,7 @@ test.describe('Request API Scripts', () => {
                 await expect(deleteHeaderTimeline).not.toContainText('remove-me');
             });
 
-            await test.step('Verify req.deleteHeaders(names) removes the specified request headers', async () => {
+            await test.step('Verify req.deleteHeaders(names) removes the headers specified', async () => {
                 // same request used for req.deleteHeader(name) and req.deleteHeaders(names) so it utilizes the same timeline item
                 const deleteHeaderTimeline = editorLocators(page).timeline.panel(editorLocators(page).timeline.lastItem(), 'Request');
                 await expect(deleteHeaderTimeline).not.toContainText('x-delete-one');
@@ -261,7 +261,7 @@ test.describe('Request API Scripts', () => {
                 await expect(logs).toContainText(`[request-header-count] ${expectedCount}`);
             });
 
-            await test.step('Verify req.getBody(options) returns the parsed body by default and the raw body with raw: true', async () => {
+            await test.step('Verify req.getBody(options) returns the parsed body by default', async () => {
                 await expect(logs).toContainText('[getBody-raw] { "name": "bruno", "id": 1 }');
             });
 
@@ -279,7 +279,7 @@ test.describe('Request API Scripts', () => {
                 await expect(logs).toContainText('[disableParsingResponseJson] string');
             });
 
-            await test.step(`Clear logs, close panel and close all tabs [${sandboxMode}]`, async () => {
+            await test.step(`Clear logs, close logs panel and all tabs [${sandboxMode}]`, async () => {
                 await buildCommonLocators(logsFrame).logs.clearButton().click();
                 await runCommand(page, 'View: Close Panel');
                 await runCommand(page, 'View: Close All Editors');

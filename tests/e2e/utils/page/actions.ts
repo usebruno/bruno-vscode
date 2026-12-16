@@ -876,11 +876,17 @@ export async function sendRequest(
   expectedStatus?: 200 | 201 | 400 | 401 | 404,
   timeout = 30_000
 ): Promise<void> {
+  const statusCode = editor.locator('[data-testid="response-status-code"]');
+  const clearBtn = editor.getByTestId('response-clear-btn');
+  if (await clearBtn.isVisible()) {
+    await clearBtn.click();
+    await expect(statusCode).toBeHidden();
+  }
+
   // Click the send button (the parent div has the onClick handler)
   await editor.locator('#send-request').click();
 
   // Wait for the response status code to appear
-  const statusCode = editor.locator('[data-testid="response-status-code"]');
   await expect(statusCode).toBeVisible({ timeout });
 
   if (expectedStatus) {
@@ -1189,7 +1195,13 @@ export async function openResponseTab(page: Page, request: string, paneTab: Resp
 // Opens a request and sends it
 export async function sendRequestByName(page: Page, request: string): Promise<void> {
   await openRequestEditor(page, request);
-  await activeEditor(page).locator('#send-request').click();
+  const editor = activeEditor(page);
+  const clearBtn = editor.getByTestId('response-clear-btn');
+  if (await clearBtn.isVisible()) {
+    await clearBtn.click();
+    await expect(clearBtn).toBeHidden();
+  }
+  await editor.locator('#send-request').click();
 }
 
 export async function sendGrpcRequest(
@@ -1506,6 +1518,13 @@ async function updateTableRows(page: Page, table: Locator, rows: TableRow[]) {
 
     await setCodeMirrorValue(page, editableTable.columnValueEditor(row), value);
   }
+}
+
+export async function setSandboxMode(page: Page, mode: 'safe' | 'developer'): Promise<void> {
+  const { sandboxMode } = editorLocators(page);
+  await sandboxMode.selector().click();
+  await sandboxMode.option(mode).click();
+  await expect(sandboxMode.option(mode)).toBeHidden();
 }
 
 export async function updateUrl(page: Page, request: string, url: string, { save = true } = {}): Promise<void> {
