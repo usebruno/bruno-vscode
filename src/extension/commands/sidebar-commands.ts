@@ -473,7 +473,7 @@ export function registerSidebarCommands(
   void vscode.commands.executeCommand('setContext', HAS_COPIED_ITEM_KEY, false);
 
   let lastActiveTabUri: string | undefined;
-  let latestTabUri: string | undefined;
+  let activeTabUri: string | undefined;
 
   // Select the row of the request shown in the active editor, so the tree
   // follows the editor the way the webview sidebar highlighted it.
@@ -481,7 +481,7 @@ export function registerSidebarCommands(
     const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
     const uri = input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText ? input.uri : undefined;
     const tabUri = uri?.toString();
-    latestTabUri = tabUri;
+    activeTabUri = tabUri;
 
     if (tabUri === lastActiveTabUri) {
       return;
@@ -500,13 +500,14 @@ export function registerSidebarCommands(
 
     await treeView.reveal(entity, { select: true, focus: false });
 
-    if (latestTabUri === tabUri) {
+    if (activeTabUri === tabUri) {
       lastActiveTabUri = tabUri;
     }
   };
 
   const onTabsChanged = (): void => {
-    void selectActiveRequest().catch((): void => { });
+    // A reveal can fail while the tree is mid-refresh; the next tab change tries again.
+    void selectActiveRequest().catch((): void => undefined);
   };
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(onTabsChanged),
