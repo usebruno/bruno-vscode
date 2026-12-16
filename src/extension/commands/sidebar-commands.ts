@@ -473,6 +473,7 @@ export function registerSidebarCommands(
   void vscode.commands.executeCommand('setContext', HAS_COPIED_ITEM_KEY, false);
 
   let lastActiveTabUri: string | undefined;
+  let latestTabUri: string | undefined;
 
   // Select the row of the request shown in the active editor, so the tree
   // follows the editor the way the webview sidebar highlighted it.
@@ -480,9 +481,9 @@ export function registerSidebarCommands(
     const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
     const uri = input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText ? input.uri : undefined;
     const tabUri = uri?.toString();
-    const previousTabUri = lastActiveTabUri;
+    latestTabUri = tabUri;
 
-    if (tabUri === previousTabUri) {
+    if (tabUri === lastActiveTabUri) {
       return;
     }
 
@@ -493,11 +494,13 @@ export function registerSidebarCommands(
     }
 
     const entity = await provider.findRequestEntity(uri);
-    if (entity) {
-      await treeView.reveal(entity, { select: true, focus: false });
+    if (!entity) {
+      return;
     }
 
-    if (lastActiveTabUri === previousTabUri) {
+    await treeView.reveal(entity, { select: true, focus: false });
+
+    if (latestTabUri === tabUri) {
       lastActiveTabUri = tabUri;
     }
   };
