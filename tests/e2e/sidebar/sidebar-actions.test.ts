@@ -27,6 +27,7 @@ import {
   newTransientRequest,
   openBrunoSidebar,
   openCollectionFromDisk,
+  openRequestEditor,
   openRequestTab,
   pasteIntoCollection,
   pasteOntoItem,
@@ -419,6 +420,37 @@ async function verifySearch(setup: Setup) {
     for (const name of ctx.collections) {
       await expect(sidebar.locators.collectionName(name)).toBeVisible();
     }
+  });
+}
+
+async function verifyTreeRevealsActiveTabs(page: Page, setup: Setup) {
+  const { sidebar } = setup;
+
+  const openRequest = async (collection: string, folder: string, request: string) => {
+    await expandCollection(sidebar, collection);
+    await expandFolder(sidebar, folder);
+    await openRequestEditor(page, request);
+  };
+
+  await test.step("Verify clicking a collection leaves the active request's collapsed collection collapsed", async () => {
+    await openRequest('bru-collection', 'bru-f1', 'bru-f1-r1');
+    await collapseCollection(sidebar, 'bru-collection');
+
+    await sidebar.openCollectionSettings('yml-collection');
+
+    await expect(sidebar.locators.collectionName('bru-collection')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  await test.step("Verify Close All Tabs leaves collapsed collections collapsed", async () => {
+    await openRequest('bru-collection', 'bru-f1', 'bru-f1-r1');
+    await openRequest('yml-collection', 'yml-f1', 'yml-f1-r1');
+    await collapseCollection(sidebar, 'bru-collection');
+    await collapseCollection(sidebar, 'yml-collection');
+
+    await closeAllEditors(page);
+
+    await expect(sidebar.locators.collectionName('bru-collection')).toHaveAttribute('aria-expanded', 'false');
+    await expect(sidebar.locators.collectionName('yml-collection')).toHaveAttribute('aria-expanded', 'false');
   });
 }
 
@@ -913,6 +945,7 @@ test('Sidebar actions: welcome view, collections, folders, requests, transient r
   const setup = await test.step('Collections rendered', () => verifyCollections(workbench, tmpDir));
 
   await test.step('Search', () => verifySearch(setup));
+  await test.step('Reveal active tabs', () => verifyTreeRevealsActiveTabs(workbench, setup));
   await test.step('Collection functionalities', () => verifyCollectionFunctionalities(workbench, setup));
   await test.step('Folder functionalities', () => verifyFolderFunctionalities(workbench, setup));
   await test.step('Request functionalities', () => verifyRequestFunctionalities(workbench, setup));
