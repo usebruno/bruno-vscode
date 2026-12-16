@@ -76,6 +76,7 @@ const WSBody = ({
       ...msg,
       selected: i === index
     }));
+    
     dispatch(updateRequestBody({
       content: updated,
       itemUid: item.uid,
@@ -133,12 +134,14 @@ const WSBody = ({
     if (!uid) {
       return;
     }
-    const willOpen = !expandedUidList.includes(uid);
+    const isExpanded = expandedUidList.includes(uid);
+
     setExpandedUidList((prev) => (
-      prev.includes(uid) ? prev.filter((u) => u !== uid) : [...prev, uid]
+      isExpanded ? prev.filter((id) => id !== uid) : [...prev, uid]
     ));
-    // Opening scrolls the message to the top; collapsing doesn't.
-    if (willOpen) {
+
+    // Scroll to the top only when expanding.
+    if (!isExpanded) {
       scrollMessageToTop(uid);
     }
   };
@@ -159,7 +162,9 @@ const WSBody = ({
   };
 
   // Cancel pending frames on unmount (safe with the first render's copy: it only reads a ref).
-  useEffect(() => cancelScrollFrames, []);
+  useEffect(() => {
+    return () => cancelScrollFrames();
+  }, []);
 
   if (!messages.length) {
     return (

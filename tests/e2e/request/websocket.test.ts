@@ -2,9 +2,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Page } from '@playwright/test';
 
-import { createSetup, type Setup, type Workspace } from '../../e2e-helper';
+import { createSetup, type Setup, type Workspace } from '../e2e-helper';
 
-import { expect, test } from '../../utils/fixtures';
+import { expect, test } from '../utils/fixtures';
 import {
   closeAllEditors,
   deleteMessage,
@@ -17,8 +17,8 @@ import {
   sendMessage,
   setCodeMirrorValue,
   setMessages
-} from '../../utils/page/actions';
-import { WS_SERVER_URL } from '../../utils/urls';
+} from '../utils/page/actions';
+import { WS_SERVER_URL } from '../utils/urls';
 
 // Each collection holds one WebSocket request named after its format.
 const workspace: Workspace = {
@@ -136,7 +136,6 @@ async function verifySending(page: Page, setup: Setup) {
 
 async function verifySaving(page: Page, setup: Setup) {
   const { ctx } = setup;
-  const { messages } = editorLocators(page);
 
   for (const name of ctx.collections) {
     const { format, location } = ctx.getCollection(name);
@@ -159,6 +158,12 @@ async function verifySaving(page: Page, setup: Setup) {
 
   // Every request is saved before any editor closes, so closing one doesn't discard another's draft.
   await closeAllEditors(page);
+  await verifyReopening(page, setup);
+}
+
+async function verifyReopening(page: Page, setup: Setup) {
+  const { ctx } = setup;
+  const { messages } = editorLocators(page);
 
   for (const name of ctx.collections) {
     const { format } = ctx.getCollection(name);
