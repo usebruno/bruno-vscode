@@ -72,6 +72,25 @@ describe('WebviewStateManager', () => {
     expect(postedChannels()).toEqual(['main:set-view']);
   });
 
+  test('a webview is ready from triggering markReady until it is removed', () => {
+    const manager = new WebviewStateManager();
+    const { webview } = createWebview();
+
+    expect(manager.isReady(webview)).toBe(false);
+
+    manager.addWebview(webview);
+
+    expect(manager.isReady(webview)).toBe(false);
+
+    manager.markReady(webview);
+
+    expect(manager.isReady(webview)).toBe(true);
+
+    manager.removeWebview(webview);
+
+    expect(manager.isReady(webview)).toBe(false);
+  });
+
   test('drops the held messages of a removed webview', () => {
     const manager = new WebviewStateManager();
     const { webview, postedChannels } = createWebview();

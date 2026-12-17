@@ -23,6 +23,10 @@ export class WebviewStateManager {
     this.pendingMessages.set(webview, []);
   }
 
+  isReady(webview: vscode.Webview): boolean {
+    return this.webviews.has(webview) && !this.pendingMessages.has(webview);
+  }
+
   markReady(webview: vscode.Webview): void {
     const pending = this.pendingMessages.get(webview);
     if (!pending) {

@@ -344,6 +344,8 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
 
     if (type === 'invoke' && requestId) {
       setCurrentWebview(webview);
+      // A webview that was already ready has mounted again (a reload, for example) and lost its view
+      const wasReady = channel === 'renderer:ready' && stateManager.isReady(webview);
 
       try {
         let result: unknown;
@@ -359,6 +361,11 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
           requestId,
           result
         });
+
+        const viewData = viewDataByWebview.get(webview);
+        if (wasReady && viewData) {
+          stateManager.sendTo(webview, 'main:set-view', viewData);
+        }
       } catch (error) {
         webview.postMessage({
           type: 'response',

@@ -23,7 +23,7 @@ async function frameWith(page: Page, marker: string, timeout = 15_000): Promise<
       if (frame === page.mainFrame()) continue;
       try {
         if ((await frame.locator(marker).count()) > 0) return frame;
-      } catch {}
+      } catch { }
     }
     await page.waitForTimeout(400);
   }
@@ -196,9 +196,12 @@ test.describe('Script errors in the response pane', () => {
     await card.locator('[data-testid="script-error-file-path"]').click();
 
     const settings = await frameWith(page, '[data-testid="collection-level-post-response-script-editor"]');
+    const scriptEditor = settings.getByTestId('collection-level-post-response-script-editor');
+    await expect(scriptEditor).toBeVisible();
+    // The flash is a background layer beside the line's text
     await expect(
-      settings.getByTestId('collection-level-post-response-script-editor').locator('.cm-error-line-flash')
-    ).toHaveCount(1);
+      scriptEditor.locator('.cm-error-line-flash').locator('..')
+    ).toContainText("throw new Error('boom from collection')");
   });
   test('an empty url with no script at all reports the url', async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
