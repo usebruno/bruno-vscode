@@ -218,6 +218,7 @@ export interface UpdatePathParamPayload extends ItemUidPayload {
     uid: UID;
     name: string;
     value: string;
+    description?: string;
   };
 }
 
@@ -744,5 +745,6 @@ export interface UpdatePathParamPayload extends ItemUidPayload {
     uid: UID;
     name: string;
     value: string;
+    description?: string;
   };
 }
