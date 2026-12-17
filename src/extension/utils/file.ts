@@ -15,6 +15,11 @@ export const META_FILES: Record<CollectionFormat, string[]> = {
   yml: ['opencollection.yml', 'opencollection.yaml', 'folder.yml', 'bruno.json']
 };
 
+// What each platform's VS Code calls showing a file in the system's file manager
+const REVEAL_IN_OS_LABEL = process.platform === 'darwin'
+  ? 'Reveal in Finder'
+  : process.platform === 'win32' ? 'Reveal in File Explorer' : 'Reveal in File Manager';
+
 const textDecoder = new TextDecoder('utf-8');
 const textEncoder = new TextEncoder();
 
@@ -74,6 +79,21 @@ export function getExportUri(collection: vscode.Uri, fileName: string): vscode.U
   const folder = vscode.workspace.getWorkspaceFolder(collection) ?? vscode.workspace.workspaceFolders?.[0];
 
   return vscode.Uri.joinPath(folder?.uri ?? dirname(collection), fileName);
+}
+
+/**
+ * How a notification can show `uri` to the user: in the system's file manager, or in the Explorer view
+ * in a browser or remote window, where the file is on another machine (its menu there has Download).
+ * Undefined when neither can show it.
+ */
+export function getRevealAction(uri: vscode.Uri): { label: string; command: string } | undefined {
+  if (vscode.env.uiKind === vscode.UIKind.Web || vscode.env.remoteName !== undefined) {
+    return vscode.workspace.getWorkspaceFolder(uri)
+      ? { label: 'Reveal in Explorer View', command: 'revealInExplorer' }
+      : undefined;
+  }
+
+  return uri.scheme === 'file' ? { label: REVEAL_IN_OS_LABEL, command: 'revealFileInOS' } : undefined;
 }
 
 /** Next seq for a new item in `dir`: one past the number of requests already there. */

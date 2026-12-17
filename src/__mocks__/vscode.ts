@@ -29,9 +29,16 @@ export const Uri = {
   joinPath: (uri: { path: string }, ...segments: string[]) => Uri.file(posix.join(uri.path, ...segments))
 };
 
+export enum UIKind {
+  Desktop = 1,
+  Web = 2
+}
+
 export const env = {
   openExternal: vi.fn().mockResolvedValue(true),
-  uriScheme: 'vscode'
+  uriScheme: 'vscode',
+  uiKind: UIKind.Desktop,
+  remoteName: undefined as string | undefined
 };
 
 export const window = {
@@ -136,6 +143,7 @@ export enum ConfigurationTarget {
 
 export default {
   Uri,
+  UIKind,
   env,
   window,
   workspace,

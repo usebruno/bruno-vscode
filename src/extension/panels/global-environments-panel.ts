@@ -21,7 +21,7 @@ import {
   resolveSelectedEnvironment,
   validateEnvironmentName
 } from '../utils/environment';
-import { basename, readText, writeText } from '../utils/file';
+import { basename, getRevealAction, readText, writeText } from '../utils/file';
 import { showFeedback } from '../utils/feedback';
 import { WebviewHelper } from '../webview/helper';
 
@@ -50,11 +50,6 @@ const EXTENSION_ID = 'bruno-api-client.bruno';
  * until the question asked when it closes is answered.
  */
 const drafts = new Map<UID, EnvironmentVariable[]>();
-
-// What each platform's VS Code calls showing a file in the system's file manager
-const REVEAL_LABEL = process.platform === 'darwin'
-  ? 'Reveal in Finder'
-  : process.platform === 'win32' ? 'Reveal in File Explorer' : 'Reveal in File Manager';
 
 const findEnvironment = (environmentUid: UID): GlobalEnvironment | undefined => {
   return globalEnvironmentsStore.getGlobalEnvironments().find(
@@ -514,16 +509,15 @@ const exportEnvironments = async (panel: vscode.WebviewPanel, environmentUid?: U
     }
 
     const exported = folder ? directory : vscode.Uri.joinPath(directory, files[0].fileName);
-    // Only a local file can be shown in the system's file manager
-    const actions = exported.scheme === 'file' ? [REVEAL_LABEL] : [];
+    const revealAction = getRevealAction(exported);
 
     // Not awaited: the notification stays until it is dismissed, and `runPrompt` opens no other prompt before this one returns
     vscode.window.showInformationMessage(
       folder ? `Environments exported successfully to ${folder} folder` : `Exported successfully to ${files[0].fileName}`,
-      ...actions
-    ).then((action) => {
-      if (action) {
-        vscode.commands.executeCommand('revealFileInOS', exported);
+      ...(revealAction ? [revealAction.label] : [])
+    ).then((choice) => {
+      if (choice && revealAction) {
+        vscode.commands.executeCommand(revealAction.command, exported);
       }
     });
   } catch (error) {
