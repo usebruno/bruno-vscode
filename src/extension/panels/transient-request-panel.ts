@@ -74,9 +74,36 @@ function storeTransient(itemUid: string, open: OpenTransient): void {
   void storage?.update(STORAGE_KEY, { ...readStoredTransients(), [itemUid]: open });
 }
 
-function forgetTransient(itemUid: string): void {
+function removeTransient(itemUid: string): void {
   const { [itemUid]: _forgotten, ...rest } = readStoredTransients();
   void storage?.update(STORAGE_KEY, rest);
+}
+
+function isTransientTab(tab: vscode.Tab): boolean {
+  // VS Code prefixes the view type of a webview panel's tab input.
+  return tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith(TRANSIENT_VIEW_TYPE);
+}
+
+/**
+ * Removes entries of restored tabs closed before they were shown: they never got a panel, so
+ * their dispose cleanup never ran. Such an entry is not revived and no open tab has its name.
+ */
+function removeClosedUnrevivedTransients(e: vscode.TabChangeEvent): void {
+  if (!e.closed.some(isTransientTab)) {
+    return;
+  }
+
+  const openLabels = new Set(
+    vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter(isTransientTab).map((tab) => tab.label)
+  );
+  const stored = readStoredTransients();
+  const kept = Object.fromEntries(
+    Object.entries(stored).filter(([itemUid, open]) => openTransients.has(itemUid) || openLabels.has(open.name))
+  );
+  
+  if (Object.keys(kept).length !== Object.keys(stored).length) {
+    void storage?.update(STORAGE_KEY, kept);
+  }
 }
 
 /**
@@ -169,7 +196,8 @@ export async function openTransientRequestPanel(
 export function registerTransientRequestSerializer(context: vscode.ExtensionContext): vscode.Disposable {
   storage = context.workspaceState;
 
-  return vscode.window.registerWebviewPanelSerializer(TRANSIENT_VIEW_TYPE, {
+  const tabListener = vscode.window.tabGroups.onDidChangeTabs(removeClosedUnrevivedTransients);
+  const serializer = vscode.window.registerWebviewPanelSerializer(TRANSIENT_VIEW_TYPE, {
     async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: unknown) {
       const itemUid = state && typeof state === 'object' && 'transientItemUid' in state ? state.transientItemUid : undefined;
       const stored = typeof itemUid === 'string' ? readStoredTransients()[itemUid] : undefined;
@@ -186,6 +214,8 @@ export function registerTransientRequestSerializer(context: vscode.ExtensionCont
       setupTransientPanel(context, panel, itemUid, stored.name, stored.collectionUid, stored.collectionPath);
     }
   });
+
+  return vscode.Disposable.from(tabListener, serializer);
 }
 
 function setupTransientPanel(
@@ -217,7 +247,7 @@ function setupTransientPanel(
     // so a reload during the grace period cannot leave it stored for good.
     stateManager.removeWebview(webview);
     transientPanels.delete(itemUid);
-    forgetTransient(itemUid);
+    removeTransient(itemUid);
 
     if (savedPanels.has(itemUid)) {
       savedPanels.delete(itemUid);
