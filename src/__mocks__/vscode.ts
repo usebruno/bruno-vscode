@@ -2,7 +2,7 @@
  * Mock for the 'vscode' module used in unit tests.
  * Stubs out VS Code APIs that extension code imports.
  */
-import { posix } from 'path';
+import { posix } from 'node:path';
 import { vi } from 'vitest';
 
 export const Uri = {
@@ -83,11 +83,11 @@ export class EventEmitter<T> {
 }
 
 export class Position {
-  constructor(public readonly line: number, public readonly character: number) {}
+  constructor(public readonly line: number, public readonly character: number) { }
 }
 
 export class Range {
-  constructor(public readonly start: Position, public readonly end: Position) {}
+  constructor(public readonly start: Position, public readonly end: Position) { }
 }
 
 export const TextEdit = {

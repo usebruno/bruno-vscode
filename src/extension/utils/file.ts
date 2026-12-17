@@ -72,8 +72,7 @@ export async function doesItExist(uri: vscode.Uri): Promise<boolean> {
 }
 
 /**
- * Where a save dialog for an export of `collection` starts: its workspace folder, else the first one,
- * else beside the collection. A bare file name would open the dialog at the filesystem root.
+ * Where a save dialog for an export of `collection` starts.
  */
 export function getExportUri(collection: vscode.Uri, fileName: string): vscode.Uri {
   const folder = vscode.workspace.getWorkspaceFolder(collection) ?? vscode.workspace.workspaceFolders?.[0];
@@ -82,8 +81,8 @@ export function getExportUri(collection: vscode.Uri, fileName: string): vscode.U
 }
 
 /**
- * How a notification can show `uri` to the user: in the system's file manager, or in the Explorer view
- * in a browser or remote window, where the file is on another machine (its menu there has Download).
+ * How a notification can show `uri` to the user: in the system's file manager, 
+ * or in the Explorer view in a browser or remote window.
  * Undefined when neither can show it.
  */
 export function getRevealAction(uri: vscode.Uri): { label: string; command: string } | undefined {

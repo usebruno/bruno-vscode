@@ -7,7 +7,8 @@ const folder = (path: string) => ({ uri: vscode.Uri.file(path), name: path, inde
 
 function openFolders(paths: string[], containing?: string): void {
   (vscode.workspace as { workspaceFolders?: unknown }).workspaceFolders = paths.map(folder);
-  vi.mocked(vscode.workspace.getWorkspaceFolder).mockReturnValue(containing ? folder(containing) : undefined);
+  vi.mocked(vscode.workspace.getWorkspaceFolder)
+    .mockReturnValue(containing ? folder(containing) : undefined);
 }
 
 describe('getExportUri', () => {
@@ -43,7 +44,10 @@ describe('getRevealAction', () => {
   });
 
   it('shows a local file in the system\'s file manager, in the workspace or not', () => {
-    expect(getRevealAction(exported)).toEqual({ label: expect.stringMatching(/^Reveal in F/), command: 'revealFileInOS' });
+    expect(getRevealAction(exported)).toEqual({
+      label: expect.stringMatching(/^Reveal in F/),
+      command: 'revealFileInOS'
+    });
   });
 
   it.each([
@@ -54,7 +58,10 @@ describe('getRevealAction', () => {
     env.uiKind = uiKind;
     env.remoteName = remoteName;
 
-    expect(getRevealAction(exported)).toEqual({ label: 'Reveal in Explorer View', command: 'revealInExplorer' });
+    expect(getRevealAction(exported)).toEqual({
+      label: 'Reveal in Explorer View',
+      command: 'revealInExplorer'
+    });
   });
 
   it('offers nothing for a file outside the workspace in a browser window', () => {

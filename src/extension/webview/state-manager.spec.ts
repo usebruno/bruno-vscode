@@ -19,12 +19,19 @@ describe('WebviewStateManager', () => {
     manager.sendTo(webview, 'main:collection-opened');
     manager.broadcast('main:collection-tree-updated');
     manager.sendTo(webview, 'main:set-view');
+
     expect(postedChannels()).toEqual([]);
 
     manager.markReady(webview);
-    expect(postedChannels()).toEqual(['main:collection-opened', 'main:collection-tree-updated', 'main:set-view']);
+
+    expect(postedChannels()).toEqual([
+      'main:collection-opened',
+      'main:collection-tree-updated',
+      'main:set-view'
+    ]);
 
     manager.sendTo(webview, 'main:trigger-save');
+
     expect(postedChannels()).toEqual([
       'main:collection-opened',
       'main:collection-tree-updated',
@@ -37,37 +44,43 @@ describe('WebviewStateManager', () => {
     const manager = new WebviewStateManager();
     const ready = createWebview();
     const loading = createWebview();
+
     manager.addWebview(ready.webview);
     manager.markReady(ready.webview);
     manager.addWebview(loading.webview);
 
     manager.broadcast('main:collection-tree-updated');
+
     expect(ready.postedChannels()).toEqual(['main:collection-tree-updated']);
     expect(loading.postedChannels()).toEqual([]);
 
     manager.markReady(loading.webview);
+
     expect(loading.postedChannels()).toEqual(['main:collection-tree-updated']);
   });
 
   test('a second markReady posts nothing again', () => {
     const manager = new WebviewStateManager();
     const { webview, postedChannels } = createWebview();
+
     manager.addWebview(webview);
     manager.sendTo(webview, 'main:set-view');
 
     manager.markReady(webview);
     manager.markReady(webview);
+
     expect(postedChannels()).toEqual(['main:set-view']);
   });
 
   test('drops the held messages of a removed webview', () => {
     const manager = new WebviewStateManager();
     const { webview, postedChannels } = createWebview();
+
     manager.addWebview(webview);
     manager.sendTo(webview, 'main:set-view');
-
     manager.removeWebview(webview);
     manager.markReady(webview);
+
     expect(postedChannels()).toEqual([]);
   });
 
@@ -76,6 +89,7 @@ describe('WebviewStateManager', () => {
     const { webview, postedChannels } = createWebview();
 
     manager.sendTo(webview, 'main:set-view');
+
     expect(postedChannels()).toEqual(['main:set-view']);
   });
 });

@@ -195,7 +195,10 @@ const ExportCollectionView: React.FC<ExportCollectionViewProps> = ({ collection 
       }
     } catch (error) {
       console.error('Error exporting collection:', error);
-      toast.error(multiLineMsg('Failed to export collection', formatIpcError(error)));
+      toast.error(multiLineMsg(
+        'Failed to export collection',
+        formatIpcError(error)
+      ));
     } finally {
       setIsExporting(false);
     }
@@ -223,7 +226,10 @@ const ExportCollectionView: React.FC<ExportCollectionViewProps> = ({ collection 
       }
     } catch (error) {
       console.error('Error exporting collection:', error);
-      toast.error(multiLineMsg('Failed to export collection', formatIpcError(error)));
+      toast.error(multiLineMsg(
+        'Failed to export collection',
+        formatIpcError(error)
+      ));
     } finally {
       setIsExporting(false);
     }

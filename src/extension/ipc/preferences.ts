@@ -7,8 +7,6 @@ import { stateManager } from '../webview/state-manager';
 
 const registerPreferencesIpc = (): void => {
   registerHandler('renderer:ready', async () => {
-    // currentWebview is one module-level value that every webview's invoke sets and clears, so read
-    // it before any await, while it is still the webview that sent renderer:ready.
     const webview = getCurrentWebview();
     if (webview) {
       stateManager.markReady(webview);
