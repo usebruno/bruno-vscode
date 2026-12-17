@@ -191,6 +191,14 @@ test.describe('Script errors in the response pane', () => {
     await expect(card.locator('[data-testid="script-error-source-label"]')).toContainText('Collection');
     await expect(card.locator('[data-testid="script-error-file-path"]')).toHaveText('collection.bru');
     await expect(card.getByTestId(/code-line-error-/)).toContainText("throw new Error('boom from collection')");
+
+    // The collection settings are not open yet: they open on the failing line, not on Overview.
+    await card.locator('[data-testid="script-error-file-path"]').click();
+
+    const settings = await frameWith(page, '[data-testid="collection-level-post-response-script-editor"]');
+    await expect(
+      settings.getByTestId('collection-level-post-response-script-editor').locator('.cm-error-line-flash')
+    ).toHaveCount(1);
   });
   test('an empty url with no script at all reports the url', async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);

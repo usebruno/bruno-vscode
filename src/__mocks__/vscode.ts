@@ -83,11 +83,11 @@ export class EventEmitter<T> {
 }
 
 export class Position {
-  constructor(public readonly line: number, public readonly character: number) { }
+  constructor(public readonly line: number, public readonly character: number) {}
 }
 
 export class Range {
-  constructor(public readonly start: Position, public readonly end: Position) { }
+  constructor(public readonly start: Position, public readonly end: Position) {}
 }
 
 export const TextEdit = {

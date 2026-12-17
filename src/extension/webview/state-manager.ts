@@ -13,7 +13,7 @@ export class WebviewStateManager {
   private webviews: Set<vscode.Webview> = new Set();
   /**
    * Messages for a webview that has not sent renderer:ready yet. A message posted before the
-   * webview can listen may be dropped, so they. wait here until markReady sends them in order.
+   * webview can listen may be dropped, so they wait here until markReady sends them in order.
    */
   private pendingMessages = new Map<vscode.Webview, IpcResponse[]>();
   private _lastActiveEditorWebview: vscode.Webview | null = null;

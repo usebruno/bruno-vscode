@@ -81,7 +81,7 @@ export function getExportUri(collection: vscode.Uri, fileName: string): vscode.U
 }
 
 /**
- * How a notification can show `uri` to the user: in the system's file manager, 
+ * How a notification can show `uri` to the user: in the system's file manager,
  * or in the Explorer view in a browser or remote window.
  * Undefined when neither can show it.
  */

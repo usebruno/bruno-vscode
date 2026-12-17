@@ -43,7 +43,7 @@ describe('getRevealAction', () => {
     env.remoteName = undefined;
   });
 
-  it('shows a local file in the system\'s file manager, in the workspace or not', () => {
+  it('shows a local file in the system\'s file manager', () => {
     expect(getRevealAction(exported)).toEqual({
       label: expect.stringMatching(/^Reveal in F/),
       command: 'revealFileInOS'
