@@ -16,7 +16,7 @@ interface Workspace {
   loadingState?: string;
 }
 
-export interface SliceState {
+interface SliceState {
   workspaces: Workspace[];
   activeWorkspaceUid: string;
 }
