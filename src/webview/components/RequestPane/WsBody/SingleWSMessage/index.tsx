@@ -24,7 +24,6 @@ interface SingleWSMessageProps {
   item: any;
   collection: any;
   index: number;
-  methodType?: string;
   handleRun?: () => void;
   canClientSendMultipleMessages?: boolean;
   isLast?: boolean;

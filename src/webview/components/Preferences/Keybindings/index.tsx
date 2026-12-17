@@ -17,7 +17,7 @@ const Keybindings = () => {
           </thead>
           <tbody>
             {keyMapping ? (
-              Object.entries(keyMapping).map(([, { name, keys }], index) => (
+              Object.values(keyMapping).map(({ name, keys }, index) => (
                 <tr key={index}>
                   <td>{name}</td>
                   <td>

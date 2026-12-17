@@ -147,7 +147,6 @@ const RequestTabs = () => {
                             tab={tab}
                             collection={activeCollection}
                             folderUid={tab.folderUid}
-                            hasOverflow={tabOverflowStates[tab.uid]}
                             setHasOverflow={createSetHasOverflow(tab.uid)}
                             dropdownContainerRef={collectionTabsRef}
                           />

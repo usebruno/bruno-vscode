@@ -94,9 +94,7 @@ const interpolateVars = (request: any, options: InterpolationOptions): any => {
       }
     };
 
-    return interpolate(str, combinedVars, {
-      ...(opts?.escapeJSONStrings !== undefined && { escapeJSONStrings: opts.escapeJSONStrings })
-    });
+    return interpolate(str, combinedVars, opts);
   };
 
   // Interpolate URL

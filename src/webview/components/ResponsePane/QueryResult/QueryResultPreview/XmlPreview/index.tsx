@@ -67,8 +67,6 @@ export default function XmlPreview({
         <XmlNode
           node={rootNode}
           nodeName={rootNodeName}
-          isRoot={true}
-          isLast={true}
           defaultExpanded={defaultExpanded}
         />
       </div>
@@ -110,7 +108,6 @@ const XmlArrayNode = ({
               key={`${arrayKey}-${itemIdx}`}
               node={item}
               nodeName={`${itemIdx}`}
-              isLast={itemIdx === items.length - 1}
               defaultExpanded={false}
               depth={depth + 2}
             />
@@ -140,8 +137,6 @@ const XmlNode = ({
             key={idx}
             node={item}
             nodeName={displayNodeName}
-            isRoot={false}
-            isLast={idx === node.length - 1}
             defaultExpanded={false}
             depth={depth}
           />
@@ -207,7 +202,6 @@ const XmlNode = ({
               key={key + idx}
               node={value}
               nodeName={key}
-              isLast={idx === childEntries.length - 1}
               defaultExpanded={defaultExpanded}
               depth={0}
             />
@@ -282,7 +276,6 @@ const XmlNode = ({
                 key={key + idx}
                 node={value}
                 nodeName={key}
-                isLast={idx === childEntries.length - 1}
                 defaultExpanded={false}
                 depth={depth + 1}
               />

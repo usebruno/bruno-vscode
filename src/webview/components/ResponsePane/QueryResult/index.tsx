@@ -221,7 +221,7 @@ const QueryResult = ({
               />
             </div>
             {queryFilterEnabled && (
-              <QueryResultFilter filter={filter} onChange={debouncedResultFilterOnChange} mode={codeMirrorMode} />
+              <QueryResultFilter onChange={debouncedResultFilterOnChange} mode={codeMirrorMode} />
             )}
           </div>
         </div>

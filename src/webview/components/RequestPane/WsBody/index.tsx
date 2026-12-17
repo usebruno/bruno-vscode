@@ -16,7 +16,6 @@ const WSBody = ({
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const body = item.draft ? get(item, 'draft.request.body') : get(item, 'request.body');
 
-  const methodType = item.draft ? get(item, 'draft.request.methodType') : get(item, 'request.methodType');
   const canClientSendMultipleMessages = false;
 
   useEffect(() => {
@@ -75,7 +74,6 @@ const WSBody = ({
             item={item}
             collection={collection}
             index={index}
-            methodType={methodType}
             handleRun={handleRun}
             canClientSendMultipleMessages={canClientSendMultipleMessages}
             isLast={index === messagesToShow.length - 1}

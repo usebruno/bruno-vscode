@@ -90,14 +90,14 @@ const processArgument = (arg: any, currentState: any, request: any) => {
 const handleFlag = (arg: any, request: any) => {
   for (const [category, flags] of Object.entries(FLAG_CATEGORIES)) {
     if (flags.includes(arg)) {
-      return handleFlagCategory(category, arg, request);
+      return handleFlagCategory(category, request);
     }
   }
 
   return null;
 };
 
-const handleFlagCategory = (category: any, _arg: any, request: any) => {
+const handleFlagCategory = (category: any, request: any) => {
   switch (category) {
     case 'user-agent':
     case 'header':

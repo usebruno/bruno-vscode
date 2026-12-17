@@ -1,10 +1,4 @@
-import React from 'react';
-
-interface RequestIsLoadingProps {
-  item: any;
-}
-
-const RequestIsLoading: React.FC<RequestIsLoadingProps> = () => {
+const RequestIsLoading = () => {
   return (
     <div className="flex flex-col items-center justify-center h-full p-8 text-center">
       <div className="text-lg font-semibold mb-2">Loading request...</div>

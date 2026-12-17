@@ -47,7 +47,7 @@ const GrpcRequestPane = ({
         return <GrpcBody item={item} collection={collection} hideModeSelector={true} hidePrettifyButton={true} handleRun={handleRun} />;
       }
       case 'headers': {
-        return <RequestHeaders item={item} collection={collection} addHeaderText="Add Metadata" />;
+        return <RequestHeaders item={item} collection={collection} />;
       }
       case 'auth': {
         return <GrpcAuth item={item} collection={collection} />;

@@ -54,7 +54,7 @@ const WSRequestPane = ({
         );
       }
       case 'headers': {
-        return <RequestHeaders item={item} collection={collection} addHeaderText="Add Headers" />;
+        return <RequestHeaders item={item} collection={collection} />;
       }
       case 'settings': {
         return <WSSettingsPane item={item} collection={collection} />;

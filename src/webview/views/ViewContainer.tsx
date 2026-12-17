@@ -354,7 +354,7 @@ const ViewContainer: React.FC<ViewContainerProps> = ({ viewData }) => {
       // Note: item.loading is for file parsing state, not for HTTP request sending state
       // The requestState property handles HTTP request in-flight states
       if (item?.loading) {
-        return <RequestIsLoading item={item} />;
+        return <RequestIsLoading />;
       }
 
       const isGrpcRequest = item?.type === 'grpc-request';

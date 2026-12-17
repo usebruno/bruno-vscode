@@ -44,13 +44,13 @@ const GrantTypeComponentMap = ({
 
   switch (grantType) {
     case 'password':
-      return <OAuth2PasswordCredentials save={save} item={folder} request={request} updateAuth={wrappedUpdateFolderAuth} collection={collection} folder={folder} />;
+      return <OAuth2PasswordCredentials save={save} item={folder} request={request} updateAuth={wrappedUpdateFolderAuth} collection={collection} />;
     case 'authorization_code':
-      return <OAuth2AuthorizationCode save={save} item={folder} request={request} updateAuth={wrappedUpdateFolderAuth} collection={collection} folder={folder} />;
+      return <OAuth2AuthorizationCode save={save} item={folder} request={request} updateAuth={wrappedUpdateFolderAuth} collection={collection} />;
     case 'client_credentials':
-      return <OAuth2ClientCredentials save={save} item={folder} request={request} updateAuth={wrappedUpdateFolderAuth} collection={collection} folder={folder} />;
+      return <OAuth2ClientCredentials save={save} item={folder} request={request} updateAuth={wrappedUpdateFolderAuth} collection={collection} />;
     case 'implicit':
-      return <OAuth2Implicit save={save} item={folder} request={request} updateAuth={wrappedUpdateFolderAuth} collection={collection} folder={folder} />;
+      return <OAuth2Implicit save={save} item={folder} request={request} updateAuth={wrappedUpdateFolderAuth} collection={collection} />;
     default:
       return <div>TBD</div>;
   }
