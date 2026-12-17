@@ -94,7 +94,7 @@ async function lastCookieHeader(): Promise<string | null> {
 }
 
 test.describe('Preferences', () => {
-  test('opens from the sidebar and command palette as a single panel and switches tabs', async ({ page }) => {
+  test('TC-9514: opens from the sidebar and command palette as a single panel and switches tabs', { tag: '@sanity' }, async ({ page }) => {
     const sidebar = await openBrunoSidebar(page);
     const prefs = await openPreferences(page, sidebar);
     const ui = buildCommonLocators(prefs).preferences;
@@ -124,7 +124,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('General settings persist across reopening and invalid values are rejected', async ({ page }) => {
+  test('TC-9515: General settings persist across reopening and invalid values are rejected', { tag: '@sanity' }, async ({ page }) => {
     const sidebar = await openBrunoSidebar(page);
     let prefs = await openPreferences(page, sidebar);
     let ui = buildCommonLocators(prefs).preferences;
@@ -182,7 +182,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('changing a setting back to its original value is saved', async ({ page }) => {
+  test('TC-9516: changing a setting back to its original value is saved', { tag: '@sanity' }, async ({ page }) => {
     const sidebar = await openBrunoSidebar(page);
     let prefs = await openPreferences(page, sidebar);
     let ui = buildCommonLocators(prefs).preferences;
@@ -211,7 +211,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('Request Timeout is applied to outgoing requests', async ({ page, tmpDir }) => {
+  test('TC-9517: Request Timeout is applied to outgoing requests', { tag: '@sanity' }, async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     await setupCollection(sidebar, tmpDir, 'Timeout Prefs', {
       Slow: `${TEST_SERVER_LOCAL_URL}/delay/2000`
@@ -237,7 +237,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('SSL/TLS Certificate Verification controls whether untrusted certificates are accepted', async ({ page, tmpDir }) => {
+  test('TC-9518: SSL/TLS Certificate Verification controls whether untrusted certificates are accepted', { tag: '@sanity' }, async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     await setupCollection(sidebar, tmpDir, 'SSL Prefs', {
       Untrusted: UNTRUSTED_HTTPS_URL
@@ -263,7 +263,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('SSL/TLS Certificate Verification applies to WebSocket connections', async ({ page, tmpDir }) => {
+  test('TC-9519: SSL/TLS Certificate Verification applies to WebSocket connections', { tag: '@sanity' }, async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     await createCollection(sidebar, 'SSL Prefs Ws', tmpDir);
     await createRequestByType(sidebar, 'SSL Prefs Ws', { name: 'Untrusted Ws', url: UNTRUSTED_WS_URL, type: 'WebSocket' });
@@ -289,7 +289,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('SSL/TLS Certificate Verification applies to gRPC requests', async ({ page, tmpDir }) => {
+  test('TC-9520: SSL/TLS Certificate Verification applies to gRPC requests', { tag: '@sanity' }, async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     await createCollection(sidebar, 'SSL Prefs Grpc', tmpDir);
     const protoPath = path.join(findCollectionDir(tmpDir, 'opencollection.yml'), 'echo.proto');
@@ -320,7 +320,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('SSL/TLS Certificate Verification applies to OAuth2 token requests', async ({ page, tmpDir }) => {
+  test('TC-9521: SSL/TLS Certificate Verification applies to OAuth2 token requests', { tag: '@sanity' }, async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     await setupCollection(sidebar, tmpDir, 'SSL Prefs OAuth2', {
       Protected: UNTRUSTED_HTTPS_URL
@@ -354,7 +354,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('Store and Send Cookies toggles control the cookie jar', async ({ page, tmpDir }) => {
+  test('TC-9522: Store and Send Cookies toggles control the cookie jar', { tag: '@sanity' }, async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     await setupCollection(sidebar, tmpDir, 'Cookie Prefs', {
       Cookies: `${TEST_SERVER_LOCAL_URL}/cookies/echo`
@@ -399,7 +399,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('Auto Save writes request changes to disk only while enabled', async ({ page, tmpDir }) => {
+  test('TC-9523: Auto Save writes request changes to disk only while enabled', { tag: '@sanity' }, async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     const collectionDir = await setupCollection(sidebar, tmpDir, 'Autosave Prefs', {
       Ping: `${TEST_SERVER_LOCAL_URL}/ping`
@@ -430,7 +430,7 @@ test.describe('Preferences', () => {
     });
   });
 
-  test('About shows version details, copies them and opens resource links', async ({ page }) => {
+  test('TC-9524: About shows version details, copies them and opens resource links', { tag: '@sanity' }, async ({ page }) => {
     const sidebar = await openBrunoSidebar(page);
     const prefs = await openPreferences(page, sidebar);
     const ui = buildCommonLocators(prefs).preferences;
