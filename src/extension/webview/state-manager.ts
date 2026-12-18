@@ -28,14 +28,14 @@ export class WebviewStateManager {
   }
 
   markReady(webview: vscode.Webview): void {
-    const pending = this.pendingMessages.get(webview);
-    if (!pending) {
+    const pendingMessages = this.pendingMessages.get(webview);
+    if (!pendingMessages) {
       return;
     }
 
     this.pendingMessages.delete(webview);
 
-    for (const message of pending) {
+    for (const message of pendingMessages) {
       webview.postMessage(message);
     }
   }
@@ -82,9 +82,9 @@ export class WebviewStateManager {
   }
 
   private post(webview: vscode.Webview, message: IpcResponse): void {
-    const pending = this.pendingMessages.get(webview);
-    if (pending) {
-      pending.push(message);
+    const pendingMessages = this.pendingMessages.get(webview);
+    if (pendingMessages) {
+      pendingMessages.push(message);
 
       return;
     }

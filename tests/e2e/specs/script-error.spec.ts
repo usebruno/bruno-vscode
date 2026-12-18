@@ -23,7 +23,7 @@ async function frameWith(page: Page, marker: string, timeout = 15_000): Promise<
       if (frame === page.mainFrame()) continue;
       try {
         if ((await frame.locator(marker).count()) > 0) return frame;
-      } catch { }
+      } catch {}
     }
     await page.waitForTimeout(400);
   }
