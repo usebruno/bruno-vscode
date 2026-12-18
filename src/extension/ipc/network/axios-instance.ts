@@ -166,14 +166,14 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     config.proxy = {
       protocol: proxyConfig.protocol || 'http',
       host: proxyConfig.hostname || 'localhost',
-      port: proxyConfig.port || 8080,
-      ...(proxyConfig.auth && {
-        auth: {
-          username: proxyConfig.auth.username || '',
-          password: proxyConfig.auth.password || ''
-        }
-      })
+      port: proxyConfig.port || 8080
     };
+    if (proxyConfig.auth) {
+      config.proxy.auth = {
+        username: proxyConfig.auth.username || '',
+        password: proxyConfig.auth.password || ''
+      };
+    }
   } else if (proxyMode === 'system') {
     delete config.proxy;
   }

@@ -302,7 +302,7 @@ async function promptCurlCommand(): Promise<string | undefined> {
   const command = await vscode.window.showInputBox({
     prompt: 'cURL command',
     placeHolder: "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{}'",
-    ...(isCurlCommand(clipboard) && { value: clipboard }),
+    value: isCurlCommand(clipboard) ? clipboard : '',
     ignoreFocusOut: true,
     validateInput: (value) => getRequestFromCurlCommand(normalizeCurlCommand(value)) ? undefined : 'Not a cURL command with a URL Bruno can read'
   });
@@ -1046,14 +1046,14 @@ async function handleOpenCollection(
   treeView: vscode.TreeView<Entity>,
   openedCollections: OpenedCollections
 ): Promise<void> {
-  const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+  const defaultUri = vscode.workspace.workspaceFolders?.[0]?.uri;
   const pickedCollections = await vscode.window.showOpenDialog({
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: true,
     openLabel: 'Open Collection(s)',
     title: 'Open Bruno Collection(s)',
-    ...(workspaceFolder && { defaultUri: workspaceFolder.uri })
+    ...(defaultUri && { defaultUri })
   });
 
   if (!pickedCollections?.length) {

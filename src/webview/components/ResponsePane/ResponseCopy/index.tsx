@@ -43,14 +43,15 @@ export const useResponseCopy = (_item: unknown, selectedFormat: unknown, selecte
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (copied) {
-      const timer = setTimeout(() => {
-        setCopied(false);
-      }, 2000);
-      return () => clearTimeout(timer);
+    if (!copied) {
+      return;
     }
 
-    return undefined;
+    const timer = setTimeout(() => {
+      setCopied(false);
+    }, 2000);
+
+    return () => clearTimeout(timer);
   }, [copied]);
 
   const copyResponse = useCallback(async () => {

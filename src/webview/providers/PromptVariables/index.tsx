@@ -5,17 +5,19 @@ interface PromptVariablesContextValue {
   prompt: (prompts: string[]) => Promise<Record<string, string>>;
 }
 
+interface PromptModalState {
+  open: boolean;
+  prompts: string[];
+  resolve: ((values: Record<string, string>) => void) | null;
+  reject: ((reason: unknown) => void) | null;
+}
+
 const PromptVariablesContext = createContext<PromptVariablesContextValue | null>(null);
 
 export function PromptVariablesProvider({
   children
 }: any) {
-  const [modalState, setModalState] = useState<{
-    open: boolean;
-    prompts: string[];
-    resolve: ((values: Record<string, string>) => void) | null;
-    reject: ((reason: unknown) => void) | null;
-  }>({ open: false, prompts: [], resolve: null, reject: null });
+  const [modalState, setModalState] = useState<PromptModalState>({ open: false, prompts: [], resolve: null, reject: null });
 
   const prompt = useCallback((prompts: string[]) => {
     return new Promise<Record<string, string>>((resolve, reject) => {

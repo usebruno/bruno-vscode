@@ -78,8 +78,8 @@ taskMiddleware.startListening({
         const collection = findCollectionByUid(state.collections.collections, collectionUid);
         if (collection && collection.mountStatus === 'mounted' && !collection.isLoading) {
           const item = task.itemUid ? findItemInCollectionByItemUid(collection, task.itemUid) : null;
-          if (item && item.examples && task.exampleIndex !== undefined && item.examples.length > task.exampleIndex) {
-            const example = item.examples[task.exampleIndex];
+          if (item && task.exampleIndex !== undefined) {
+            const example = item.examples?.[task.exampleIndex];
             if (example) {
               listenerApi.dispatch(addTab({
                 uid: example.uid,
