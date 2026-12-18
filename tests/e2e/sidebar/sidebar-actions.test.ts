@@ -934,6 +934,25 @@ async function verifyImports(page: Page, location: string) {
   }
 }
 
+async function verifyToasts(page: Page, location: string) {
+  const sidebar = await openBrunoSidebar(page);
+  const { workbench } = buildCommonLocators(page);
+  const name = 'toast-collection';
+
+  await test.step("Verify the toasts for creating a collection, folder and request", async () => {
+    await sidebar.createCollection(name, location, 'yml');
+    await expect(workbench.getNotificationToastByText('Collection created!')).toBeVisible();
+
+    await createFolder(sidebar, name, `${name}-folder`);
+    await expect(workbench.getNotificationToastByText('Folder created')).toBeVisible();
+
+    await sidebar.newRequest(name, { name: `${name}-request`, type: 'HTTP' });
+    await expect(workbench.getNotificationToastByText('New request created!')).toBeVisible();
+  })
+
+  await removeCollection(sidebar, name);
+}
+
 // ---- test ---------------------------------------------------------------------
 
 test('Sidebar actions: welcome view, collections, folders, requests, transient requests, reorder, export and import', async ({ workbench, tmpDir }) => {
@@ -955,6 +974,7 @@ test('Sidebar actions: welcome view, collections, folders, requests, transient r
   await test.step('Remove', () => verifyRemove(workbench, setup));
 
   await test.step('Import', () => verifyImports(workbench, tmpDir));
+  await test.step('Toasts', () => verifyToasts(workbench, tmpDir));
 
   await closeAllEditors(workbench);
 });

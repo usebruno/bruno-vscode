@@ -32,6 +32,7 @@ import type { OpenedCollections } from '../store/opened-collections';
 import { writeCollectionConfig } from '../utils/collection-v2';
 import { stringifyJson } from '../utils/common';
 import { uuid } from '../../utils/uuid';
+import { showFeedback } from '../utils/feedback';
 import { closeBrunoEditorsUnder, closeTabsUnder, moveWithEditors, writeThroughEditor } from '../utils/editor';
 import { basename, dirname, doesItExist, getNextSequenceNumber, isInside, isSameDir, readText, writeText } from '../utils/file';
 import { posixifyPath } from '../utils/filesystem';
@@ -607,6 +608,7 @@ async function handleCreateCollection(
   await writeCollectionConfig(dir, collectionName, format);
   await writeText(vscode.Uri.joinPath(dir, '.gitignore'), DEFAULT_GITIGNORE);
   await showNewCollection(provider, treeView, openedCollections, dir);
+  showFeedback('Collection created!');
 }
 
 /** An export that parsed, with the kind of document it holds. */
@@ -1197,6 +1199,7 @@ async function handleNewRequest(item: Entity | undefined, getTarget: GetTargetFn
     : getNewRequestTemplate(requestType.value, name.trim(), seq);
 
   await writeText(uri, await stringifyRequest(template, { format }));
+  showFeedback('New request created!');
 
   await vscode.commands.executeCommand('vscode.openWith', uri, BrunoEditorProvider.viewType);
 }
@@ -1225,6 +1228,7 @@ async function handleNewFolder(item: Entity | undefined, getTarget: GetTargetFn)
     vscode.Uri.joinPath(uri, `folder.${format}`),
     await stringifyFolder({ meta: { name: name.trim() } }, { format })
   );
+  showFeedback('Folder created');
 }
 
 async function handleRequestsRun(item: Entity | undefined, getTarget: GetTargetFn, context: vscode.ExtensionContext) {
