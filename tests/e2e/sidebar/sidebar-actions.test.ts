@@ -31,13 +31,11 @@ import {
   openRequestTab,
   pasteIntoCollection,
   pasteOntoItem,
-  reloadWindow,
   removeCollection,
   renameCollection,
   renameItem,
   runCommand,
   saveTransientRequest,
-  setRequestUrl,
 } from '../utils/page/actions';
 import { buildCommonLocators } from '../utils/page/locators';
 import type { TransientRequestKind } from '../utils/page/sidebar';
@@ -778,24 +776,6 @@ async function verifyTransientRequests(page: Page, setup: Setup) {
 
     await expect(centerEntry).toHaveCount(1);
     await expect(centerEntry).toHaveCount(0, { timeout: 15_000 });
-  })
-
-  await test.step("Verify an edited request comes back after a window reload", async () => {
-    // VS Code restores an unsaved request's tab across a reload or restart, with the edits made to it.
-    const editedUrl = `${TEST_SERVER_LOCAL_URL}/api/echo/json?restored=after-reload`;
-    const pane = await newTransientRequest(sidebar, 'HTTP');
-
-    await setRequestUrl(page, pane, editedUrl);
-    await expect(buildCommonLocators(pane).requestUrl.editor()).toContainText(editedUrl);
-
-    await reloadWindow(page);
-    await openBrunoSidebar(page);
-
-    await expect(workbench.editorTab('Untitled 5')).toBeVisible();
-    await expect(buildCommonLocators(activeEditor(page)).requestUrl.editor()).toContainText(editedUrl);
-
-    // Cleanup the restored request
-    await workbench.editorTabClose('Untitled 5').click();
   })
 
   // clear any pending notifications

@@ -19,7 +19,7 @@ import { basename, doesItExist, getNextSequenceNumber, writeText } from '../util
 import { parseRequest } from '../utils/parse';
 import { hydrateRequestWithUuid } from '../utils/collection';
 import type { NewTransientRequest } from '../../utils/collection';
-import type { CollectionRoot } from '../views/NativeSidebarViewProvider';
+import { findCollectionConfig, type CollectionRoot } from '../views/NativeSidebarViewProvider';
 import { stateManager } from '../webview/state-manager';
 import {
   broadcastToAllWebviews,
@@ -60,18 +60,36 @@ const openTransients = new Map<string, OpenTransient>();
 
 /**
  * Transient requests by item uid, kept so their panels can be restored after a restart.
- * Written one uid at a time, so entries for panels not yet revived are kept.
+ * Entries for panels not yet revived are kept while a tab with their name is open.
  */
 const STORAGE_KEY = 'bruno.transientRequests';
 
 let storage: vscode.Memento | undefined;
 
 function readStoredTransients(): Record<string, OpenTransient> {
-  return storage?.get<Record<string, OpenTransient>>(STORAGE_KEY, {}) ?? {};
+  return storage?.get<Record<string, OpenTransient>>(STORAGE_KEY) ?? {};
+}
+
+/**
+ * The item fields kept in storage: the request as written, not as sent. The sent request and
+ * the response can hold secrets, so they are left out.
+ */
+const STORED_ITEM_FIELDS = ['uid', 'name', 'type', 'seq', 'request', 'settings', 'tags', 'examples', 'isTransient', 'filename', 'pathname'];
+
+function pickStoredFields(item: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(item).filter(([key]) => STORED_ITEM_FIELDS.includes(key)));
 }
 
 function storeTransient(itemUid: string, open: OpenTransient): void {
-  void storage?.update(STORAGE_KEY, { ...readStoredTransients(), [itemUid]: open });
+  const stored: OpenTransient = { ...open };
+
+  if (open.item) {
+    // The draft is a copy of the whole item, response included.
+    const draft = open.item.draft as Record<string, unknown> | null | undefined;
+    stored.item = { ...pickStoredFields(open.item), draft: draft ? pickStoredFields(draft) : null };
+  }
+
+  void storage?.update(STORAGE_KEY, { ...readStoredTransients(), [itemUid]: stored });
 }
 
 function removeTransient(itemUid: string): void {
@@ -85,14 +103,12 @@ function isTransientTab(tab: vscode.Tab): boolean {
 }
 
 /**
- * Removes entries of restored tabs closed before they were shown: they never got a panel, so
- * their dispose cleanup never ran. Such an entry is not revived and no open tab has its name.
+ * Removes entries no tab can revive: tabs closed before they were shown, or before the
+ * extension activated, never got a panel, so their dispose cleanup never ran. Such an entry is
+ * not revived and no open tab has its name. An unrevived tab exposes only its view type, not
+ * the item uid in its state, so the name is the only link to its entry.
  */
-function removeClosedUnrevivedTransients(e: vscode.TabChangeEvent): void {
-  if (!e.closed.some(isTransientTab)) {
-    return;
-  }
-
+function removeUnrevivableTransients(): void {
   const openLabels = new Set(
     vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter(isTransientTab).map((tab) => tab.label)
   );
@@ -100,10 +116,18 @@ function removeClosedUnrevivedTransients(e: vscode.TabChangeEvent): void {
   const kept = Object.fromEntries(
     Object.entries(stored).filter(([itemUid, open]) => openTransients.has(itemUid) || openLabels.has(open.name))
   );
-  
+
   if (Object.keys(kept).length !== Object.keys(stored).length) {
     void storage?.update(STORAGE_KEY, kept);
   }
+}
+
+function removeClosedUnrevivedTransients(e: vscode.TabChangeEvent): void {
+  if (!e.closed.some(isTransientTab)) {
+    return;
+  }
+
+  removeUnrevivableTransients();
 }
 
 /**
@@ -195,6 +219,8 @@ export async function openTransientRequestPanel(
 /** Restores transient request panels after a restart. */
 export function registerTransientRequestSerializer(context: vscode.ExtensionContext): vscode.Disposable {
   storage = context.workspaceState;
+  // Tabs closed while the extension was inactive, or not restored at all, left their entries.
+  removeUnrevivableTransients();
 
   const tabListener = vscode.window.tabGroups.onDidChangeTabs(removeClosedUnrevivedTransients);
   const serializer = vscode.window.registerWebviewPanelSerializer(TRANSIENT_VIEW_TYPE, {
@@ -204,6 +230,25 @@ export function registerTransientRequestSerializer(context: vscode.ExtensionCont
 
       // Nothing stored: the request was saved or closed before the restart.
       if (typeof itemUid !== 'string' || !stored?.item || transientPanels.has(itemUid)) {
+        panel.dispose();
+
+        return;
+      }
+
+      // A collection moved or deleted since cannot be loaded, and the request would render broken.
+      const collectionConfig = await findCollectionConfig(vscode.Uri.file(stored.collectionPath));
+      if (!collectionConfig) {
+        removeTransient(itemUid);
+        panel.dispose();
+        void vscode.window.showWarningMessage(
+          `"${stored.name}" could not be restored: its collection is no longer at ${stored.collectionPath}.`
+        );
+
+        return;
+      }
+
+      // Opened again while the collection was being checked.
+      if (transientPanels.has(itemUid)) {
         panel.dispose();
 
         return;
@@ -298,12 +343,12 @@ function setupTransientPanel(
     if (collectionLoaded) return;
     collectionLoaded = true;
 
+    // Kept by VS Code for the serializer; sent first, so a reload mid-load still has it.
+    stateManager.sendTo(webview, 'main:set-webview-state', { transientItemUid: itemUid });
+
     // 1) Seed collection metadata and the transient item in Redux immediately.
     const loadedUid = await loadCollectionMetadata(collectionPath, webviewSender);
     const uid = loadedUid || collectionUid;
-
-    // Kept by VS Code across a restart, so the serializer can find the item.
-    stateManager.sendTo(webview, 'main:set-webview-state', { transientItemUid: itemUid });
 
     const item = openTransients.get(itemUid)?.item;
     if (item) {
