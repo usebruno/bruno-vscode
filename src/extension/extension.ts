@@ -41,7 +41,7 @@ import logsStore from './store/logs';
 import { registerTreeCommands, registerMainCommands } from './commands';
 import { registerDirtyStateHandlers, registerSaveHandler } from './editors/dirty-state-manager';
 import { createOAuth2UriHandler } from './ipc/network/authorize-user-in-system-browser';
-import { openTransientRequestPanel } from './panels/transient-request-panel';
+import { openTransientRequestPanel, registerTransientRequestSerializer } from './panels/transient-request-panel';
 
 import type { NewTransientRequest } from '../utils/collection';
 
@@ -169,6 +169,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(setupPreferences(), setupGlobalEnvironments());
 
   context.subscriptions.push(
+    registerTransientRequestSerializer(context),
     vscode.commands.registerCommand('bruno.openTransientRequest',
       (itemUid: string, itemName: string, collectionUid: string, collectionPath: string, create?: NewTransientRequest) => {
         openTransientRequestPanel(context, itemUid, itemName, collectionUid, collectionPath, create);

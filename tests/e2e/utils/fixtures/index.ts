@@ -17,6 +17,8 @@ export interface VSCodeFixture {
   context: BrowserContext;
   /** Temp directory for storing test collections — cleaned up automatically */
   tmpDir: string;
+  /** The `page` window's user data folder; the extension's global storage is under `User/globalStorage` */
+  userDataDir: string;
   /** The workbench page with the spec's `fixtures/collection(s)` already open in the Bruno sidebar */
   pageWithCollections: Page;
 }
@@ -175,9 +177,11 @@ export interface SuiteWorkerFixtures {
 
 const SUITE_SETTINGS = { 'files.simpleDialog.enable': true, 'window.dialogStyle': 'custom' };
 
-async function launchWorkbench({ vscodeSettings }: { vscodeSettings: Record<string, unknown> }, use: (page: Page) => Promise<void>): Promise<void> {
+async function launchWorkbench(
+  { vscodeSettings, userDataDir }: { vscodeSettings: Record<string, unknown>; userDataDir: string },
+  use: (page: Page) => Promise<void>
+): Promise<void> {
   const debugPort = await getFreePort();
-  const userDataDir = makeTempDir('bruno-vscode-test-');
   const extensionsDir = makeTempDir('bruno-vscode-extensions-');
 
   // Create a temp workspace folder so the extension host has a workspace to run against
@@ -238,10 +242,14 @@ async function launchWorkbench({ vscodeSettings }: { vscodeSettings: Record<stri
 export const test = base.extend<VSCodeFixture & VSCodeOptions, SuiteWorkerFixtures>({
   vscodeSettings: [{}, { option: true }],
 
+  userDataDir: async ({}, use) => {
+    await use(makeTempDir('bruno-vscode-test-'));
+  },
+
   page: launchWorkbench,
 
   workbench: [async ({}, use) => {
-    await launchWorkbench({ vscodeSettings: SUITE_SETTINGS }, use);
+    await launchWorkbench({ vscodeSettings: SUITE_SETTINGS, userDataDir: makeTempDir('bruno-vscode-test-') }, use);
   }, { scope: 'worker', timeout: 120_000 }],
 
   context: async ({ page }, use) => {

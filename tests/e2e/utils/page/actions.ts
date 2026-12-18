@@ -1040,6 +1040,14 @@ export async function runCommand(page: Page, command: string): Promise<void> {
   await page.keyboard.press('Enter');
 }
 
+/** Reload the window, returning once the new workbench document has loaded. */
+export async function reloadWindow(page: Page): Promise<void> {
+  // Listen before reloading: the new document can load before the command returns.
+  const reloaded = page.waitForEvent('domcontentloaded', { timeout: 30_000 });
+  await runCommand(page, 'Developer: Reload Window');
+  await reloaded;
+}
+
 
 /**
  * Type a tag into a tag field. Closes the suggestion list first, because Enter
