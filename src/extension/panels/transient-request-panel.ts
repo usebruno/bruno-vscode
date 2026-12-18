@@ -235,8 +235,20 @@ export function registerTransientRequestSerializer(context: vscode.ExtensionCont
         return;
       }
 
+      // The tab can be closed while the collection is checked, before setupTransientPanel listens.
+      let disposed = false;
+      const disposeListener = panel.onDidDispose(() => {
+        disposed = true;
+      });
       // A collection moved or deleted since cannot be loaded, and the request would render broken.
       const collectionConfig = await findCollectionConfig(vscode.Uri.file(stored.collectionPath));
+      disposeListener.dispose();
+
+      // Closing the tab already dropped its stored entry, and the panel can no longer be set up.
+      if (disposed) {
+        return;
+      }
+
       if (!collectionConfig) {
         removeTransient(itemUid);
         panel.dispose();
