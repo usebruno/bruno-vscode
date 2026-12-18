@@ -8,7 +8,7 @@ import { IconPlus, IconWand } from '@tabler/icons';
 import { find } from 'lodash';
 import { updateRequestPaneTab } from 'providers/ReduxStore/slices/tabs';
 import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
@@ -17,6 +17,7 @@ import { prettifyJsonString } from 'utils/common/index';
 import { uuid } from '@bruno-utils/uuid';
 import xmlFormat from 'xml-formatter';
 import WsBody from '../WsBody/index';
+import type { WSBodyRef } from '../WsBody/index';
 import StyledWrapper from './StyledWrapper';
 import WSAuth from './WSAuth';
 import WSSettingsPane from '../WSSettingsPane/index';
@@ -47,6 +48,7 @@ const WSRequestPane = ({
     return uid ? [uid] : [];
   });
   const [newMessageUid, setNewMessageUid] = useState<string | null>(null);
+  const wsBodyRef = useRef<WSBodyRef>(null);
 
   const selectTab = (tab: any) => {
     // The new message's name editor opens once; coming back to Body doesn't reopen it.
@@ -81,6 +83,8 @@ const WSRequestPane = ({
 
     setExpandedUidList((prev) => [...prev, uid]);
     setNewMessageUid(uid);
+    // The scroll runs on the next animation frame, after the new message renders.
+    wsBodyRef.current?.scrollMessageToTop(currentMessages.length - 1);
   };
 
   const onPrettifyAll = () => {
@@ -129,6 +133,7 @@ const WSRequestPane = ({
       case 'body': {
         return (
           <WsBody
+            ref={wsBodyRef}
             item={item}
             collection={collection}
             handleRun={handleRun}

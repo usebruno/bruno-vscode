@@ -30,8 +30,8 @@ const useWsConnectionStatus = (requestId: string): [WebSocketConnectionStatus, R
   const [connectionStatus, setConnectionStatus] = useState<WebSocketConnectionStatus>(CONNECTION_STATUS.DISCONNECTED);
   useEffect(() => {
     const checkConnectionStatus = async () => {
-      const result = await getWsConnectionStatus(requestId) as { status?: WebSocketConnectionStatus } | null;
-      setConnectionStatus(result?.status ?? CONNECTION_STATUS.DISCONNECTED);
+      const result = await getWsConnectionStatus(requestId);
+      setConnectionStatus(result.status ?? CONNECTION_STATUS.DISCONNECTED);
     };
     checkConnectionStatus();
     const interval = setInterval(checkConnectionStatus, 2000);
@@ -92,8 +92,8 @@ const WsQueryUrl = ({
     } catch (err) {
       console.error('Failed to close WebSocket connection:', err);
       toast.error('Failed to close WebSocket connection');
-      const statusResult = await getWsConnectionStatus(item.uid) as { status?: WebSocketConnectionStatus } | null;
-      setConnectionStatus(statusResult?.status ?? CONNECTION_STATUS.DISCONNECTED);
+      const statusResult = await getWsConnectionStatus(item.uid);
+      setConnectionStatus(statusResult.status ?? CONNECTION_STATUS.DISCONNECTED);
     }
   };
 

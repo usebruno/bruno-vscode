@@ -80,16 +80,23 @@ export async function newTransientRequest(sidebar: Sidebar, type: TransientReque
   return sidebar.newTransientRequest(type, curl);
 }
 
-/** Save the unsaved request in the tab titled `from` into a collection as `name`; the tab is replaced by the saved file's. */
-export async function saveTransientRequest(page: Page, sidebar: Sidebar, from: string, name: string, options?: SaveRequestOptions): Promise<void> {
-  // Bring the request to the front, and let the focus VS Code gives a shown webview land before
-  // going on: it comes a moment after the switch, and would close the collection picker the save opens.
-  await buildCommonLocators(page).workbench.editorTab(from).click();
+/**
+ * Bring the editor tab titled `title` to the front and wait for the focus VS Code gives its webview:
+ * it lands a moment after the switch, and would close a quick pick opened before it.
+ */
+export async function focusEditorTab(page: Page, title: string): Promise<void> {
+  await buildCommonLocators(page).workbench.editorTab(title).click();
   await page.waitForFunction(
     () => document.activeElement?.tagName === 'IFRAME' && document.activeElement.classList.contains('webview'),
     undefined,
     { timeout: 10_000 }
   );
+}
+
+/** Save the unsaved request in the tab titled `from` into a collection as `name`; the tab is replaced by the saved file's. */
+export async function saveTransientRequest(page: Page, sidebar: Sidebar, from: string, name: string, options?: SaveRequestOptions): Promise<void> {
+  // The collection picker the save opens would be closed by a late webview focus.
+  await focusEditorTab(page, from);
   await activeEditor(page).locator('#request-url').click();
   await saveFileByKeyboard(page);
   await sidebar.answerSaveRequest(name, options);
@@ -1020,14 +1027,10 @@ export async function openRequestPaneTab(editor: Frame, tabName: string): Promis
  * Run a VS Code command via the Command Palette.
  */
 export async function runCommand(page: Page, command: string): Promise<void> {
-  // A focused webview keeps F1 for itself, so take the focus back to the workbench first. The window
-  // itself can also be left without focus after editors close and reopen, and then drops the keys.
+  // A focused webview keeps F1 for itself, so take the focus back to the workbench first.
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLIFrameElement) {
       document.activeElement.blur();
-    }
-    if (!document.hasFocus()) {
-      window.focus();
     }
   });
   await page.keyboard.press('F1');

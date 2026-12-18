@@ -284,7 +284,7 @@ const ensureWsConnection = async (
   runtimeVariables: Record<string, unknown> | null | undefined
 ) => {
   const isOpenOrOpening = (status?: WebSocketConnectionStatus) => status === 'connected' || status === 'connecting';
-  const { status } = await getWsConnectionStatus(item.uid) as WsConnectionStatusResult;
+  const { status } = await getWsConnectionStatus(item.uid);
 
   if (isOpenOrOpening(status)) {
     return;
@@ -295,7 +295,7 @@ const ensureWsConnection = async (
   }
 
   // Another connect may have started while the close finished.
-  const { status: statusAfterClose } = await getWsConnectionStatus(item.uid) as WsConnectionStatusResult;
+  const { status: statusAfterClose } = await getWsConnectionStatus(item.uid);
 
   if (isOpenOrOpening(statusAfterClose)) {
     return;
@@ -402,9 +402,9 @@ export const closeWsConnection = async (requestId: any) => {
 /**
  * Get the connection status of a WebSocket connection
  * @param {string} requestId - The request ID to get the connection status of
- * @returns {Promise<Object>} - The result of the get operation
+ * @returns {Promise<WsConnectionStatusResult>} - The connection's status
  */
-export const getWsConnectionStatus = async (requestId: any) => {
+export const getWsConnectionStatus = async (requestId: string): Promise<WsConnectionStatusResult> => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
     ipcRenderer.invoke('renderer:ws:connection-status', requestId).then(resolve).catch(reject);

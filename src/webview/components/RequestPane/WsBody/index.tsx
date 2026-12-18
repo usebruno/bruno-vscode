@@ -1,6 +1,6 @@
 import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
 import { IconPlus } from '@tabler/icons';
-import { useEffect } from 'react';
+import { forwardRef, useImperativeHandle } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { useAppDispatch } from 'providers/ReduxStore/hooks';
 import type { AppCollection, AppItem, WebSocketRequestBody } from '@bruno-types';
@@ -20,7 +20,11 @@ interface WSBodyProps {
   newMessageUid: string | null;
 }
 
-const WSBody = ({
+export interface WSBodyRef {
+  scrollMessageToTop: (index: number) => void;
+}
+
+const WSBody = forwardRef<WSBodyRef, WSBodyProps>(({
   item,
   collection,
   handleRun,
@@ -28,12 +32,14 @@ const WSBody = ({
   expandedUidList,
   setExpandedUidList,
   newMessageUid
-}: WSBodyProps) => {
+}, ref) => {
   const dispatch = useAppDispatch();
   const body = getPropertyFromDraftOrRequest(item, 'request.body') as WebSocketRequestBody | undefined;
   const messages = body?.ws || [];
   const selectedIndex = getSelectedWsMessageIndex(messages);
   const { listRef, paneHeight, scrollMessageToTop, pinListScroll, cancelScrollFrames } = useMessageListScroll(messages.length > 0);
+
+  useImperativeHandle(ref, () => ({ scrollMessageToTop }));
 
   const selectMessage = (index: number) => {
     if (index === selectedIndex) {
@@ -51,15 +57,6 @@ const WSBody = ({
       collectionUid: collection.uid
     }));
   };
-
-  // Scroll a new message to the top once rendered; keyed on its uid so edits don't re-scroll.
-  useEffect(() => {
-    const index = messages.findIndex((m) => m.uid === newMessageUid);
-
-    if (index !== -1) {
-      scrollMessageToTop(index);
-    }
-  }, [newMessageUid]);
 
   const toggleMessage = (uid: string, index: number) => {
     const isExpanded = expandedUidList.includes(uid);
@@ -117,6 +114,6 @@ const WSBody = ({
       </div>
     </StyledWrapper>
   );
-};
+});
 
 export default WSBody;

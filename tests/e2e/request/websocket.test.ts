@@ -10,6 +10,7 @@ import {
   connectWebSocket,
   deleteWsMessage,
   editorLocators,
+  focusEditorTab,
   openRequestEditor,
   removeCollection,
   renameWsMessage,
@@ -194,8 +195,12 @@ test('WebSocket messages: add, rename, delete, prettify, send each, send the sel
   await test.step('Sending', () => verifySend(workbench, setup));
   await test.step('Saving', () => verifySave(workbench, setup));
 
-  // Cleanup the collections, as the window is shared
+  // Cleanup the collections, as the window is shared. Reopening each request replaced the webview
+  // that held the focus, so focus the open request again before using the Command Palette.
+  const { format } = setup.ctx.getCollection(setup.ctx.collections[setup.ctx.collections.length - 1]);
+  await focusEditorTab(workbench, `${format}-ws`);
   await closeAllEditors(workbench);
+
   for (const name of setup.ctx.collections) {
     await removeCollection(setup.sidebar, name);
   }
