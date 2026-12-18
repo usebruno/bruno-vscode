@@ -201,7 +201,7 @@ export class LogsViewProvider implements vscode.WebviewViewProvider {
     <span id="log-count">0 entries</span>
     <button id="clear-btn">Clear</button>
   </div>
-  <div id="logs-container">
+  <div id="logs-container" data-testid="bruno-logs-container">
     <div id="empty-state">No logs yet. Run a request with scripts to see console output here.</div>
   </div>
 
