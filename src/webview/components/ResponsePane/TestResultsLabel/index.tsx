@@ -1,14 +1,3 @@
-import React from 'react';
-import { IconCircleCheck, IconCircleX } from '@tabler/icons';
-
-interface TestResultsLabelProps {
-  results?: unknown[] | string;
-  assertionResults?: unknown[] | string;
-  preRequestTestResults?: unknown[] | string;
-  postResponseTestResults?: unknown[] | string;
-}
-
-
 const TestResultsLabel = ({
   results,
   assertionResults,

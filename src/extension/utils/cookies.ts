@@ -2,7 +2,6 @@ import { Cookie, CookieJar } from 'tough-cookie';
 import moment from 'moment';
 // This is critical: scripts use bru.cookies.jar() which uses this cookie jar internally
 // We must use the SAME cookie jar so cookies set by scripts are visible when building request headers
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const brunoCookies = require('@usebruno/requests').cookies;
 
 /** Input cookie object with optional date fields */

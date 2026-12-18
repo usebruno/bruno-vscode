@@ -35,7 +35,7 @@ export interface Placement {
   dir: vscode.Uri;
   collection: CollectionRoot;
   /** Sibling of the same kind the item goes in front of. Left out, the item goes last. */
-  before?: vscode.Uri;
+  before?: vscode.Uri | undefined;
 }
 
 /**

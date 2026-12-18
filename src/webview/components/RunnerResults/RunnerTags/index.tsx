@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { get } from 'lodash';
 import { updateCollectionTagsList, updateRunnerTagsDetails } from 'providers/ReduxStore/slices/collections';
@@ -43,6 +43,8 @@ const RunnerTags = ({
     if (tags.exclude.includes(trimmedTag)) {
       return 'tag is present in the exclude list!';
     }
+
+    return undefined;
   };
 
   const handleAddTag = ({

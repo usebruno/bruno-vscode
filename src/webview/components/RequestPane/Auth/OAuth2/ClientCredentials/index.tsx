@@ -1,4 +1,4 @@
-import React, { useRef, forwardRef } from 'react';
+import { useRef, forwardRef } from 'react';
 import { useDetectSensitiveField } from 'hooks/useDetectSensitiveField';
 import get from 'lodash/get';
 import { useTheme } from 'providers/Theme';
@@ -49,7 +49,7 @@ const OAuth2ClientCredentials = ({
 
   const handleSave = () => { save(); };
 
-  const TokenPlacementIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const TokenPlacementIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end token-placement-label select-none">
         {tokenPlacement == 'url' ? 'URL' : 'Headers'}
@@ -58,7 +58,7 @@ const OAuth2ClientCredentials = ({
     );
   });
 
-  const CredentialsPlacementIcon = forwardRef<HTMLDivElement>((props, ref) => {
+  const CredentialsPlacementIcon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end token-placement-label select-none">
         {credentialsPlacement == 'body' ? 'Request Body' : 'Basic Auth Header'}
@@ -96,7 +96,7 @@ const OAuth2ClientCredentials = ({
 
   return (
     <StyledWrapper className="mt-2 flex w-full gap-4 flex-col">
-      <Oauth2TokenViewer handleRun={handleRun} collection={collection} item={item} url={accessTokenUrl} credentialsId={credentialsId} />
+      <Oauth2TokenViewer collection={collection} item={item} url={accessTokenUrl} credentialsId={credentialsId} />
       <div className="flex items-center gap-2.5 mt-2">
         <div className="flex items-center px-2.5 py-1.5 oauth2-icon-container rounded-md">
           <IconSettings size={14} className="oauth2-icon" />

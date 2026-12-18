@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import { useRef } from 'react';
 import get from 'lodash/get';
 import { useDispatch, useSelector } from 'react-redux';
 import CodeEditor from 'components/CodeEditor';
@@ -7,12 +7,6 @@ import { sendRequest, saveRequest } from 'providers/ReduxStore/slices/collection
 import { useTheme } from 'providers/Theme';
 import useFocusErrorLine from 'hooks/useFocusErrorLine';
 import StyledWrapper from './StyledWrapper';
-
-interface TestsProps {
-  item: unknown;
-  collection?: React.ReactNode;
-}
-
 
 const Tests = ({
   item,

@@ -1,6 +1,4 @@
-import React, { useState, useEffect } from 'react';
 import find from 'lodash/find';
-import classnames from 'classnames';
 import { useDispatch, useSelector } from 'react-redux';
 import { updateResponsePaneTab } from 'providers/ReduxStore/slices/tabs';
 import Overlay from '../Overlay';
@@ -17,12 +15,6 @@ import Timeline from '../Timeline';
 import ClearTimeline from '../ClearTimeline';
 import { useTimelineEntries } from '../timeline-utils';
 import Tab from 'components/Tab';
-
-interface GrpcResponsePaneProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const GrpcResponsePane = ({
   item,

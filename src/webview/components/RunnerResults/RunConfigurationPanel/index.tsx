@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useDrag, useDrop } from 'react-dnd';
 import { getEmptyImage } from 'react-dnd-html5-backend';
-import { IconGripVertical, IconCheck, IconAdjustmentsAlt } from '@tabler/icons';
+import { IconGripVertical, IconCheck } from '@tabler/icons';
 import { useDispatch } from 'react-redux';
 import { updateRunnerConfiguration } from 'providers/ReduxStore/slices/collections/actions';
 import StyledWrapper from './StyledWrapper';
@@ -9,18 +9,6 @@ import { isItemARequest, findItemInCollection } from 'utils/collections';
 import path from 'utils/common/path';
 import { cloneDeep, get } from 'lodash';
 import Button from 'ui/Button/index';
-
-interface ItemTypesProps {
-  item?: React.ReactNode;
-  index?: number;
-  moveItem?: (...args: unknown[]) => unknown;
-  isSelected?: boolean;
-  onSelect?: (...args: unknown[]) => void;
-  onDrop?: (...args: unknown[]) => void;
-  collection: unknown;
-  selectedItems: unknown[];
-  setSelectedItems?: unknown[];
-}
 
 interface DragItem {
   uid: string;
@@ -67,8 +55,8 @@ const RequestItem = ({
   onSelect,
   onDrop
 }: any) => {
-  const ref = useRef(null);
-  const [dropType, setDropType] = useState(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const [dropType, setDropType] = useState<'above' | 'below' | null>(null);
 
   const determineDropType = (monitor: any) => {
     const hoverBoundingRect = ref.current?.getBoundingClientRect();
@@ -88,7 +76,7 @@ const RequestItem = ({
     options: {
       dropEffect: 'move'
     },
-    end: (draggedItem, monitor) => {
+    end: (_draggedItem, monitor) => {
       if (monitor.didDrop()) {
         onDrop();
       }
@@ -183,8 +171,8 @@ const RunConfigurationPanel = ({
   setSelectedItems
 }: any) => {
   const dispatch = useDispatch();
-  const [flattenedRequests, setFlattenedRequests] = useState([]);
-  const [originalRequests, setOriginalRequests] = useState([]);
+  const [flattenedRequests, setFlattenedRequests] = useState<any[]>([]);
+  const [originalRequests, setOriginalRequests] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const flattenRequests = useCallback((collection: any, rootItems: any[]) => {

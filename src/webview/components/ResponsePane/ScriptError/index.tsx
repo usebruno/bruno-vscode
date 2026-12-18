@@ -25,9 +25,9 @@ interface ScriptErrorCardProps {
   message: string;
   errorContext: ScriptErrorContext;
   scriptPhase: ScriptType;
-  item?: Record<string, unknown>;
-  collection?: Record<string, unknown>;
-  onClose?: () => void;
+  item?: Record<string, unknown> | undefined;
+  collection?: Record<string, unknown> | undefined;
+  onClose?: (() => void) | undefined;
 }
 
 const PHASE_TITLES: Record<ScriptErrorPhase, string> = {
@@ -155,7 +155,7 @@ const ScriptErrorCard = ({ title, message, errorContext, scriptPhase, item, coll
           </span>
         </div>
       )}
-      <CodeSnippet lines={errorContext.lines} />
+      {errorContext.lines && <CodeSnippet lines={errorContext.lines} />}
       <div className="script-error-message" data-testid="script-error-message">
         {errorContext.errorType || 'Error'}: {message}
       </div>

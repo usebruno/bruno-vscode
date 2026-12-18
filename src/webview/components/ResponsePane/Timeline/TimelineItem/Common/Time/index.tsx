@@ -1,11 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTheme } from 'providers/Theme';
 
-interface getRelativeTimeProps {
-  timestamp?: React.ReactNode;
-}
-
-
 const getRelativeTime = (date: Date) => {
   const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
   const diff = (date.getTime() - new Date().getTime()) / 1000;
@@ -25,6 +20,8 @@ const getRelativeTime = (date: Date) => {
       return rtf.format(Math.round(diff / seconds), unit as Intl.RelativeTimeFormatUnit);
     }
   }
+
+  return undefined;
 };
 
 export const RelativeTime = ({

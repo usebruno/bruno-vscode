@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import get from 'lodash/get';
 import isEqual from 'lodash/isEqual';
 import debounce from 'lodash/debounce';
@@ -84,7 +84,7 @@ const General = () => {
         const newPreferences = await preferencesSchema.validate(values, { abortEarly: true });
         handleSave(newPreferences);
       } catch (error) {
-        console.error('Preferences validation error:', error.message);
+        console.error('Preferences validation error:', error instanceof Error ? error.message : String(error));
       }
     }
   });
@@ -114,7 +114,7 @@ const General = () => {
         general: get(preferences, 'general', { defaultCollectionLocation: '' })
       })) as unknown as Promise<void>)
       .then(() => true)
-      .catch((err: any) => {
+      .catch(() => {
         toast.error('Failed to update preferences');
         return false;
       });
@@ -135,7 +135,7 @@ const General = () => {
             }
           });
         })
-        .catch((error) => {
+        .catch(() => {
         });
     }, 500),
     [handleSave]

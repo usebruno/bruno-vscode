@@ -10,8 +10,6 @@ import type { EnvironmentMenuAction } from '../panels/global-environments-panel'
 import { openPreferencesPanel } from '../panels/preferences-panel';
 import { openEnvironmentSettingsPanel } from '../panels/environment-settings-panel';
 import { openExportCollectionPanel } from '../panels/export-collection-panel';
-import { handleInvoke } from '../ipc/handlers';
-import collectionWatcher from '../app/collection-watcher';
 import { getCollectionFormat } from '../utils/filesystem';
 import { stateManager } from '../webview/state-manager';
 import { isDirty, saveDraft } from '../editors/dirty-state-manager';

@@ -1,4 +1,3 @@
-import React from 'react';
 import Portal from 'components/Portal/index';
 import toast from 'react-hot-toast';
 import Modal from 'components/Modal/index';
@@ -6,14 +5,6 @@ import { deleteEnvironment } from 'providers/ReduxStore/slices/collections/actio
 import { deleteGlobalEnvironment } from 'providers/ReduxStore/slices/global-environments';
 import { useDispatch } from 'react-redux';
 import StyledWrapper from './StyledWrapper';
-
-interface DeleteEnvironmentProps {
-  onClose?: (...args: unknown[]) => void;
-  environment: unknown;
-  collection: unknown;
-  isGlobal?: boolean;
-}
-
 
 const DeleteEnvironment = ({
   onClose,

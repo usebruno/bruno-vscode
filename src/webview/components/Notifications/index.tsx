@@ -8,7 +8,8 @@ import { useApp } from 'providers/App';
 import {
   fetchNotifications,
   markAllNotificationsAsRead,
-  markNotificationAsRead
+  markNotificationAsRead,
+  type Notification
 } from 'providers/ReduxStore/slices/notifications';
 import { useDispatch, useSelector } from 'react-redux';
 import { humanizeDate, relativeDate } from 'utils/common';
@@ -23,7 +24,7 @@ const Notifications = () => {
   const notifications = useSelector((state: any) => state.notifications.notifications);
 
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
-  const [selectedNotification, setSelectedNotification] = useState(null);
+  const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
 
   const notificationsStartIndex = (pageNumber - 1) * PAGE_SIZE;
@@ -33,7 +34,7 @@ const Notifications = () => {
 
   useEffect(() => {
     dispatch(fetchNotifications({
-      currentVersion: version
+      currentVersion: version ?? null
     }));
   }, []);
 
@@ -54,12 +55,12 @@ const Notifications = () => {
     setPageNumber(1);
   };
 
-  const handlePrev = (e: any) => {
+  const handlePrev = () => {
     if (pageNumber - 1 < 1) return;
     setPageNumber(pageNumber - 1);
   };
 
-  const handleNext = (e: any) => {
+  const handleNext = () => {
     if (pageNumber + 1 > totalPages) return;
     setPageNumber(pageNumber + 1);
   };
@@ -102,7 +103,7 @@ const Notifications = () => {
         className="relative cursor-pointer"
         onClick={() => {
           dispatch(fetchNotifications({
-            currentVersion: version
+            currentVersion: version ?? null
           }));
           setShowNotificationsModal(true);
         }}

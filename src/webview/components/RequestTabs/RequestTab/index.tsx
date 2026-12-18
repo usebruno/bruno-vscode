@@ -1,10 +1,10 @@
-import React, { useCallback, useState, useRef, Fragment, useMemo, useEffect } from 'react';
+import { useState, useRef, Fragment, useMemo, useEffect } from 'react';
 import get from 'lodash/get';
 import { closeTabs, makeTabPermanent } from 'providers/ReduxStore/slices/tabs';
 import { saveRequest, saveCollectionRoot, saveFolderRoot, saveEnvironment } from 'providers/ReduxStore/slices/collections/actions';
 import { deleteRequestDraft, deleteCollectionDraft, deleteFolderDraft, clearEnvironmentsDraft } from 'providers/ReduxStore/slices/collections';
 import { useTheme } from 'providers/Theme';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { findItemInCollection, hasRequestChanges } from 'utils/collections';
 import ConfirmRequestClose from './ConfirmRequestClose';
 import ConfirmCollectionClose from './ConfirmCollectionClose';
@@ -20,35 +20,20 @@ import { flattenItems } from 'utils/collections/index';
 import { closeWsConnection } from 'utils/network/index';
 import toast from 'react-hot-toast';
 
-interface RequestTabProps {
-  tab?: React.ReactNode;
-  collection?: React.ReactNode;
-  tabIndex?: number;
-  collectionRequestTabs?: unknown[];
-  folderUid?: string;
-  hasOverflow?: boolean;
-  setHasOverflow?: boolean;
-  dropdownContainerRef?: React.ReactNode;
-  menuDropdownRef?: React.ReactNode;
-  tabLabelRef?: React.ReactNode;
-  dispatch?: boolean;
-}
-
 const RequestTab = ({
   tab,
   collection,
   tabIndex,
   collectionRequestTabs,
   folderUid,
-  hasOverflow,
   setHasOverflow,
   dropdownContainerRef
 }: any) => {
   const dispatch = useDispatch();
   const { theme } = useTheme();
-  const tabNameRef = useRef(null);
-  const tabLabelRef = useRef(null);
-  const lastOverflowStateRef = useRef(null);
+  const tabNameRef = useRef<HTMLSpanElement>(null);
+  const tabLabelRef = useRef<HTMLDivElement>(null);
+  const lastOverflowStateRef = useRef<boolean | null>(null);
   const [showConfirmClose, setShowConfirmClose] = useState(false);
   const [showConfirmCollectionClose, setShowConfirmCollectionClose] = useState(false);
   const [showConfirmFolderClose, setShowConfirmFolderClose] = useState(false);
@@ -208,7 +193,7 @@ const RequestTab = ({
             }}
           />
         )}
-        {showConfirmFolderClose && tab.type === 'folder-settings' && (
+        {showConfirmFolderClose && tab.type === 'folder-settings' && folder && (
           <ConfirmFolderClose
             folder={folder}
             onCancel={() => setShowConfirmFolderClose(false)}
@@ -253,7 +238,7 @@ const RequestTab = ({
                     setShowConfirmEnvironmentClose(false);
                     toast.success('Environment saved');
                   })
-                  .catch((err: any) => {
+                  .catch(() => {
                     toast.error('Failed to save environment');
                   });
               }
@@ -343,7 +328,7 @@ const RequestTab = ({
           }
         }}
       >
-        <span className="tab-method uppercase" style={{ color: getMethodColor(method) }}>
+        <span className="tab-method uppercase" style={{ color: getMethodColor(method ?? undefined) }}>
           {method}
         </span>
         <span ref={tabNameRef} className="ml-1 tab-name" title={item.name}>
@@ -385,7 +370,7 @@ function RequestTabMenu({
   dispatch,
   dropdownContainerRef
 }: any) {
-  const [showCloneRequestModal, setShowCloneRequestModal] = useState(false);
+  const [, setShowCloneRequestModal] = useState(false);
   const [showAddNewRequestModal, setShowAddNewRequestModal] = useState(false);
 
   // Returns the tab-label's position for dropdown positioning.
@@ -400,7 +385,6 @@ function RequestTabMenu({
   const totalTabs = collectionRequestTabs.length || 0;
   const currentTabUid = collectionRequestTabs[tabIndex]?.uid;
   const currentTabItem = findItemInCollection(collection, currentTabUid);
-  const currentTabHasChanges = useMemo(() => hasRequestChanges(currentTabItem), [currentTabItem]);
 
   const hasLeftTabs = tabIndex !== 0;
   const hasRightTabs = totalTabs > tabIndex + 1;
@@ -414,7 +398,7 @@ function RequestTabMenu({
     try {
       const item = findItemInCollection(collection, tabUid);
       // silently save unsaved changes before closing the tab
-      if (hasRequestChanges(item)) {
+      if (item && hasRequestChanges(item)) {
         await dispatch(saveRequest(item.uid, collection.uid, true));
       }
 
@@ -429,7 +413,7 @@ function RequestTabMenu({
 
     try {
       const item = findItemInCollection(collection, currentTabUid);
-      if (item.draft) {
+      if (item?.draft) {
         dispatch(deleteRequestDraft({
           itemUid: item.uid,
           collectionUid: collection.uid

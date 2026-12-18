@@ -1,11 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import StyledWrapper from './StyledWrapper';
 
-interface ResponseStopWatchProps {
-  startMillis?: boolean;
-}
-
-
 const ResponseStopWatch = ({
   startMillis
 }: any) => {

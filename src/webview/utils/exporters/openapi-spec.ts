@@ -1,13 +1,6 @@
-import React from 'react';
 import jsyaml from 'js-yaml';
 import { interpolate } from '@usebruno/common';
 import { isValidUrl } from 'utils/url/index';
-
-interface xml2jsProps {
-  variables?: unknown;
-  items?: unknown[];
-  name: unknown;
-}
 
 const xml2js = require('xml2js');
 
@@ -135,7 +128,7 @@ export const exportApiSpec = ({
                 $ref: `#/components/requestBodies/${requestBodyId}`
               };
             } catch (error) {
-              addWarning(`Failed to parse JSON in request body: ${error.message}`, item?.name);
+              addWarning(`Failed to parse JSON in request body: ${error instanceof Error ? error.message : String(error)}`, item?.name);
               components.schemas[schemaId] = {
                 type: 'object',
                 properties: {}
@@ -180,7 +173,7 @@ export const exportApiSpec = ({
                 $ref: `#/components/requestBodies/${requestBodyId}`
               };
             } catch (error) {
-              addWarning(`Failed to parse XML in request body: ${error.message}`, item?.name);
+              addWarning(`Failed to parse XML in request body: ${error instanceof Error ? error.message : String(error)}`, item?.name);
             }
             break;
           case 'multipartForm':
@@ -204,6 +197,7 @@ export const exportApiSpec = ({
             pathBody['requestBody'] = {
               $ref: `#/components/requestBodies/${requestBodyId}`
             };
+            break;
           case 'formUrlEncoded':
             if (!body?.formUrlEncoded) return;
             let formUrlEncodedToKeyValue = body?.formUrlEncoded.reduce((acc: any, f: any) => {
@@ -225,6 +219,7 @@ export const exportApiSpec = ({
             pathBody['requestBody'] = {
               $ref: `#/components/requestBodies/${requestBodyId}`
             };
+            break;
           case 'text':
             if (!body?.text) return;
             pathBody['requestBody'] = {
@@ -236,6 +231,7 @@ export const exportApiSpec = ({
                 }
               }
             };
+            break;
           default:
             break;
         }
@@ -263,7 +259,7 @@ export const exportApiSpec = ({
             break;
           case 'oauth2':
             if (!auth?.oauth2?.grantType) break;
-            const { authorizationUrl, accessTokenUrl, callbackUrl, scope } = auth?.oauth2;
+            const { authorizationUrl, accessTokenUrl, scope } = auth?.oauth2;
             switch (auth?.oauth2?.grantType) {
               case 'authorization_code':
                 components.securitySchemes[securitySchemaId] = {

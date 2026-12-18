@@ -1,17 +1,5 @@
-import React from 'react';
 import Tippy from '@tippyjs/react';
 import StyledWrapper from './StyledWrapper';
-
-interface DropdownProps {
-  icon?: React.ReactNode;
-  children?: React.ReactNode;
-  onCreate?: (...args: unknown[]) => void;
-  placement?: unknown;
-  transparent?: React.ReactNode;
-  visible?: boolean;
-  appendTo?: unknown;
-}
-
 
 const Dropdown = ({
   icon,

@@ -1,4 +1,3 @@
-import React from 'react';
 import get from 'lodash/get';
 import StyledWrapper from './StyledWrapper';
 import GrantTypeSelector from './GrantTypeSelector/index';
@@ -9,12 +8,6 @@ import OAuth2ClientCredentials from './ClientCredentials/index';
 import { updateAuth } from 'providers/ReduxStore/slices/collections';
 import { saveRequest, sendRequest } from 'providers/ReduxStore/slices/collections/actions';
 import { useDispatch } from 'react-redux';
-
-interface GrantTypeComponentMapProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const GrantTypeComponentMap = ({
   item,

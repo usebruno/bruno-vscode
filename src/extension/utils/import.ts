@@ -43,7 +43,7 @@ export type ImportFile =
 
 export interface ConvertOptions {
   /** OpenAPI only: put requests in folders by tag or by URL path. */
-  groupBy?: 'tags' | 'path';
+  groupBy?: 'tags' | 'path' | undefined;
   /** The format the collection will be written in; converters name files differently per format. */
   collectionFormat?: CollectionFormat;
 }
@@ -266,7 +266,7 @@ export async function convertToBruno(file: ImportFile, options: ConvertOptions =
     case 'openapi':
       collection = validateImport(openApiToBruno(file.data, {
         groupBy: options.groupBy ?? 'tags',
-        collectionFormat: options.collectionFormat
+        ...(options.collectionFormat && { collectionFormat: options.collectionFormat })
       }));
       break;
 
@@ -335,7 +335,7 @@ function upgradeBrunoExport(collection: BrunoExport): ImportedCollection {
         upgradeRequest(item.type, item.request);
 
         for (const example of item.examples ?? []) {
-          if (isLegacyRequestType(example.type)) {
+          if (example.type && isLegacyRequestType(example.type)) {
             example.type = `${example.type}-request`;
             upgradeRequest(example.type, example.request);
           }
@@ -411,7 +411,9 @@ export async function writeCollection(
     brunoConfig: collection.brunoConfig
   });
 
-  const environments = (collection.environments ?? []).filter((env) => env.name && env.variables);
+  const environments = (collection.environments ?? []).filter(
+    (env): env is ImportedEnvironment & { name: string } => Boolean(env.name && env.variables)
+  );
   if (environments.length > 0) {
     const envDir = vscode.Uri.joinPath(dir, 'environments');
     await vscode.workspace.fs.createDirectory(envDir);

@@ -1,4 +1,3 @@
-import React from 'react';
 import classnames from 'classnames';
 import { useSelector, useDispatch } from 'react-redux';
 import { updateRequestPaneTab } from 'providers/ReduxStore/slices/tabs';
@@ -8,18 +7,12 @@ import GrpcAuth from './GrpcAuth/index';
 import StatusDot from 'components/StatusDot/index';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
 import StyledWrapper from './StyledWrapper';
-import { find, get } from 'lodash';
+import { find } from 'lodash';
 import Documentation from 'components/Documentation/index';
 import { useEffect } from 'react';
 import { getPropertyFromDraftOrRequest } from 'utils/collections/index';
 import { hasEffectiveAuth } from 'utils/auth';
 import { AUTH_MODES_GRPC } from 'utils/common/constants';
-
-interface GrpcRequestPaneProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  handleRun?: (...args: unknown[]) => void;
-}
 
 const GrpcRequestPane = ({
   item,
@@ -54,7 +47,7 @@ const GrpcRequestPane = ({
         return <GrpcBody item={item} collection={collection} hideModeSelector={true} hidePrettifyButton={true} handleRun={handleRun} />;
       }
       case 'headers': {
-        return <RequestHeaders item={item} collection={collection} addHeaderText="Add Metadata" />;
+        return <RequestHeaders item={item} collection={collection} />;
       }
       case 'auth': {
         return <GrpcAuth item={item} collection={collection} />;

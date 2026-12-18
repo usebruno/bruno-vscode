@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import classnames from 'classnames';
 import { updatedFolderSettingsSelectedTab } from 'providers/ReduxStore/slices/collections';
 import { useDispatch } from 'react-redux';
@@ -11,12 +11,6 @@ import Documentation from './Documentation';
 import Auth from './Auth';
 import StatusDot from 'components/StatusDot';
 import { hasEffectiveAuth } from 'utils/auth';
-
-interface FolderSettingsProps {
-  collection?: React.ReactNode;
-  folder?: React.ReactNode;
-}
-
 
 const FolderSettings = ({
   collection,
@@ -77,6 +71,8 @@ const FolderSettings = ({
         return <Documentation collection={collection} folder={folder} />;
       }
     }
+
+    return null;
   };
 
   const getTabClassname = (tabName: any) => {

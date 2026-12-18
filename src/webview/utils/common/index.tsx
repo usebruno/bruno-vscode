@@ -1,5 +1,5 @@
 import xmlFormat from 'xml-formatter';
-import { JSONPath } from 'jsonpath-plus';
+import { JSONPath, type JSONPathOptions } from 'jsonpath-plus';
 import fastJsonFormat from 'fast-json-format';
 
 declare global {
@@ -269,7 +269,8 @@ const LARGE_BUFFER_THRESHOLD = 50 * 1024 * 1024; // 50 MB
 
 const applyJSONPathFilter = (data: unknown, filter: string): unknown => {
   try {
-    return JSONPath({ path: filter, json: data });
+    // Response data is parsed JSON, which is always one of the values JSONPath takes.
+    return JSONPath({ path: filter, json: data as JSONPathOptions['json'] });
   } catch (e) {
     console.warn('Could not apply JSONPath filter:', (e as Error).message);
     return data;

@@ -1,13 +1,6 @@
-import React from 'react';
 import classnames from 'classnames';
 import wsStatusCodePhraseMap from './get-ws-status-code-phrase';
 import StyledWrapper from './StyledWrapper';
-
-interface WSStatusCodeProps {
-  status?: React.ReactNode;
-  text?: unknown;
-}
-
 
 const WSStatusCode = ({
   status,

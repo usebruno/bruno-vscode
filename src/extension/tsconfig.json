@@ -1,0 +1,12 @@
+{
+  // The extension host runs in Node, so it gets the Node runtime's lib and no DOM.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2021"]
+  },
+  "include": [
+    "./**/*",
+    "../types/modules.d.ts",
+    "../types/usebruno.d.ts"
+  ]
+}

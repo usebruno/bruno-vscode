@@ -127,9 +127,9 @@ export interface AuthorizationResult {
   implicitTokens?: {
     access_token: string;
     token_type: string;
-    expires_in?: string;
-    scope?: string;
-    state?: string;
+    expires_in?: string | undefined;
+    scope?: string | undefined;
+    state?: string | undefined;
   };
 }
 
@@ -137,10 +137,10 @@ interface AuthorizationCodeOptions {
   authorizationUrl: string;
   callbackUrl: string;
   clientId: string;
-  scope?: string;
+  scope?: string | undefined;
   state?: string;
   pkce?: boolean;
-  codeChallenge?: string;
+  codeChallenge?: string | undefined;
   additionalParameters?: OAuthAdditionalParameter[];
 }
 
@@ -148,7 +148,7 @@ interface ImplicitFlowOptions {
   authorizationUrl: string;
   callbackUrl: string;
   clientId: string;
-  scope?: string;
+  scope?: string | undefined;
   state?: string;
   additionalParameters?: OAuthAdditionalParameter[];
 }

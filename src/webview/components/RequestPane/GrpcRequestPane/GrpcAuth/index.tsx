@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import get from 'lodash/get';
 import { useDispatch } from 'react-redux';
 import GrpcAuthMode from './GrpcAuthMode';
@@ -64,7 +64,7 @@ const GrpcAuth = ({
         return <WsseAuth collection={collection} item={item} updateAuth={updateAuth} request={request} save={save} />;
       }
       case 'inherit': {
-        if (inheritedSource && AUTH_MODES_GRPC.includes(inheritedSource.auth?.mode)) {
+        if (inheritedSource?.auth?.mode && AUTH_MODES_GRPC.includes(inheritedSource.auth.mode)) {
           return (
             <>
               <div className="flex flex-row w-full mt-2 gap-2">
@@ -85,7 +85,7 @@ const GrpcAuth = ({
       }
       default: {
         // Handle undefined or unrecognized auth mode - show as inherit by default
-        if (inheritedSource && AUTH_MODES_GRPC.includes(inheritedSource.auth?.mode)) {
+        if (inheritedSource?.auth?.mode && AUTH_MODES_GRPC.includes(inheritedSource.auth.mode)) {
           return (
             <>
               <div className="flex flex-row w-full mt-2 gap-2">

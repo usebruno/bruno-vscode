@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useFormik } from 'formik';
 import * as Yup from 'yup';
 import Modal from 'components/Modal/index';
@@ -12,12 +12,6 @@ import 'moment-timezone';
 import { Tooltip } from 'react-tooltip';
 import { isEmpty } from 'lodash';
 import StyledWrapper from './StyledWrapper';
-
-interface removeEmptyValuesProps {
-  onClose?: (...args: unknown[]) => void;
-  domain?: unknown;
-  cookie: unknown;
-}
 
 const removeEmptyValues = (obj: any) => {
   return Object.fromEntries(Object.entries(obj).filter(([_, value]) => value !== null && value !== undefined));

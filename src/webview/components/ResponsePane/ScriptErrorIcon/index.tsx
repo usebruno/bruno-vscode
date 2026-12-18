@@ -1,12 +1,5 @@
-import React from 'react';
 import { IconAlertCircle } from '@tabler/icons';
 import ToolHint from 'components/ToolHint';
-
-interface ScriptErrorIconProps {
-  itemUid?: string;
-  onClick?: (...args: unknown[]) => void;
-}
-
 
 const ScriptErrorIcon = ({
   itemUid,

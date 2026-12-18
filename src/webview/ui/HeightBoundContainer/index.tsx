@@ -1,11 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface HeightBoundContainerProps {
-  children?: React.ReactNode;
-  className?: string;
-}
-
 
 const HeightBoundContainer = ({
   children,

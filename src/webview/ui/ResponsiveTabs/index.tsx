@@ -1,19 +1,8 @@
-import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import classnames from 'classnames';
-import MenuDropdown from 'ui/MenuDropdown';
+import MenuDropdown, { type MenuDropdownRef } from 'ui/MenuDropdown';
 import { IconChevronsRight } from '@tabler/icons';
 import StyledWrapper from './StyledWrapper';
-
-interface DROPDOWN_WIDTHProps {
-  tabs: unknown[];
-  activeTab?: boolean;
-  onTabSelect?: (...args: unknown[]) => void;
-  rightContent?: React.ReactNode;
-  rightContentRef: unknown;
-  delayedTabs?: unknown;
-  rightContentExpandedWidth?: number;
-  // Optional?: unknown;
-}
 
 const DROPDOWN_WIDTH = 60;
 const CALCULATION_DELAY_DEFAULT = 20;
@@ -42,13 +31,13 @@ const ResponsiveTabs = ({
   // Optional: index of the expandable child element (-1 means last child)
   expandableElementIndex = -1
 }: any) => {
-  const [visibleTabs, setVisibleTabs] = useState([]);
-  const [overflowTabs, setOverflowTabs] = useState([]);
+  const [visibleTabs, setVisibleTabs] = useState<any[]>([]);
+  const [overflowTabs, setOverflowTabs] = useState<any[]>([]);
   const [rightSideExpandable, setRightSideExpandable] = useState(false);
 
-  const tabsContainerRef = useRef(null);
+  const tabsContainerRef = useRef<HTMLDivElement>(null);
   const tabRefsMap = useRef<Record<string, HTMLElement>>({});
-  const menuDropdownRef = useRef(null);
+  const menuDropdownRef = useRef<MenuDropdownRef>(null);
 
   const handleTabSelect = useCallback(
     (tabKey: any) => {

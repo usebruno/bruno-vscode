@@ -1,13 +1,6 @@
-import React from 'react';
 import { handleMakeTabParmanent } from './utils';
 import { findCollectionByUid, findItemInCollection } from 'utils/collections';
-import { hasRequestChanges }from 'utils/collections';
 import { updateCollectionTagsList } from '../../slices/collections';
-
-interface actionsToInterceptProps {
-  dispatch?: boolean;
-  getState?: (...args: unknown[]) => unknown;
-}
 
 const actionsToIntercept = [
   'collections/requestUrlChanged',

@@ -10,14 +10,6 @@ import DeleteEnvironment from 'components/Environments/EnvironmentSettings/Delet
 import EnvironmentVariables from './EnvironmentVariables';
 import StyledWrapper from './StyledWrapper';
 
-interface EnvironmentDetailsProps {
-  environment?: React.ReactNode;
-  setIsModified?: boolean;
-  collection?: React.ReactNode;
-  isGlobal?: boolean;
-}
-
-
 const EnvironmentDetails = ({
   environment,
   setIsModified,

@@ -1,4 +1,4 @@
-import React, { useRef, useMemo, useCallback, useEffect } from 'react';
+import React, { useRef, useMemo, useCallback } from 'react';
 import classnames from 'classnames';
 import { useSelector, useDispatch } from 'react-redux';
 import { find, get } from 'lodash';
@@ -20,12 +20,6 @@ import ResponsiveTabs from 'ui/ResponsiveTabs';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
 import AuthMode from '../Auth/AuthMode/index';
 import { hasEffectiveAuth } from 'utils/auth';
-
-interface TAB_CONFIGProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const TAB_CONFIG = [
   { key: 'params', label: 'Params' },
@@ -128,7 +122,7 @@ const HttpRequestPane = ({
   );
 
   const tabPanel = useMemo(() => {
-    const Component = TAB_PANELS[requestPaneTab];
+    const Component = requestPaneTab ? TAB_PANELS[requestPaneTab] : undefined;
     return Component ? <Component item={item} collection={collection} /> : <div className="mt-4">404 | Not found</div>;
   }, [requestPaneTab, item, collection]);
 

@@ -47,7 +47,7 @@ export interface EffectiveAuthSource {
   type: 'collection' | 'folder';
   uid: string;
   name: string;
-  auth?: Auth;
+  auth?: Auth | undefined;
 }
 
 export const getEffectiveAuthSource = (collection: AppCollection, item: AppItem): EffectiveAuthSource | null => {
@@ -63,7 +63,7 @@ export const getEffectiveAuthSource = (collection: AppCollection, item: AppItem)
     type: 'collection',
     uid: collection?.uid,
     name: 'Collection',
-    auth: collectionAuth
+    auth: collectionAuth ?? undefined
   };
 
   const requestTreePath = getTreePathFromCollectionToItem(collection, item);

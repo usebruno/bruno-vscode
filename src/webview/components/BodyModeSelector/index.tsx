@@ -1,18 +1,8 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { IconCaretDown, IconForms, IconBraces, IconCode, IconFileText, IconDatabase, IconFile, IconX } from '@tabler/icons';
 import MenuDropdown from 'ui/MenuDropdown';
 import { humanizeRequestBodyMode } from 'utils/collections';
 import StyledWrapper from './StyledWrapper';
-
-interface DEFAULT_MODESProps {
-  currentMode?: React.ReactNode;
-  onModeChange?: (...args: unknown[]) => void;
-  modes?: unknown[];
-  disabled?: boolean;
-  className?: string;
-  wrapperClassName?: React.ReactNode;
-  placement?: React.ReactNode;
-}
 
 const DEFAULT_MODES = [
   {

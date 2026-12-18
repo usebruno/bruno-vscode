@@ -35,7 +35,7 @@ const EnvironmentList = ({ environments, activeEnvironmentUid, selectedEnvironme
 
   const handleActivate = (environmentUid: UID) => {
     // The pressed button gives way to the checkmark, so focus moves to the row's name
-    environmentNameButtons.current.get(environmentUid).focus();
+    environmentNameButtons.current.get(environmentUid)?.focus();
     postToHost<GlobalEnvironmentsScreenMessage>({
       channel: 'global-environments:activate-environment',
       environmentUid

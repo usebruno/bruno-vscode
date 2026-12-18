@@ -7,7 +7,6 @@ import fs from 'fs';
 import path from 'path';
 import * as vscode from 'vscode';
 import yaml from 'js-yaml';
-import { generateUidBasedOnHash } from '../utils/common';
 import { createDirectory } from '../utils/filesystem';
 import { getPreferences, savePreferences } from './preferences';
 

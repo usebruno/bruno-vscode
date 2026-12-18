@@ -1,13 +1,6 @@
-import React from 'react';
 import { IconAlertTriangle } from '@tabler/icons';
 import { Tooltip } from 'react-tooltip';
 import StyledWrapper from './StyledWrapper';
-
-interface SensitiveFieldWarningProps {
-  fieldName?: React.ReactNode;
-  warningMessage?: React.ReactNode;
-}
-
 
 const SensitiveFieldWarning = ({
   fieldName,

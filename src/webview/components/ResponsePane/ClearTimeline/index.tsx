@@ -1,13 +1,6 @@
-import React from 'react';
 import { useDispatch } from 'react-redux';
 import StyledWrapper from './StyledWrapper';
 import { clearRequestTimeline } from 'providers/ReduxStore/slices/collections/index';
-
-interface ClearTimelineProps {
-  collection: unknown;
-  item: unknown;
-}
-
 
 const ClearTimeline = ({
   collection,

@@ -20,7 +20,8 @@ export type Type = 'request' | 'folder' | 'collection';
 export type RequestType = 'HTTP' | 'GRAPHQL' | 'GRPC' | 'WS' | 'APP';
 type EntityParams =
   | [type: 'request', requestMethod: RequestMethod, requestType: RequestType]
-  | [type: 'folder' | 'collection'];
+  | [type: 'folder']
+  | [type: 'collection'];
 
 export interface CollectionRoot {
   uid: string;
@@ -47,7 +48,7 @@ interface IndexedRequest {
 export interface ChildEntry {
   uri: vscode.Uri;
   name: string;
-  seq?: number;
+  seq?: number | undefined;
   params: EntityParams;
 }
 
@@ -134,15 +135,15 @@ export class NativeSidebarViewProvider implements vscode.TreeDataProvider<Entity
   private _onDidChangeTreeData: vscode.EventEmitter<Entity | undefined | null | void> = new vscode.EventEmitter<Entity | undefined | null | void>();
   readonly onDidChangeTreeData: vscode.Event<Entity | undefined | null | void> = this._onDidChangeTreeData.event;
 
-  private collectionsPromise?: Promise<CollectionRoot[]>;
+  private collectionsPromise?: Promise<CollectionRoot[]> | undefined;
   /** Lower-cased search text; empty when the tree is unfiltered. */
   private _filter = '';
   /** URIs of every item the filter keeps: matching requests and the directories that hold them. */
-  private matchesPromise?: Promise<Set<string>>;
+  private matchesPromise?: Promise<Set<string>> | undefined;
   /** Every request in the shown collections, read once per tree change and shared by every filter text. */
-  private requestIndexPromise?: Promise<IndexedRequest[]>;
-  private refreshTimer?: ReturnType<typeof setTimeout>;
-  private treeUpdateTimer?: ReturnType<typeof setTimeout>;
+  private requestIndexPromise?: Promise<IndexedRequest[]> | undefined;
+  private refreshTimer?: ReturnType<typeof setTimeout> | undefined;
+  private treeUpdateTimer?: ReturnType<typeof setTimeout> | undefined;
   private disposables: vscode.Disposable[] = [];
   /** Watchers inside discovered collections; replaced on every rescan. */
   private contentWatchers: vscode.Disposable[] = [];
@@ -420,7 +421,7 @@ export class NativeSidebarViewProvider implements vscode.TreeDataProvider<Entity
     const roots: Candidate[] = [];
     for (const key of [...configByDir.keys()].sort()) {
       const candidate = configByDir.get(key);
-      if (!roots.some((root) => isInside(candidate.dir, root.dir))) {
+      if (candidate && !roots.some((root) => isInside(candidate.dir, root.dir))) {
         roots.push(candidate);
       }
     }
@@ -618,7 +619,7 @@ export class NativeSidebarViewProvider implements vscode.TreeDataProvider<Entity
       // Metadata only: the tree needs the type, name, seq and method, not the whole request.
       const content = stripDirtyMarker(await readText(uri));
       const parsed = parseFileMeta(content, format) as { type?: string; name?: unknown; request?: { method?: string } } | null;
-      const requestType = REQUEST_TYPES[parsed?.type];
+      const requestType = parsed?.type ? REQUEST_TYPES[parsed.type] : undefined;
 
       if (!requestType) {
         // Not a request (e.g. an unrelated .yml file in a yml collection).
@@ -794,6 +795,10 @@ export class Entity extends vscode.TreeItem {
       case 'folder':
         return `Folder ${this.label}`;
       case 'request': {
+        if (!requestType) {
+          return `Request ${this.label}`;
+        }
+
         const kind: Record<RequestType, string> = {
           HTTP: `HTTP ${requestMethod} request`,
           GRAPHQL: 'GraphQL request',

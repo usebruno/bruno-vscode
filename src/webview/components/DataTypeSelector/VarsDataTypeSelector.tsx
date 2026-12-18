@@ -1,4 +1,3 @@
-import React from 'react';
 import type { BrunoVariableDataType } from '@bruno-types';
 import DataTypeSelector from './index';
 
@@ -6,7 +5,7 @@ interface Var {
   uid?: string;
   name?: string;
   value?: unknown;
-  dataType?: BrunoVariableDataType;
+  dataType?: BrunoVariableDataType | undefined;
 }
 
 interface VarsDataTypeSelectorProps {

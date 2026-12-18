@@ -1,12 +1,5 @@
-import React from 'react';
 import { IconX } from '@tabler/icons';
 import StyledWrapper from './StyledWrapper';
-
-interface GrpcErrorProps {
-  error?: unknown;
-  onClose?: (...args: unknown[]) => void;
-}
-
 
 const GrpcError = ({
   error,

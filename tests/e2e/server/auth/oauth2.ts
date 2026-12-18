@@ -23,8 +23,8 @@ interface IssuedToken {
   refreshToken: string;
   idToken: string;
   clientId: string;
-  scope?: string;
-  username?: string;
+  scope?: string | undefined;
+  username?: string | undefined;
   expiresIn: number;
   createdAt: number;
 }

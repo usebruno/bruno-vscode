@@ -1,19 +1,7 @@
-import React from 'react';
 import { IconTrash } from '@tabler/icons';
 import SingleLineEditor from 'components/SingleLineEditor';
 import AssertionOperator from '../AssertionOperator';
 import { useTheme } from 'providers/Theme';
-
-interface parseAssertionOperatorProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  assertion: unknown;
-  handleAssertionChange?: (...args: unknown[]) => unknown;
-  handleRemoveAssertion?: (...args: unknown[]) => void;
-  onSave?: (...args: unknown[]) => void;
-  handleRun?: (...args: unknown[]) => void;
-}
-
 
 /**
  * Assertion operators

@@ -1,4 +1,3 @@
-import React from 'react';
 import type { ScriptErrorContextLine } from '@bruno-types';
 import StyledWrapper from './StyledWrapper';
 

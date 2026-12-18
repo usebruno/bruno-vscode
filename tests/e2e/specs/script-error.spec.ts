@@ -2,7 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Page, Frame } from '@playwright/test';
 import { test, expect } from '../utils/fixtures';
-import { buildCommonLocators } from '../utils/page/locators';
 import {
   openBrunoSidebar,
   createCollection,

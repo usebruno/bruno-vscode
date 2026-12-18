@@ -17,7 +17,7 @@ interface PreparedGrpcRequest {
   address: string;
   service: string;
   method: string;
-  protoPath?: string;
+  protoPath?: string | undefined;
   message: unknown;
   metadata: Record<string, string>;
 }

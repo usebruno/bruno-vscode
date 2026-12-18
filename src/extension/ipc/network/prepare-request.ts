@@ -186,7 +186,7 @@ const getAuthConfig = (auth: { mode?: unknown }): { headers: Record<string, stri
       fields.oauth1config = pick(auth, 'oauth1', OAUTH1_FIELDS);
       break;
     case 'oauth2': {
-      const grantType = get(auth, 'oauth2.grantType') as string;
+      const grantType = get(auth, 'oauth2.grantType', '') as string;
       const grantFields = OAUTH2_FIELDS_BY_GRANT[grantType];
       if (grantFields) {
         fields.oauth2 = {

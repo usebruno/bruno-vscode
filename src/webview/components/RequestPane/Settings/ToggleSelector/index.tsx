@@ -1,16 +1,4 @@
-import React from 'react';
 import { useTheme } from 'providers/Theme';
-
-interface ToggleSelectorProps {
-  checked?: boolean;
-  onChange?: () => void;
-  label?: React.ReactNode;
-  description?: React.ReactNode;
-  disabled?: boolean;
-  size?: 'small' | 'medium' | 'large';
-  'data-testid'?: string;
-}
-
 
 const ToggleSelector = ({
   checked,

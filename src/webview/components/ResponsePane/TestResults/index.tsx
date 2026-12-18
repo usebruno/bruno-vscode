@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import StyledWrapper from './StyledWrapper';
 import {
   IconChevronDown,
@@ -6,21 +6,6 @@ import {
   IconCircleCheck,
   IconCircleX
 } from '@tabler/icons';
-
-interface ResultIconProps {
-  status?: React.ReactNode;
-  error?: React.ReactNode;
-  result?: React.ReactNode;
-  type?: React.ReactNode;
-  title?: React.ReactNode;
-  results?: unknown[];
-  isExpanded?: boolean;
-  onToggle?: (...args: unknown[]) => void;
-  assertionResults?: unknown[] | string;
-  preRequestTestResults?: unknown[] | string;
-  postResponseTestResults?: unknown[] | string;
-}
-
 
 const ResultIcon = ({
   status

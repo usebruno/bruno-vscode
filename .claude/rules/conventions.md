@@ -14,11 +14,10 @@ never as artifacts of the task or session that produced them.
 
 ## Style & formatting
 
-Nothing enforces the mechanical style here: there is no ESLint or Prettier config and
-`npm run lint` matches no files. So 2-space indent, single quotes (double for JSX/TSX attributes),
-semicolons, no trailing commas, parentheses around arrow parameters, spacing around arrows and
-no space before call parens are read by hand — match the
-surrounding file, and note a deviation briefly rather than dwelling. Two rules are always worth
+Nothing enforces the mechanical style here: there is no linter or formatter. So 2-space indent,
+single quotes (double for JSX/TSX attributes), semicolons, no trailing commas, parentheses around
+arrow parameters, spacing around arrows and no space before call parens are read by hand — match
+the surrounding file, and note a deviation briefly rather than dwelling. Two rules are always worth
 raising:
 
 - A `return` is preceded by a blank line whenever any code comes before it in the same block.
@@ -81,7 +80,7 @@ raising:
 
 ## Before you call it done
 
-- `npm run typecheck` (both tsconfigs) and `npm run test` for the area you touched.
+- `npm run typecheck` (every project) and `npm run test` for the area you touched.
 - For a UI or driver change, the targeted e2e spec(s) — never the whole suite — rebuilt from
   `dist/` first; name them in the hand-over.
 - **Changed a return value or payload shape?** Other specs assert it too.

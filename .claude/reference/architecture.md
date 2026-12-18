@@ -119,6 +119,16 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
   the emitted scripts in rsbuild's order (chunk dependency order). `rsbuild.screens.config.mjs`
   builds each light screen's `src/webview/screens/<screen>/index.tsx` to one
   `dist/screens/<screen>.js` and `.css`, with Tailwind from `tailwind.screens.config.mjs`.
+- Typecheck: `npm run typecheck` runs `tsc` once per config, all `noEmit`. The root
+  `tsconfig.json` holds the compiler options (strict flags with `strict` itself off, path aliases,
+  which esbuild reads) and checks the shared `src/utils` and `src/bruno-types` and the tooling
+  (vitest and Playwright configs, `src/__mocks__`) without DOM, keeping browser-only APIs out of
+  shared code. `src/extension/tsconfig.json` (Node's ES2021 lib, no DOM) and
+  `src/webview/tsconfig.json` (DOM, plus the `src/types` augmentations) extend it, as does
+  `tests/e2e/tsconfig.json`; each side also checks the shared code it imports. There are no
+  project references: one between configs would require the referenced config to emit
+  declarations. Ambient declarations for untyped packages are in `src/types/modules.d.ts` and
+  `src/types/usebruno.d.ts`.
 - Debug: `.vscode/launch.json` → "Run Bruno Extension" (extension host with
   `--extensionDevelopmentPath`, source maps from `dist/`).
 - Unit tests: vitest, `src/**/*.{spec,test}.ts`, Node environment, `vscode` aliased to
@@ -128,12 +138,11 @@ snapshot, cookies, OAuth2, encrypted env secrets); scratch requests under `globa
 
 ## Key dependencies (verify in `package.json` before assuming)
 
-- VS Code engine `^1.82.0`, but `@types/vscode` is still `^1.80`: an API newer than 1.80 needs the
-  types bumped, and one newer than 1.82 the engine too.
+- VS Code engine `^1.82.0`, with `@types/vscode` pinned to the same minimum (`~1.82.0`) so an API
+  newer than the oldest supported VS Code does not type-check; raising one means raising the other.
 - `@usebruno/*` at exact versions (`common`, `converters`, `filestore`, `js`, `lang`, `requests`,
   `schema`, `vm2`), bumped together by Dependabot's `usebruno` group.
 - Webview: react 19, `@reduxjs/toolkit ^1.8` (**v1**), `react-redux ^7`,
   `styled-components ^5`, `tailwindcss ^3`, `codemirror ^5.65` (**CodeMirror 5**),
   `@rsbuild/core ^1`. Host: `axios ^1`, `tough-cookie ^4`, `js-yaml ^4`, `adm-zip`.
-- Tooling: `esbuild ^0.20`, `typescript ^5.4`, `vitest ^4`, `@playwright/test ^1.58`, `tsx`,
-  `eslint ^8` (declared, no config).
+- Tooling: `esbuild ^0.20`, `typescript ^7`, `vitest ^4`, `@playwright/test ^1.58`, `tsx`.

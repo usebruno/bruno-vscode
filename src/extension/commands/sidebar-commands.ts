@@ -33,7 +33,7 @@ import { writeCollectionConfig } from '../utils/collection-v2';
 import { stringifyJson } from '../utils/common';
 import { uuid } from '../../utils/uuid';
 import { closeBrunoEditorsUnder, closeTabsUnder, moveWithEditors, writeThroughEditor } from '../utils/editor';
-import { basename, dirname, doesItExist, getNextSequenceNumber, isInside, isSameDir, readText, writeText, META_FILES } from '../utils/file';
+import { basename, dirname, doesItExist, getNextSequenceNumber, isInside, isSameDir, readText, writeText } from '../utils/file';
 import { posixifyPath } from '../utils/filesystem';
 import type { ImportFile } from '../utils/import';
 import { convertToBruno, getImportedCollectionName, isUnbundledCollectionRoot, readImportFile, writeCollection, IMPORT_SOURCE_LABELS } from '../utils/import';
@@ -290,7 +290,7 @@ function getRequestTemplateFromCurl(command: string, name: string, seq: number):
       ...curl.request,
       // The parser's body is the webview's shape, which the filestore writes as is.
       body: curl.request.body as HttpRequestBody,
-      auth: (curl.request.auth as HttpRequest['auth']) ?? template.request.auth
+      auth: (curl.request.auth as HttpRequest['auth']) ?? template.request.auth ?? null
     }
   };
 }
@@ -302,7 +302,7 @@ async function promptCurlCommand(): Promise<string | undefined> {
   const command = await vscode.window.showInputBox({
     prompt: 'cURL command',
     placeHolder: "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{}'",
-    value: isCurlCommand(clipboard) ? clipboard : undefined,
+    value: isCurlCommand(clipboard) ? clipboard : '',
     ignoreFocusOut: true,
     validateInput: (value) => getRequestFromCurlCommand(normalizeCurlCommand(value)) ? undefined : 'Not a cURL command with a URL Bruno can read'
   });
@@ -563,7 +563,7 @@ function handleSearch(provider: NativeSidebarViewProvider, treeView: vscode.Tree
 /** Set the filter and say so above the tree, so that the users can see what filter is applied */
 function applyFilter(provider: NativeSidebarViewProvider, treeView: vscode.TreeView<Entity>, text: string): void {
   provider.filter = text;
-  treeView.message = provider.filter ? `Showing requests matching "${provider.filter}"` : undefined;
+  treeView.message = provider.filter ? `Showing requests matching "${provider.filter}"` : '';
 }
 
 /**
@@ -750,6 +750,10 @@ async function handleImportCollection(
         try {
           if (isZipCandidate(candidate)) {
             dirs.push(await writeCollectionZip(candidate.zip, location));
+            continue;
+          }
+          // Picked above whenever a candidate is not a zip.
+          if (!format) {
             continue;
           }
 
@@ -945,7 +949,7 @@ async function pickCollectionLocation(
     canSelectMany: false,
     openLabel: 'Create Here',
     title,
-    defaultUri
+    ...(defaultUri && { defaultUri })
   }) ?? [];
   if (!location) {
     return undefined;
@@ -1042,13 +1046,14 @@ async function handleOpenCollection(
   treeView: vscode.TreeView<Entity>,
   openedCollections: OpenedCollections
 ): Promise<void> {
+  const defaultUri = vscode.workspace.workspaceFolders?.[0]?.uri;
   const pickedCollections = await vscode.window.showOpenDialog({
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: true,
     openLabel: 'Open Collection(s)',
     title: 'Open Bruno Collection(s)',
-    defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri
+    ...(defaultUri && { defaultUri })
   });
 
   if (!pickedCollections?.length) {
@@ -1165,9 +1170,13 @@ async function handleNewRequest(item: Entity | undefined, getTarget: GetTargetFn
     return;
   }
 
-  const curlCommand = requestType.value === 'curl' ? await promptCurlCommand() : undefined;
-  if (requestType.value === 'curl' && !curlCommand) {
-    return;
+  let curlCommand = '';
+  if (requestType.value === 'curl') {
+    const command = await promptCurlCommand();
+    if (!command) {
+      return;
+    }
+    curlCommand = command;
   }
 
   const name = await vscode.window.showInputBox({ prompt: 'Request name', validateInput: validateItemName });
@@ -1271,7 +1280,11 @@ async function openSettingsFile(entity: Entity): Promise<void> {
     // A YAML collection keeps its settings in the opencollection file that identified it, .yml or .yaml.
     // A BRU one keeps them in collection.bru, which it has only once something was set.
     if (format === 'yml') {
-      file = await findCollectionConfig(entity.uri);
+      const config = await findCollectionConfig(entity.uri);
+      if (!config) {
+        throw new Error(`"${entity.label}" has no opencollection.yml or opencollection.yaml`);
+      }
+      file = config;
     } else {
       file = vscode.Uri.joinPath(entity.uri, 'collection.bru');
 

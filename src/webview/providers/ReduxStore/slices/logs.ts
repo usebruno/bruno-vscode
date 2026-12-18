@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 
-type LogType = 'info' | 'warn' | 'error' | 'debug' | 'log';
+export type LogType = 'info' | 'warn' | 'error' | 'debug' | 'log';
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD' | 'OPTIONS';
 type LogTab = 'console' | 'network' | 'debug';
 
@@ -15,10 +15,10 @@ interface LogEntry {
 interface DebugError {
   id: number;
   message: string;
-  stack?: string;
-  filename?: string;
-  lineno?: number;
-  colno?: number;
+  stack?: string | undefined;
+  filename?: string | undefined;
+  lineno?: number | undefined;
+  colno?: number | undefined;
   args: unknown[];
   timestamp: string;
 }

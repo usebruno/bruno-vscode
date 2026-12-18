@@ -1,4 +1,3 @@
-import React from 'react';
 import InfoTip from 'components/InfoTip';
 import StyledWrapper from './StyledWrapper';
 import { IconEye, IconEyeOff } from '@tabler/icons';
@@ -9,10 +8,6 @@ import { saveCollectionSettings } from 'providers/ReduxStore/slices/collections/
 import { get } from 'lodash';
 import toast from 'react-hot-toast';
 import Button from 'ui/Button';
-
-interface ProxySettingsProps {
-  collection: React.ReactNode;
-}
 
 const ProxySettings = ({
   collection

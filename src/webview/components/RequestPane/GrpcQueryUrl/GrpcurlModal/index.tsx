@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useTheme } from 'providers/Theme';
 import { IconCheck, IconCopy } from '@tabler/icons';
@@ -7,13 +7,6 @@ import get from 'lodash/get';
 import Modal from 'components/Modal/index';
 import CodeEditor from 'components/CodeEditor';
 import Button from 'ui/Button';
-
-interface GrpcurlModalProps {
-  isOpen?: boolean;
-  onClose?: (...args: unknown[]) => void;
-  command?: React.ReactNode;
-}
-
 
 const GrpcurlModal = ({
   isOpen,

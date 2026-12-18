@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import { useState } from 'react';
 import CodeEditor from 'components/CodeEditor/index';
 import { get } from 'lodash';
 import find from 'lodash/find';
@@ -6,7 +6,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { updateResponsePaneScrollPosition } from 'providers/ReduxStore/slices/tabs';
 import { sendRequest, saveRequest } from 'providers/ReduxStore/slices/collections/actions';
 import { Document, Page } from 'react-pdf';
-import 'pdfjs-dist/build/pdf.worker';
+import 'pdfjs-dist/build/pdf.worker.mjs';
 import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
 import 'react-pdf/dist/esm/Page/TextLayer.css';
 import { GlobalWorkerOptions } from 'pdfjs-dist';
@@ -16,21 +16,6 @@ import TextPreview from './TextPreview';
 import HtmlPreview from './HtmlPreview';
 import VideoPreview from './VideoPreview';
 import JsonPreview from './JsonPreview';
-
-interface QueryResultPreviewProps {
-  selectedTab?: unknown;
-  data?: unknown[];
-  dataBuffer?: unknown[];
-  formattedData?: unknown[];
-  item: unknown;
-  contentType?: React.ReactNode;
-  collection?: React.ReactNode;
-  codeMirrorMode?: React.ReactNode;
-  previewMode?: unknown;
-  disableRunEventListener?: boolean;
-  displayedTheme?: boolean;
-  numPages?: React.ReactNode;
-}
 
 const QueryResultPreview = ({
   selectedTab,
@@ -113,7 +98,7 @@ const QueryResultPreview = ({
       return (
         <div className="preview-pdf" style={{ height: '100%', overflow: 'auto', maxHeight: 'calc(100vh - 220px)' }}>
           <Document file={`data:application/pdf;base64,${dataBuffer}`} onLoadSuccess={onDocumentLoadSuccess}>
-            {Array.from(new Array(numPages), (el, index) => (
+            {Array.from(new Array(numPages), (_el, index) => (
               <Page key={`page_${index + 1}`} pageNumber={index + 1} renderAnnotationLayer={false} />
             ))}
           </Document>

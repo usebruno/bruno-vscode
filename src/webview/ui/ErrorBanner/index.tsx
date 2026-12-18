@@ -1,13 +1,5 @@
-import React from 'react';
 import { IconX } from '@tabler/icons';
 import StyledWrapper from './StyledWrapper';
-
-interface ErrorBannerProps {
-  errors: unknown[];
-  onClose?: (...args: unknown[]) => void;
-  className?: string;
-}
-
 
 const ErrorBanner = ({
   errors,

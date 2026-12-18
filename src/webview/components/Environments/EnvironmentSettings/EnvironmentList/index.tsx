@@ -342,6 +342,10 @@ const EnvironmentList = ({
   };
 
   const handleSaveRename = () => {
+    if (!renamingEnvUid) {
+      return;
+    }
+
     const error = validateEnvironmentName(newEnvName, renamingEnvUid);
     if (error) {
       setEnvNameError(error);

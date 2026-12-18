@@ -6,12 +6,10 @@
  */
 
 import React from 'react';
-import isEqual from 'lodash/isEqual';
 import MD from 'markdown-it';
 import { format } from 'prettier/standalone';
 import * as prettierPluginGraphql from 'prettier/plugins/graphql';
 import { getAllVariables } from 'utils/collections';
-import { defineCodeMirrorBrunoVariablesMode } from 'utils/common/codemirror';
 import toast from 'react-hot-toast';
 import StyledWrapper from './StyledWrapper';
 import { IconWand } from '@tabler/icons';
@@ -46,8 +44,8 @@ interface QueryEditorProps {
   onPrettifyQuery?: () => void;
   onMergeQuery?: () => void;
   onHintInformationRender?: (element: HTMLElement) => void;
-  font?: string;
-  fontSize?: number;
+  font?: string | undefined;
+  fontSize?: number | undefined;
 }
 
 interface QueryEditorState {}
@@ -56,7 +54,7 @@ export default class QueryEditor extends React.Component<QueryEditorProps, Query
   _node: any;
   cachedValue: any;
   editor: any;
-  ignoreChangeEvent: boolean;
+  ignoreChangeEvent = false;
   variables: Record<string, unknown>;
   constructor(props: QueryEditorProps) {
     super(props);

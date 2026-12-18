@@ -1,15 +1,6 @@
-import React from 'react';
 import { Checkbox, Inner, Label, Switch, SwitchButton } from './StyledWrapper';
 
 type SwitchSize = '2xs' | 'xs' | 's' | 'm' | 'l' | 'xl' | '2xl';
-
-interface ToggleSwitchProps {
-  isOn?: boolean;
-  handleToggle?: React.ReactNode;
-  size?: SwitchSize;
-  activeColor?: boolean;
-}
-
 
 const ToggleSwitch = ({
   isOn,

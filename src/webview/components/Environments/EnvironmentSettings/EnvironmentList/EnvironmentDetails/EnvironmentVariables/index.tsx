@@ -21,14 +21,6 @@ import SensitiveFieldWarning from 'components/SensitiveFieldWarning';
 import VariableNameError from 'components/Environments/Common/VariableNameError';
 import { sensitiveFields } from './constants';
 
-interface EnvironmentVariablesProps {
-  environment: unknown;
-  setIsModified?: boolean;
-  collection?: unknown;
-  name?: React.ReactNode;
-  index?: number;
-}
-
 const EnvironmentVariables = ({
   environment,
   setIsModified,
@@ -63,7 +55,7 @@ const EnvironmentVariables = ({
     if (!nonSecretVars.length) {
       return result;
     }
-    const varNames = new Set(nonSecretVars.map((v: any) => v.name));
+    const varNames = new Set<string>(nonSecretVars.map((v: any) => v.name));
 
     const checkSensitiveField = (obj: any, fieldPath: any) => {
       const value = get(obj, fieldPath);

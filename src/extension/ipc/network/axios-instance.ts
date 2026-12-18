@@ -18,7 +18,6 @@ import { createConnectionLoggingTransport, sslValidationMessage } from './connec
 import type { CACertificatesCount, CertsAndProxyConfigResult } from './cert-utils';
 
 // Import digest auth helper using require due to type declaration issues in @usebruno/requests
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { addDigestInterceptor, handleNtlmRedirect } = require('@usebruno/requests') as {
   addDigestInterceptor: (axiosInstance: AxiosInstance, request: { digestConfig: { username?: string; password?: string } }) => void;
   handleNtlmRedirect: (requestConfig: AxiosRequestConfig, fromUrl: string, redirectUrl: string, forwardAuthorizationHeader: boolean) => void;
@@ -78,27 +77,27 @@ interface AxiosInstanceOptions {
   httpsAgentOptions?: https.AgentOptions;
   proxyMode?: 'off' | 'on' | 'system';
   proxyConfig?: {
-    protocol?: string;
-    hostname?: string;
-    port?: number;
+    protocol?: string | undefined;
+    hostname?: string | undefined;
+    port?: number | undefined;
     auth?: {
-      username?: string;
-      password?: string;
-    };
-  };
+      username?: string | undefined;
+      password?: string | undefined;
+    } | undefined;
+  } | undefined;
   requestMaxRedirects?: number;
   digestConfig?: {
     username?: string;
     password?: string;
-  };
+  } | undefined;
   ntlmConfig?: {
     username: string;
     password: string;
     domain?: string;
-  };
-  collectionPath?: string;
-  disableCookies?: boolean;
-  timeline?: NetworkLogEntry[];
+  } | undefined;
+  collectionPath?: string | undefined;
+  disableCookies?: boolean | undefined;
+  timeline?: NetworkLogEntry[] | undefined;
 }
 
 const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance => {
@@ -167,12 +166,14 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
     config.proxy = {
       protocol: proxyConfig.protocol || 'http',
       host: proxyConfig.hostname || 'localhost',
-      port: proxyConfig.port || 8080,
-      auth: proxyConfig.auth ? {
+      port: proxyConfig.port || 8080
+    };
+    if (proxyConfig.auth) {
+      config.proxy.auth = {
         username: proxyConfig.auth.username || '',
         password: proxyConfig.auth.password || ''
-      } : undefined
-    };
+      };
+    }
   } else if (proxyMode === 'system') {
     delete config.proxy;
   }

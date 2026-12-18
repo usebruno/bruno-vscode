@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { find, filter, each, cloneDeep, get, set, map, concat } from 'lodash';
+import { find, filter, cloneDeep, get, set, map } from 'lodash';
 import mime from 'mime-types';
 import path from 'path';
 import {
@@ -30,7 +30,7 @@ import { splitOnFirst, parsePathParams } from 'utils/url';
 import { parseQueryParams, getDataTypeFromValue } from '@usebruno/common/utils';
 // @ts-expect-error - @usebruno/common/utils may not export buildQueryString in types
 import { buildQueryString as stringifyQueryParams } from '@usebruno/common/utils';
-import type { AppCollection, AppItem, UID, KeyValue, DraftRequestBody, HttpRequestParam, ResponseState, Auth, AuthMode, OAuth2CredentialEntry, TimelineEntry } from '@bruno-types';
+import type { AppCollection, AppItem, UID, KeyValue, DraftRequestBody, Auth, AuthMode, OAuth2CredentialEntry, TimelineEntry, ItemDraft, CollectionDraft } from '@bruno-types';
 import type {
   CollectionUidPayload,
   ItemUidPayload,
@@ -53,22 +53,17 @@ import type {
   ScriptEnvironmentUpdateEventPayload,
   ProcessEnvUpdateEventPayload,
   SetDotEnvVariablesPayload,
-  RequestCancelledPayload,
   ResponseReceivedPayload,
   ResponseClearedPayload,
   ClearTimelinePayload,
   ClearRequestTimelinePayload,
   SetEnvironmentsDraftPayload,
   ClearEnvironmentsDraftPayload,
-  NewEphemeralHttpRequestPayload,
   RequestUrlChangedPayload,
   UpdateItemSettingsPayload,
   UpdateAuthPayload,
-  AddQueryParamPayload,
   SetQueryParamsPayload,
   MoveQueryParamPayload,
-  UpdateQueryParamPayload,
-  DeleteQueryParamPayload,
   UpdatePathParamPayload,
   AddRequestHeaderPayload,
   UpdateRequestHeaderPayload,
@@ -80,12 +75,6 @@ import type {
   UpdateRequestGraphqlQueryPayload,
   UpdateRequestGraphqlVariablesPayload,
   UpdateRequestMethodPayload,
-  AddFormUrlEncodedParamPayload,
-  UpdateFormUrlEncodedParamPayload,
-  DeleteFormUrlEncodedParamPayload,
-  AddMultipartFormParamPayload,
-  UpdateMultipartFormParamPayload,
-  DeleteMultipartFormParamPayload,
   UpdateRequestScriptPayload,
   AddRequestVarPayload,
   UpdateRequestVarPayload,
@@ -141,7 +130,6 @@ import type {
   SetMultipartFormParamsPayload,
   MoveMultipartFormParamPayload,
   UpdateRunnerTagsPayload,
-  ToggleRunnerTagsPayload,
   ToggleCollectionPayload,
   ToggleCollectionItemPayload,
   RunGrpcRequestEventPayload,
@@ -149,7 +137,7 @@ import type {
   WsResponseReceivedPayload
 } from './types';
 
-interface CollectionsState {
+export interface CollectionsState {
   collections: AppCollection[];
   collectionSortOrder: 'default' | 'alphabetical' | 'reverseAlphabetical';
   activeConnections: Array<{
@@ -189,10 +177,6 @@ const initialState: CollectionsState = {
   activeConnections: []
 };
 
-const getRequestFromItem = (item: AppItem) => {
-  return item.draft?.request || item.request;
-};
-
 const pushTimelineEntry = (collection: AppCollection, entry: Omit<TimelineEntry, 'id' | 'collectionUid'>) => {
   if (!collection.timeline) {
     collection.timeline = [];
@@ -223,14 +207,14 @@ const pushStreamingTimelineEntry = (
   });
 };
 
-const ensureDraft = (item: AppItem) => {
+const ensureDraft = (item: AppItem): ItemDraft => {
   if (!item.draft) {
     item.draft = cloneDeep(item);
   }
   return item.draft;
 };
 
-const ensureCollectionRootDraft = (collection: AppCollection) => {
+const ensureCollectionRootDraft = (collection: AppCollection): CollectionDraft => {
   if (!collection.draft) {
     collection.draft = {
       root: cloneDeep(collection.root),
@@ -246,7 +230,7 @@ const ensureCollectionRootDraft = (collection: AppCollection) => {
   return collection.draft;
 };
 
-const getItemSeq = (data: any, fallback?: number): number => {
+const getItemSeq = (data: any, fallback?: number | null): number => {
   const seq = data?.seq ?? (data as any)?.meta?.seq;
   const num = typeof seq === 'number' ? seq : Number(seq);
   return Number.isFinite(num) && num >= 1 ? num : (fallback ?? 1);
@@ -276,7 +260,7 @@ const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEven
   item.error = error;
 };
 
-const ensureFolderRootDraft = (item: AppItem) => {
+const ensureFolderRootDraft = (item: AppItem): ItemDraft => {
   if (!item.draft) {
     item.draft = {
       root: cloneDeep(item.root)
@@ -607,7 +591,7 @@ export const collectionsSlice = createSlice({
             }
 
             const disabledQueryParams = filter(httpRequest.params, (p) => !p.enabled && p.type === 'query');
-            let enabledQueryParams = filter(httpRequest.params, (p) => p.enabled && p.type === 'query');
+            let enabledQueryParams = filter(httpRequest.params, (p) => !!p.enabled && p.type === 'query');
             let oldPathParams = filter(httpRequest.params, (p) => p.type === 'path');
             let newPathParams: ParamType[] = [];
 
@@ -667,7 +651,7 @@ export const collectionsSlice = createSlice({
           const draft = ensureDraft(item);
           if (draft.request) {
             (draft.request as { method?: string }).method = method;
-            (draft.request as { methodType?: string }).methodType = methodType;
+            (draft.request as { methodType?: string | undefined }).methodType = methodType;
           }
         }
       }
@@ -811,7 +795,7 @@ export const collectionsSlice = createSlice({
           if (draft.request?.headers) {
             const reorderedHeaders = updateReorderedItem.map(uid =>
               draft.request!.headers!.find((h: KeyValue) => h.uid === uid)
-            ).filter(Boolean);
+            ).filter((entry) => entry !== undefined);
             draft.request.headers = reorderedHeaders;
           }
         }
@@ -1030,7 +1014,7 @@ export const collectionsSlice = createSlice({
           if (draft.request?.assertions) {
             const reordered = updateReorderedItem.map(uid =>
               draft.request!.assertions!.find((a: { uid: UID }) => a.uid === uid)
-            ).filter(Boolean);
+            ).filter((entry) => entry !== undefined);
             draft.request.assertions = reordered;
           }
         }
@@ -1143,7 +1127,7 @@ export const collectionsSlice = createSlice({
                 local,
                 dataType
               }))
-            } as typeof draft.request.vars;
+            } as NonNullable<typeof draft.request.vars>;
           }
         }
       }
@@ -1158,9 +1142,12 @@ export const collectionsSlice = createSlice({
           const draft = ensureDraft(item);
           if (draft.request?.vars) {
             const varArray = varType === 'req' ? draft.request.vars.req : draft.request.vars.res;
+            if (!varArray) {
+              return;
+            }
             const reordered = updateReorderedItem.map(uid =>
               varArray.find((v: { uid: UID }) => v.uid === uid)
-            ).filter(Boolean);
+            ).filter((entry) => entry !== undefined);
             if (varType === 'req') {
               draft.request.vars.req = reordered;
             } else {
@@ -1639,7 +1626,9 @@ export const collectionsSlice = createSlice({
       const isFolderRoot = meta.folderRoot ? true : false;
       const collection = findCollectionByUid(state.collections, meta.collectionUid);
 
-      if (!collection) return;
+      if (!collection?.pathname) {
+        return;
+      }
 
       if (isCollectionRoot) {
         collection.root = data as any;
@@ -1762,7 +1751,9 @@ export const collectionsSlice = createSlice({
       if (!Array.isArray(payloads) || payloads.length === 0) return;
 
       const collection = findCollectionByUid(state.collections, payloads[0].meta.collectionUid);
-      if (!collection) return;
+      if (!collection?.pathname) {
+        return;
+      }
 
       for (const payload of payloads) {
         const { meta, data, partial, loading, size, error } = payload;
@@ -1951,7 +1942,9 @@ export const collectionsSlice = createSlice({
       const { meta } = action.payload;
       const collection = findCollectionByUid(state.collections, meta.collectionUid);
 
-      if (!collection) return;
+      if (!collection?.pathname) {
+        return;
+      }
 
       const subDirectories = getSubdirectoriesFromRoot(collection.pathname, meta.pathname);
       let currentPath = collection.pathname;
@@ -2098,7 +2091,7 @@ export const collectionsSlice = createSlice({
             const dataType = getDataTypeFromValue(value);
             const existing = environment.variables.find((v) => v.name === name && v.enabled);
             if (existing) {
-              existing.value = value as typeof existing.value;
+              existing.value = value as Exclude<typeof existing.value, undefined>;
               if (dataType === 'string') {
                 delete existing.dataType;
               } else {
@@ -2117,7 +2110,7 @@ export const collectionsSlice = createSlice({
             }
           });
           environment.variables = environment.variables.filter(
-            (v) => !v.enabled || Object.prototype.hasOwnProperty.call(envVariables, v.name)
+            (v) => !v.enabled || (v.name != null && Object.prototype.hasOwnProperty.call(envVariables, v.name))
           );
         }
       }
@@ -2653,7 +2646,7 @@ export const collectionsSlice = createSlice({
       );
 
       // Add the new credential
-      filtered.push({ collectionUid, folderUid: folderUid || null, itemUid: itemUid || null, url, credentials, credentialsId, debugInfo });
+      filtered.push({ collectionUid, folderUid: folderUid || null, itemUid: itemUid || null, url, credentials, credentialsId, ...(debugInfo && { debugInfo }) });
       collection.oauth2Credentials = filtered;
 
       if (!debugInfo?.data?.length) {
@@ -2702,7 +2695,7 @@ export const collectionsSlice = createSlice({
           existingEnv.name = environment.name;
           // Cast variables since KeyValue type from save payload should include type field at runtime
           existingEnv.variables = environment.variables as typeof existingEnv.variables;
-          (existingEnv as { color?: string }).color = (environment as { color?: string }).color;
+          (existingEnv as { color?: string | undefined }).color = (environment as { color?: string }).color;
 
           // Apply temporary (ephemeral) values only to variables that exist in the file
           prevEphemerals.forEach((ev: any) => {
@@ -2716,7 +2709,7 @@ export const collectionsSlice = createSlice({
             }
           });
         } else {
-          collection.environments.push(environment as AppCollection['environments'][number]);
+          collection.environments.push(environment as NonNullable<AppCollection['environments']>[number]);
           collection.environments.sort((a, b) => a.name.localeCompare(b.name));
 
           // Handle newly created environment selection
@@ -2968,6 +2961,9 @@ export const collectionsSlice = createSlice({
           if (!item.draft) {
             item.draft = cloneDeep(item);
           }
+          if (!item.draft.request) {
+            return;
+          }
           if (!item.draft.request.body) {
             item.draft.request.body = {};
           }
@@ -2993,6 +2989,10 @@ export const collectionsSlice = createSlice({
         if (item && item.type === 'http-request') {
           if (!item.draft) {
             item.draft = cloneDeep(item);
+          }
+
+          if (!item.draft.request) {
+            return;
           }
 
           const body = item.draft.request.body as DraftRequestBody;
@@ -3025,6 +3025,10 @@ export const collectionsSlice = createSlice({
             item.draft = cloneDeep(item);
           }
 
+          if (!item.draft.request) {
+            return;
+          }
+
           const body = item.draft.request.body as DraftRequestBody;
           body.file = filter(
             body.file as Array<{ uid: UID }>,
@@ -3050,6 +3054,10 @@ export const collectionsSlice = createSlice({
       if (!item.draft) {
         item.draft = cloneDeep(item);
       }
+      if (!item.draft.request) {
+        return;
+      }
+
       const body = item.draft.request.body as DraftRequestBody;
       body.formUrlEncoded = map(params, ({ uid, name = '', value = '', description = '', enabled = true }) => ({
         uid: uid || uuid(),
@@ -3072,12 +3080,16 @@ export const collectionsSlice = createSlice({
           }
 
           const { updateReorderedItem } = action.payload;
+          if (!item.draft.request) {
+            return;
+          }
+
           const body = item.draft.request.body as DraftRequestBody;
           const formParams = body.formUrlEncoded as Array<{ uid: UID }>;
 
           body.formUrlEncoded = updateReorderedItem.map((uid: UID) => {
             return formParams.find((param) => param.uid === uid);
-          });
+          }).filter((param) => param !== undefined);
         }
       }
     },
@@ -3093,6 +3105,10 @@ export const collectionsSlice = createSlice({
       if (!item.draft) {
         item.draft = cloneDeep(item);
       }
+      if (!item.draft.request) {
+        return;
+      }
+
       const body = item.draft.request.body as DraftRequestBody;
       body.multipartForm = map(params, ({ uid, name = '', value = '', contentType = '', type = 'text', enabled = true }) => ({
         uid: uid || uuid(),
@@ -3116,6 +3132,10 @@ export const collectionsSlice = createSlice({
           }
 
           const { updateReorderedItem } = action.payload;
+          if (!item.draft.request) {
+            return;
+          }
+
           const body = item.draft.request.body as DraftRequestBody;
           const formParams = body.multipartForm as Array<{ uid: UID }>;
 
@@ -3190,7 +3210,7 @@ export const collectionsSlice = createSlice({
           // Reorder only query params based on updateReorderedItem
           const reorderedQueryParams = updateReorderedItem.map((uid: UID) => {
             return queryParams.find((param) => param.uid === uid);
-          });
+          }).filter((param) => param !== undefined);
           draftRequest.params = [...reorderedQueryParams, ...pathParams];
 
           const parts = splitOnFirst(draftRequest.url || '', '?');

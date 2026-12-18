@@ -90,14 +90,14 @@ const processArgument = (arg: any, currentState: any, request: any) => {
 const handleFlag = (arg: any, request: any) => {
   for (const [category, flags] of Object.entries(FLAG_CATEGORIES)) {
     if (flags.includes(arg)) {
-      return handleFlagCategory(category, arg, request);
+      return handleFlagCategory(category, request);
     }
   }
 
   return null;
 };
 
-const handleFlagCategory = (category: any, arg: any, request: any) => {
+const handleFlagCategory = (category: any, request: any) => {
   switch (category) {
     case 'user-agent':
     case 'header':
@@ -430,7 +430,7 @@ const cleanRequest = (request: any) => {
  * Handles escape sequences, line continuations, and method concatenation
  */
 const cleanCurlCommand = (curlCommand: any) => {
-  curlCommand = curlCommand.replace(/\$('.*')/g, (match: any, group: any) => group);
+  curlCommand = curlCommand.replace(/\$('.*')/g, (_match: any, group: any) => group);
   curlCommand = curlCommand.replace(/\\'(?!')/g, '\'\\\'\'');
   // Fix concatenated HTTP methods
   curlCommand = fixConcatenatedMethods(curlCommand);

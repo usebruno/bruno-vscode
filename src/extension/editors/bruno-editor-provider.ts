@@ -45,7 +45,7 @@ interface CollectionLoadParams {
 
 interface ScriptErrorFocus {
   scriptPhase: string;
-  line?: number;
+  line?: number | undefined;
 }
 
 const pendingVariablesModeRequests = new Map<string, { collectionRoot: string }>();
@@ -145,22 +145,17 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
 
     const collectionRoot = findCollectionRoot(filePath);
 
-    // The sidebar item this editor represents, so the sidebar can highlight it
-    // (collection.bru → collection, folder.bru → folder, otherwise the request).
+    // A request editor's tab title follows the request name; collection.bru and folder.bru keep theirs.
     // Reuses the collection-watcher detection helpers, which apply the
     // collection-root check and collection-format awareness, so the editor and
     // the watcher agree on what a given file represents.
-    let activeItemUid: string;
     let titleSubscription: vscode.Disposable | undefined;
-    if (collectionRoot && isCollectionRootFile(filePath, collectionRoot)) {
-      activeItemUid = generateUidBasedOnHash(collectionRoot);
-    } else if (collectionRoot && isFolderRootFile(filePath, collectionRoot)) {
-      activeItemUid = generateUidBasedOnHash(path.dirname(filePath));
-    } else {
-      activeItemUid = generateUidBasedOnHash(filePath);
-      if (collectionRoot) {
-        titleSubscription = syncTabTitleWithRequestName(webviewPanel, document, collectionRoot);
-      }
+    if (
+      collectionRoot
+      && !isCollectionRootFile(filePath, collectionRoot)
+      && !isFolderRootFile(filePath, collectionRoot)
+    ) {
+      titleSubscription = syncTabTitleWithRequestName(webviewPanel, document, collectionRoot);
     }
 
     stateManager.setActiveEditorWebview(webviewPanel.webview);

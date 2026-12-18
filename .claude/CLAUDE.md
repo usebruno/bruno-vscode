@@ -25,7 +25,7 @@ what to flag: `.claude/rules/extension-host.md`, `.claude/rules/webview.md` and
 ```bash
 npm run build            # extension (esbuild) + webview (rsbuild: the full app and the light screens) into dist/
 npm run dev              # both in watch mode (POSIX shells; on Windows run dev:extension, dev:webview:app and dev:webview:screens in separate terminals); then F5 "Run Bruno Extension"
-npm run typecheck        # tsc for src/ and for tests/e2e (CI runs this)
+npm run typecheck        # tsc for the root (shared code, tooling), src/extension (no DOM), src/webview and tests/e2e configs (CI runs this)
 npm run test             # vitest unit tests, src/**/*.{spec,test}.ts (CI runs this)
 npm run test:e2e -- tests/e2e/sidebar/sidebar-actions.test.ts   # one Playwright spec
 npm run package          # .vsix via vsce (CI runs this)
@@ -34,8 +34,8 @@ npm run package          # .vsix via vsce (CI runs this)
 Node 22, `npm ci`. The e2e tests load `dist/`, so rebuild before running them. **Never run the
 whole e2e suite locally** (one VS Code window per worker, fifty-odd specs) and CI does not run it
 either: run the spec you touched and the specs that share the code you changed, and say which ran.
-There is no ESLint or Prettier config (`npm run lint` matches no files), so mechanical style is
-read by hand against `CODING_STANDARDS.md`: match the surrounding file.
+There is no linter or formatter, so mechanical style is read by hand against `CODING_STANDARDS.md`:
+match the surrounding file.
 
 ## Key architecture
 

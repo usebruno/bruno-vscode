@@ -72,8 +72,8 @@ export interface ThemeInput {
   bg: string;
   border: string;
   focusBorder: string;
-  placeholder?: ThemeInputPlaceholder;
-  [key: string]: string | ThemeInputPlaceholder | undefined;
+  placeholder: ThemeInputPlaceholder;
+  [key: string]: string | ThemeInputPlaceholder;
 }
 
 export interface ThemeDropdown {

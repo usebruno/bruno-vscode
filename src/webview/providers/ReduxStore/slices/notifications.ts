@@ -4,17 +4,18 @@ import { getAppInstallDate } from 'utils/common/platform';
 import semver from 'semver';
 import type { AppDispatch } from '../index';
 
-interface Notification {
+export interface Notification {
   id: string;
   date: string;
   title?: string;
   message?: string;
+  description?: string;
   minVersion?: string;
   maxVersion?: string;
   read?: boolean;
 }
 
-interface NotificationsState {
+export interface NotificationsState {
   loading: boolean;
   notifications: Notification[];
   readNotificationIds: string[];
@@ -136,8 +137,8 @@ export const fetchNotifications = ({ currentVersion }: { currentVersion: string 
     }
 
     ipcRenderer
-      .invoke('renderer:fetch-notifications')
-      .then((notifications: Notification[] | null) => {
+      .invoke<Notification[] | null>('renderer:fetch-notifications')
+      .then((notifications) => {
         const filteredNotifications = filterNotificationsByVersion(notifications, currentVersion);
         dispatch(setNotifications({ notifications: filteredNotifications }));
         dispatch(setFetchingStatus({ fetching: false }));

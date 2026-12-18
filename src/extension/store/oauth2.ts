@@ -12,7 +12,7 @@ interface Credential {
 interface OAuth2DataForCollection {
   collectionUid: string;
   sessionId?: string;
-  credentials?: Credential[];
+  credentials?: Credential[] | undefined;
 }
 
 let extensionContext: vscode.ExtensionContext | null = null;
@@ -43,7 +43,7 @@ class Oauth2Store {
     return oauth2Data;
   }
 
-  getOauth2DataOfCollection({ collectionUid }: { collectionUid: string; url?: string }): OAuth2DataForCollection {
+  getOauth2DataOfCollection({ collectionUid }: { collectionUid: string; url?: string | undefined }): OAuth2DataForCollection {
     const oauth2Data = this.getAllOauth2Data();
     let oauth2DataForCollection = oauth2Data.find((d) => d?.collectionUid === collectionUid);
 
@@ -57,14 +57,14 @@ class Oauth2Store {
     return oauth2DataForCollection;
   }
 
-  updateOauth2DataOfCollection({ collectionUid, data }: { collectionUid: string; url?: string; data: OAuth2DataForCollection }): void {
+  updateOauth2DataOfCollection({ collectionUid, data }: { collectionUid: string; url?: string | undefined; data: OAuth2DataForCollection }): void {
     const oauth2Data = this.getAllOauth2Data();
     const updatedOauth2Data = oauth2Data.filter((d) => d.collectionUid !== collectionUid);
     updatedOauth2Data.push({ ...data });
     this.setInStorage('oauth2.collections', updatedOauth2Data);
   }
 
-  createNewOauth2SessionIdForCollection({ collectionUid, url }: { collectionUid: string; url?: string }): OAuth2DataForCollection {
+  createNewOauth2SessionIdForCollection({ collectionUid, url }: { collectionUid: string; url?: string | undefined }): OAuth2DataForCollection {
     const oauth2DataForCollection = this.getOauth2DataOfCollection({ collectionUid, url });
     const newSessionId = uuid();
     const newOauth2DataForCollection: OAuth2DataForCollection = {
@@ -75,7 +75,7 @@ class Oauth2Store {
     return newOauth2DataForCollection;
   }
 
-  getSessionIdOfCollection({ collectionUid, url }: { collectionUid: string; url?: string }): string | undefined {
+  getSessionIdOfCollection({ collectionUid, url }: { collectionUid: string; url?: string | undefined }): string | undefined {
     try {
       const oauth2DataForCollection = this.getOauth2DataOfCollection({ collectionUid, url });
 
@@ -91,7 +91,7 @@ class Oauth2Store {
     }
   }
 
-  clearSessionIdOfCollection({ collectionUid, url }: { collectionUid: string; url?: string }): void {
+  clearSessionIdOfCollection({ collectionUid, url }: { collectionUid: string; url?: string | undefined }): void {
     try {
       const oauth2Data = this.getAllOauth2Data();
       const oauth2DataForCollection = this.getOauth2DataOfCollection({ collectionUid, url });
@@ -150,7 +150,7 @@ class Oauth2Store {
   }
 
   /** Without a url, clears every entry for the credentialsId (bru.resetOauth2Credential). */
-  clearCredentialsForCollection({ collectionUid, url, credentialsId }: { collectionUid: string; url?: string; credentialsId: string }): OAuth2DataForCollection | undefined {
+  clearCredentialsForCollection({ collectionUid, url, credentialsId }: { collectionUid: string; url?: string | undefined; credentialsId: string }): OAuth2DataForCollection | undefined {
     try {
       const oauth2DataForCollection = this.getOauth2DataOfCollection({ collectionUid, url });
       const filteredCredentials = oauth2DataForCollection?.credentials?.filter(

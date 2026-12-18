@@ -1,16 +1,6 @@
-import React from 'react';
 import { IconAlertTriangle } from '@tabler/icons';
 import Modal from 'components/Modal';
 import Button from 'ui/Button';
-
-interface ConfirmRequestCloseProps {
-  item: unknown;
-  example: unknown;
-  onCancel?: (...args: unknown[]) => void;
-  onCloseWithoutSave?: (...args: unknown[]) => void;
-  onSaveAndClose?: (...args: unknown[]) => void;
-}
-
 
 const ConfirmRequestClose = ({
   item,

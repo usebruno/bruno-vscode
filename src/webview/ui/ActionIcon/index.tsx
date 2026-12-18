@@ -1,20 +1,4 @@
-import React from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface ActionIconProps {
-  children?: React.ReactNode;
-  variant?: React.ReactNode;
-  size?: number;
-  disabled?: boolean;
-  className?: string;
-  component?: (...args: unknown[]) => unknown;
-  label?: (...args: unknown[]) => unknown;
-  'aria-label'?: unknown;
-  colorOnHover?: React.ReactNode;
-  color?: (...args: unknown[]) => unknown;
-  style?: React.CSSProperties;
-  rest?: unknown;
-}
 
 /**
  * ActionIcon - A reusable icon button component

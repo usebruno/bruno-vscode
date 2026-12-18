@@ -1,11 +1,5 @@
-import React from 'react';
 import ReactJson from 'react-json-view';
 import ErrorBanner from 'ui/ErrorBanner';
-
-interface JsonPreviewProps {
-  data?: unknown[];
-  displayedTheme?: boolean;
-}
 
 const JsonPreview = ({
   data,

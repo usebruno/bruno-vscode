@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import logsStore, { LogEntry } from '../store/logs';
+import logsStore from '../store/logs';
 
 export class LogsViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'bruno.logsView';

@@ -1,4 +1,3 @@
-import React from 'react';
 import get from 'lodash/get';
 import { useDispatch, useSelector } from 'react-redux';
 import CodeEditor from 'components/CodeEditor';
@@ -7,12 +6,6 @@ import { saveFolderRoot } from 'providers/ReduxStore/slices/collections/actions'
 import { useTheme } from 'providers/Theme';
 import StyledWrapper from './StyledWrapper';
 import Button from 'ui/Button';
-
-interface TestsProps {
-  collection?: React.ReactNode;
-  folder: unknown;
-}
-
 
 const Tests = ({
   collection,

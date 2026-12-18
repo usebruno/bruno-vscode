@@ -1,4 +1,3 @@
-import React from 'react';
 const CloseTabIcon = () => (
   <svg focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512" className="close-icon">
     <path

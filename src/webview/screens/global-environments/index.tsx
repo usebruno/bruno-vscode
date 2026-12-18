@@ -14,4 +14,8 @@ document.addEventListener('contextmenu', (event) => {
   }
 });
 
-createRoot(document.getElementById('root')).render(<GlobalEnvironments />);
+const rootElement = document.getElementById('root');
+
+if (rootElement) {
+  createRoot(rootElement).render(<GlobalEnvironments />);
+}

@@ -1,14 +1,3 @@
-import React from 'react';
-
-interface IconSidebarToggleProps {
-  collapsed?: unknown;
-  size?: number;
-  strokeWidth?: number;
-  className?: string;
-  rest?: unknown;
-}
-
-
 const IconSidebarToggle = ({  collapsed = false, size = 16, strokeWidth = 1.5, className = '', ...rest }) => {
   return (
     <svg

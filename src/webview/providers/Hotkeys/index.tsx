@@ -26,7 +26,7 @@ export const HotkeysProvider = (props: any) => {
   const activeTabUid = useSelector((state: RootState) => state.tabs.activeTabUid);
 
   useEffect(() => {
-    Mousetrap.bind([...getKeyBindingsForActionAllOS('sendRequest')], (e: any) => {
+    Mousetrap.bind([...(getKeyBindingsForActionAllOS('sendRequest') ?? [])], () => {
       const activeTab = find(tabs, (t) => t.uid === activeTabUid);
       if (activeTab) {
         const collection = findCollectionByUid(collections, activeTab.collectionUid);
@@ -36,7 +36,7 @@ export const HotkeysProvider = (props: any) => {
           if (item) {
             if (item.type === 'grpc-request') {
               const request = item.draft ? item.draft.request : item.request;
-              if (!request.url) {
+              if (!request?.url) {
                 toast.error('Please enter a valid gRPC server URL');
                 return;
               }
@@ -46,7 +46,7 @@ export const HotkeysProvider = (props: any) => {
               }
             }
 
-            (dispatch(sendRequest(item, collection.uid)) as any).catch((err: any) => toast.custom((t) => <NetworkError onClose={() => toast.dismiss(t.id)} />, {
+            (dispatch(sendRequest(item, collection.uid)) as any).catch(() => toast.custom((t) => <NetworkError onClose={() => toast.dismiss(t.id)} />, {
               duration: 5000
             })
             );
@@ -58,7 +58,7 @@ export const HotkeysProvider = (props: any) => {
     });
 
     return () => {
-      Mousetrap.unbind([...getKeyBindingsForActionAllOS('sendRequest')]);
+      Mousetrap.unbind([...(getKeyBindingsForActionAllOS('sendRequest') ?? [])]);
     };
   }, [activeTabUid, tabs, collections, dispatch]);
 

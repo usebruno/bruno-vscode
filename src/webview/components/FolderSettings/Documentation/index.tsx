@@ -10,12 +10,6 @@ import CodeEditor from 'components/CodeEditor';
 import Button from 'ui/Button';
 import StyledWrapper from './StyledWrapper';
 
-interface DocumentationProps {
-  collection?: React.ReactNode;
-  folder: unknown;
-}
-
-
 const Documentation = ({
   collection,
   folder

@@ -1,4 +1,4 @@
-import React, { useRef, forwardRef } from 'react';
+import { useRef, forwardRef } from 'react';
 import get from 'lodash/get';
 import Dropdown from 'components/Dropdown';
 import { useDispatch } from 'react-redux';
@@ -22,7 +22,7 @@ const GrantTypeSelector = ({
   });
   const onDropdownCreate = (ref: any) => dropdownTippyRef.current = ref;
 
-  const Icon = forwardRef<HTMLDivElement>((props, ref) => {
+  const Icon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-end grant-type-label select-none">
         {humanizeGrantType(oAuth?.grantType)} <IconCaretDown className="caret ml-1 mr-1" size={14} strokeWidth={2} />

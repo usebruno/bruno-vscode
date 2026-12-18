@@ -1,4 +1,4 @@
-import React, { useRef, forwardRef } from 'react';
+import { useRef, forwardRef } from 'react';
 import { IconCaretDown } from '@tabler/icons';
 import Dropdown from 'components/Dropdown';
 import { humanizeRequestBodyMode } from 'utils/collections';
@@ -31,7 +31,7 @@ const WSRequestBodyMode = ({
   const dropdownTippyRef = useRef<{ hide: () => void } | null>(null);
   const onDropdownCreate = (ref: any) => dropdownTippyRef.current = ref;
 
-  const Icon = forwardRef<HTMLDivElement>((props, ref) => {
+  const Icon = forwardRef<HTMLDivElement>((_props, ref) => {
     return (
       <div ref={ref} className="flex items-center justify-center pl-3 py-1 select-none selected-body-mode">
         {humanizeRequestBodyMode(mode)}

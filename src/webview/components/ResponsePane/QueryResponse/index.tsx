@@ -1,21 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import QueryResult from '../QueryResult';
 import { useInitialResponseFormat, useResponsePreviewFormatOptions } from '../QueryResult/index';
 import QueryResultTypeSelector from '../QueryResult/QueryResultTypeSelector/index';
 import StyledWrapper from './StyledWrapper';
 import classnames from 'classnames';
-
-interface QueryResponseProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-  data?: unknown[];
-  dataBuffer?: unknown[];
-  disableRunEventListener?: boolean;
-  headers?: React.ReactNode;
-  error?: React.ReactNode;
-  hideResultTypeSelector?: string;
-}
-
 
 const QueryResponse = ({
   item,

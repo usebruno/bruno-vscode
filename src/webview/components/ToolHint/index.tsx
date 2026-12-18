@@ -1,4 +1,3 @@
-import React from 'react';
 import { Tooltip as ReactToolHint } from 'react-tooltip';
 import { useTheme } from 'providers/Theme';
 

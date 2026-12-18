@@ -1,13 +1,6 @@
-import React from 'react';
 import CloseTabIcon from '../CloseTabIcon';
 import DraftTabIcon from '../DraftTabIcon';
 import StyledWrapper from './StyledWrapper';
-
-interface GradientCloseButtonProps {
-  onClick?: (...args: unknown[]) => void;
-  hasChanges?: boolean;
-}
-
 
 const GradientCloseButton = ({
   onClick,

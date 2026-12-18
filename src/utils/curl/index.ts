@@ -41,9 +41,9 @@ export const getRequestFromCurlCommand = (curlCommand: any, requestType = 'http-
     }
 
     const parsedHeaders = request?.headers;
-    const headers
-      = parsedHeaders
-        && Object.keys(parsedHeaders).map((key) => ({ name: key, value: parsedHeaders[key], enabled: true }));
+    const headers = parsedHeaders
+      ? Object.keys(parsedHeaders).map((key) => ({ name: key, value: parsedHeaders[key], enabled: true }))
+      : undefined;
 
     const contentType = headers?.find((h: any) => h.name.toLowerCase() === 'content-type')?.value;
     const parsedBody = request.data;

@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react';
+import { useEffect, useCallback } from 'react';
 import { useFormik } from 'formik';
 import { useSelector, useDispatch } from 'react-redux';
 import { savePreferences } from 'providers/ReduxStore/slices/app';
@@ -8,10 +8,6 @@ import debounce from 'lodash/debounce';
 import toast from 'react-hot-toast';
 import { IconFlask } from '@tabler/icons';
 import get from 'lodash/get';
-
-interface BETA_FEATURESProps {
-  close?: React.ReactNode;
-}
 
 /**
  * Add beta features here.
@@ -24,9 +20,7 @@ interface BETA_FEATURESProps {
  */
 const BETA_FEATURES: any = [];
 
-const Beta = ({
-  close
-}: any) => {
+const Beta = () => {
   const preferences = useSelector((state: any) => state.app.preferences);
   const dispatch = useDispatch();
 
@@ -58,7 +52,7 @@ const Beta = ({
         const newPreferences = await betaSchema.validate(values, { abortEarly: true });
         handleSave(newPreferences);
       } catch (error) {
-        console.error('Beta preferences validation error:', error.message);
+        console.error('Beta preferences validation error:', error instanceof Error ? error.message : String(error));
       }
     }
   });
@@ -70,7 +64,7 @@ const Beta = ({
         beta: newBetaPreferences
       })
     ) as unknown as Promise<void>)
-      .catch((err: any) => { toast.error('Failed to update beta preferences'); });
+      .catch(() => { toast.error('Failed to update beta preferences'); });
   }, [dispatch, preferences]);
 
   const debouncedSave = useCallback(
@@ -79,7 +73,7 @@ const Beta = ({
         .then((validatedValues) => {
           handleSave(validatedValues);
         })
-        .catch((error) => {
+        .catch(() => {
         });
     }, 500),
     [handleSave, betaSchema]

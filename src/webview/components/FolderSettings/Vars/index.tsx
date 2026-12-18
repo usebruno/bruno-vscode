@@ -1,16 +1,9 @@
-import React from 'react';
 import get from 'lodash/get';
 import VarsTable from './VarsTable';
 import StyledWrapper from './StyledWrapper';
 import { saveFolderRoot } from 'providers/ReduxStore/slices/collections/actions';
 import { useDispatch } from 'react-redux';
 import Button from 'ui/Button';
-
-interface VarsProps {
-  collection?: React.ReactNode;
-  folder?: React.ReactNode;
-}
-
 
 const Vars = ({
   collection,

@@ -5,7 +5,7 @@ interface ResponseBookmarkProps {
 }
 
 // ResponseBookmark is deprecated - examples feature has been removed
-const ResponseBookmark = React.forwardRef<unknown, ResponseBookmarkProps>(({ children }, ref) => {
+const ResponseBookmark = React.forwardRef<unknown, ResponseBookmarkProps>(({ children }, _ref) => {
   return children ?? null;
 });
 

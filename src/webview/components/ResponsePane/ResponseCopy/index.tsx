@@ -15,7 +15,7 @@ interface ResponseCopyProps {
   dataBuffer?: unknown;
 }
 
-interface ResponseCopyRef {
+export interface ResponseCopyRef {
   click: () => void;
   isDisabled: boolean;
 }
@@ -39,16 +39,19 @@ interface UseResponseCopyResult {
 }
 
 // Hook to get copy response function
-export const useResponseCopy = (item: unknown, selectedFormat: unknown, selectedTab: unknown, data: unknown, dataBuffer: unknown): UseResponseCopyResult => {
+export const useResponseCopy = (_item: unknown, selectedFormat: unknown, selectedTab: unknown, data: unknown, dataBuffer: unknown): UseResponseCopyResult => {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (copied) {
-      const timer = setTimeout(() => {
-        setCopied(false);
-      }, 2000);
-      return () => clearTimeout(timer);
+    if (!copied) {
+      return;
     }
+
+    const timer = setTimeout(() => {
+      setCopied(false);
+    }, 2000);
+
+    return () => clearTimeout(timer);
   }, [copied]);
 
   const copyResponse = useCallback(async () => {
@@ -67,7 +70,7 @@ export const useResponseCopy = (item: unknown, selectedFormat: unknown, selected
 
 const ResponseCopy = forwardRef<ResponseCopyRef, ResponseCopyProps>(({ item, children, selectedFormat, selectedTab, data, dataBuffer }, ref) => {
   const { copyResponse, copied, hasData } = useResponseCopy(item, selectedFormat, selectedTab, data, dataBuffer);
-  const elementRef = useRef(null);
+  const elementRef = useRef<HTMLDivElement>(null);
 
   const isDisabled = !hasData ? true : false;
 
@@ -93,7 +96,7 @@ const ResponseCopy = forwardRef<ResponseCopyRef, ResponseCopyProps>(({ item, chi
     <div
       ref={elementRef}
       onClick={handleClick}
-      title={!children ? 'Copy response to clipboard' : null}
+      title={!children ? 'Copy response to clipboard' : undefined}
       onKeyDown={handleKeyDown}
       aria-disabled={isDisabled}
       className={classnames({

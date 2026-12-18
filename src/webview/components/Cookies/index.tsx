@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import Modal from 'components/Modal';
 import Accordion from 'components/Accordion/index';
@@ -10,14 +10,6 @@ import StyledWrapper from './StyledWrapper';
 import moment from 'moment';
 import { Tooltip } from 'react-tooltip';
 import Button from 'ui/Button';
-
-interface ClearDomainCookiesModalProps {
-  onClose?: (...args: unknown[]) => void;
-  domain?: React.ReactNode;
-  onClear?: (...args: unknown[]) => void;
-  cookieName?: React.ReactNode;
-  onDelete?: (...args: unknown[]) => void;
-}
 
 const ClearDomainCookiesModal = ({
   onClose,
@@ -86,9 +78,9 @@ const CollectionProperties = ({
   const [currentDomain, setCurrentDomain] = useState(null);
   const [cookieToEdit, setCookieToEdit] = useState(null);
 
-  const [domainToClear, setDomainToClear] = useState(null);
-  const [cookieToDelete, setCookieToDelete] = useState(null);
-  const [searchText, setSearchText] = useState(null);
+  const [domainToClear, setDomainToClear] = useState<string | null>(null);
+  const [cookieToDelete, setCookieToDelete] = useState<{ key: string; domain: string; path: string } | null>(null);
+  const [searchText, setSearchText] = useState<string | null>(null);
 
   const handleAddCookie = (domain?: any) => {
     if (domain) setCurrentDomain(domain);
@@ -110,7 +102,7 @@ const CollectionProperties = ({
       .then(() => {
         toast.success('Domain cookies cleared successfully');
       })
-      .catch((err: any) => {
+      .catch(() => {
         toast.error('Failed to clear domain cookies');
       });
     setDomainToClear(null);
@@ -127,7 +119,7 @@ const CollectionProperties = ({
         .then(() => {
           toast.success('Cookie deleted successfully');
         })
-        .catch((err: any) => {
+        .catch(() => {
           toast.error('Failed to delete cookie');
         });
     }

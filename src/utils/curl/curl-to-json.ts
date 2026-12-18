@@ -54,11 +54,11 @@ function getDataString(request: any) {
     data[repr(request.data)] = '';
     return { data: data };
   } else {
-    return getMultipleDataString(request, parsedQueryString);
+    return getMultipleDataString(parsedQueryString);
   }
 }
 
-function getMultipleDataString(request: any, parsedQueryString: any) {
+function getMultipleDataString(parsedQueryString: any) {
   const data: Record<string, any> = {};
 
   for (const key in parsedQueryString) {

@@ -1,18 +1,6 @@
 import ErrorBanner from 'ui/ErrorBanner';
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import StyledWrapper from './StyledWrapper';
-
-interface parsedDataProps {
-  arrayKey?: string;
-  items?: unknown[];
-  depth?: React.ReactNode;
-  defaultExpanded?: React.ReactNode;
-  node?: unknown[];
-  nodeName?: unknown;
-  isRoot?: boolean;
-  isLast?: boolean;
-  data?: unknown[];
-}
 
 // The expected "data" prop must be an XML string.
 export default function XmlPreview({
@@ -79,8 +67,6 @@ export default function XmlPreview({
         <XmlNode
           node={rootNode}
           nodeName={rootNodeName}
-          isRoot={true}
-          isLast={true}
           defaultExpanded={defaultExpanded}
         />
       </div>
@@ -122,7 +108,6 @@ const XmlArrayNode = ({
               key={`${arrayKey}-${itemIdx}`}
               node={item}
               nodeName={`${itemIdx}`}
-              isLast={itemIdx === items.length - 1}
               defaultExpanded={false}
               depth={depth + 2}
             />
@@ -136,8 +121,6 @@ const XmlArrayNode = ({
 const XmlNode = ({
   node,
   nodeName = '',
-  isRoot = false,
-  isLast = true,
   defaultExpanded = true,
   depth = 0
 }: any) => {
@@ -154,8 +137,6 @@ const XmlNode = ({
             key={idx}
             node={item}
             nodeName={displayNodeName}
-            isRoot={false}
-            isLast={idx === node.length - 1}
             defaultExpanded={false}
             depth={depth}
           />
@@ -221,7 +202,6 @@ const XmlNode = ({
               key={key + idx}
               node={value}
               nodeName={key}
-              isLast={idx === childEntries.length - 1}
               defaultExpanded={defaultExpanded}
               depth={0}
             />
@@ -236,9 +216,6 @@ const XmlNode = ({
   if (!displayNodeName) {
     displayNodeName = '(unnamed)';
   }
-
-  const hasArrayValue = Array.isArray(node);
-  const arrayLength = hasArrayValue ? node.length : 0;
 
   return (
     <div style={{ paddingLeft: `${depth * 20}px` }}>
@@ -299,7 +276,6 @@ const XmlNode = ({
                 key={key + idx}
                 node={value}
                 nodeName={key}
-                isLast={idx === childEntries.length - 1}
                 defaultExpanded={false}
                 depth={depth + 1}
               />

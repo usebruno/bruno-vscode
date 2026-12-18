@@ -1,16 +1,9 @@
-import React from 'react';
 import { IconRefresh } from '@tabler/icons';
 import { useDispatch, useSelector } from 'react-redux';
 import { cancelRequest } from 'providers/ReduxStore/slices/collections/actions';
 import StopWatch from '../../StopWatch';
 import StyledWrapper from './StyledWrapper';
 import Button from 'ui/Button/index';
-
-interface ResponseLoadingOverlayProps {
-  item: unknown;
-  collection?: unknown;
-}
-
 
 const ResponseLoadingOverlay = ({
   item,

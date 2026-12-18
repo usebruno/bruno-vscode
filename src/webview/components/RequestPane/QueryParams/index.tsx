@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import get from 'lodash/get';
 import InfoTip from 'components/InfoTip';
 import { useDispatch } from 'react-redux';
@@ -13,12 +13,6 @@ import { saveRequest, sendRequest } from 'providers/ReduxStore/slices/collection
 import EditableTable from 'components/EditableTable';
 import StyledWrapper from './StyledWrapper';
 import BulkEditor from '../../BulkEditor';
-
-interface QueryParamsProps {
-  item?: React.ReactNode;
-  collection?: React.ReactNode;
-}
-
 
 const QueryParams = ({
   item,
@@ -85,7 +79,6 @@ const QueryParams = ({
       name: 'Value',
       placeholder: 'Value',
       render: ({
-        row,
         value,
         onChange,
         isLastEmptyRow
@@ -118,8 +111,7 @@ const QueryParams = ({
       placeholder: 'Value',
       render: ({
         row,
-        value,
-        onChange
+        value
       }: any) => (
         <MultiLineEditor
           value={value || ''}

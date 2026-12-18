@@ -15,7 +15,7 @@ export const sanitizeName = (name: string): string => {
     .replace(/[.\s]+$/, ''); // remove trailing dots and spaces
 };
 
-export const validateName = (name: string): boolean => {
+export const validateName = (name: string | undefined): boolean => {
   if (!name) {
     return false;
   }
@@ -37,7 +37,7 @@ export const validateName = (name: string): boolean => {
   );
 };
 
-export const validateNameError = (name: string): string => {
+export const validateNameError = (name: string | undefined): string => {
   if (!name) {
     return 'Name cannot be empty.';
   }

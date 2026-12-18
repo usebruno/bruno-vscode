@@ -1,4 +1,3 @@
-import React from 'react';
 // Normalize & extract MIME type from full header
 const extractMimeType = (contentType = '') => {
   const cleaned = String(contentType).trim().toLowerCase();

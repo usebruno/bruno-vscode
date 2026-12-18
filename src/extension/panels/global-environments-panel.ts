@@ -240,7 +240,7 @@ const askForEnvironmentName = async (title: string, prompt: string, value?: stri
   const name = await vscode.window.showInputBox({
     title,
     prompt,
-    value,
+    ...(value !== undefined && { value }),
     validateInput: (name) => validateEnvironmentName(uid, name, environments)
   });
   // Checked again: another window may have taken the name while the prompt was open
@@ -376,12 +376,13 @@ const getExportedUsing = (): string => {
 };
 
 const importEnvironments = async (panel: vscode.WebviewPanel): Promise<void> => {
+  const defaultUri = getDialogFolder();
   const uris = await vscode.window.showOpenDialog({
     title: 'Import Global Environment',
     openLabel: 'Import',
     canSelectMany: true,
     filters: { JSON: ['json'] },
-    defaultUri: getDialogFolder()
+    ...(defaultUri && { defaultUri })
   });
 
   if (!uris || screen !== panel) {
@@ -471,12 +472,13 @@ const exportEnvironments = async (panel: vscode.WebviewPanel, environmentUid?: U
     format = choice.format;
   }
 
+  const defaultUri = getDialogFolder();
   const [target] = await vscode.window.showOpenDialog({
     title: 'Export Environments',
     openLabel: 'Export',
     canSelectFiles: false,
     canSelectFolders: true,
-    defaultUri: getDialogFolder()
+    ...(defaultUri && { defaultUri })
   }) ?? [];
 
   if (!target || screen !== panel) {

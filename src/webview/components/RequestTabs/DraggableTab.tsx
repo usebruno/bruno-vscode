@@ -1,16 +1,6 @@
 import React from 'react';
 import { useDrag, useDrop } from 'react-dnd';
 
-interface DraggableTabProps {
-  id?: string;
-  onMoveTab?: (...args: unknown[]) => void;
-  index?: number;
-  children?: React.ReactNode;
-  className?: string;
-  onClick?: (...args: unknown[]) => void;
-}
-
-
 const DraggableTab = ({
   id,
   onMoveTab,
@@ -23,7 +13,7 @@ const DraggableTab = ({
 
   const [{ handlerId, isOver }, drop] = useDrop({
     accept: 'tab',
-    hover(item: { id: string }, monitor) {
+    hover(item: { id: string }) {
       onMoveTab(item.id, id);
     },
     collect: (monitor) => ({

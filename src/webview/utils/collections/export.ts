@@ -1,4 +1,3 @@
-import React from 'react';
 import * as FileSaver from 'file-saver';
 import get from 'lodash/get';
 import each from 'lodash/each';

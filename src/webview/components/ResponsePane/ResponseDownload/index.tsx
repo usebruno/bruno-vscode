@@ -22,7 +22,7 @@ const ResponseDownload = forwardRef<ResponseDownloadRef, ResponseDownloadProps>(
   const { ipcRenderer } = window;
   const response = item.response || {};
   const isDisabled = !response.dataBuffer ? true : false;
-  const elementRef = useRef(null);
+  const elementRef = useRef<HTMLDivElement>(null);
 
   useImperativeHandle(ref, () => ({
     click: () => elementRef.current?.click(),
@@ -49,7 +49,7 @@ const ResponseDownload = forwardRef<ResponseDownloadRef, ResponseDownloadProps>(
       ref={elementRef}
       aria-disabled={isDisabled}
       onClick={saveResponseToFile}
-      title={!children ? 'Save response to file' : null}
+      title={!children ? 'Save response to file' : undefined}
       className={classnames({
         'opacity-50 cursor-not-allowed': isDisabled && !children
       })}

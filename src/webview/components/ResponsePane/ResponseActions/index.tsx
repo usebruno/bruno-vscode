@@ -1,15 +1,9 @@
-import React, { useRef, forwardRef } from 'react';
+import { useRef, forwardRef } from 'react';
 import { IconDots } from '@tabler/icons';
 import Dropdown from 'components/Dropdown';
 import StyledWrapper from './StyledWrapper';
 import ResponseClear from 'components/ResponsePane/ResponseClear';
 import ResponseDownload from 'components/ResponsePane/ResponseDownload';
-
-interface ResponseActionsProps {
-  collection?: React.ReactNode;
-  item?: React.ReactNode;
-}
-
 
 const ResponseActions = ({
   collection,
