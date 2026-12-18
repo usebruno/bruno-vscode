@@ -897,19 +897,19 @@ export async function clearResponse(editor: Frame | FrameLocator): Promise<void>
 
   await editor.locator('.response-pane').getByRole('tab', { name: 'Response' }).click();
 
-  if (await response.error().or(response.scriptError()).first().isVisible()) {
-    return;
-  }
-
   const clearBtn = response.actionButton('clear');
   const moreActionsBtn = editor.locator('.response-pane-actions-wrapper').getByTitle('More actions');
-  await clearBtn.or(moreActionsBtn).filter({ visible: true }).waitFor({ state: 'visible' });
+  const responseError = response.error().or(response.scriptError());
+
+  await clearBtn.or(moreActionsBtn).or(responseError).filter({ visible: true }).first().waitFor({ state: 'visible' });
 
   if (await clearBtn.isVisible()) {
     await clearBtn.click();
-  } else {
+  } else if (await moreActionsBtn.isVisible()) {
     await moreActionsBtn.click();
     await editor.getByRole('menuitem', { name: 'Clear response' }).click();
+  } else {
+    return;
   }
 
   await response.statusCode().waitFor({ state: 'hidden' });
@@ -1539,6 +1539,8 @@ export async function setSandboxMode(page: Page, mode: 'safe' | 'developer'): Pr
   const { sandboxMode } = editorLocators(page);
   await sandboxMode.selector().click();
   await sandboxMode.option(mode).click();
+  const modeLabel = mode === 'developer' ? 'Developer' : 'Safe';
+  await activeEditor(page).getByText(`Sandbox mode changed to ${modeLabel} Mode`).waitFor({ state: 'visible' });
 }
 
 export async function updateUrl(page: Page, request: string, url: string, { save = true } = {}): Promise<void> {
