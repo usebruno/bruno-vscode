@@ -282,6 +282,7 @@ const buildLocators = (frame: FrameLike) => ({
     loadingOverlay: () => frame.getByTestId('response-loading-overlay'),
     body: () => frame.getByTestId('response-status-code').locator('..'),
     error: () => frame.getByTestId('response-error'),
+    scriptError: () => frame.getByTestId('script-error-card').or(frame.getByTestId('script-error-icon')),
     actionButton: (action: string) => frame.getByTestId(`response-${action}-btn`),
     actionsMenu: () => frame.getByTestId('response-actions-menu'),
     actionsMenuItem: (id: string) => frame.getByTestId(`response-actions-menu-${id}`)

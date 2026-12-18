@@ -897,7 +897,7 @@ export async function clearResponse(editor: Frame | FrameLocator): Promise<void>
 
   await editor.locator('.response-pane').getByRole('tab', { name: 'Response' }).click();
 
-  if (await response.error().isVisible()) {
+  if (await response.error().or(response.scriptError()).first().isVisible()) {
     return;
   }
 
