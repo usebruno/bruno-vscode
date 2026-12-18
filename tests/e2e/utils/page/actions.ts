@@ -896,8 +896,18 @@ export async function clearResponse(editor: Frame | FrameLocator): Promise<void>
   }
 
   await editor.locator('.response-pane').getByRole('tab', { name: 'Response' }).click();
-  await editor.locator('.response-pane-actions-wrapper').getByTitle('More actions').click();
-  await editor.getByRole('menuitem', { name: 'Clear response' }).click();
+
+  const clearBtn = response.actionButton('clear');
+  const moreActionsBtn = editor.locator('.response-pane-actions-wrapper').getByTitle('More actions');
+  await clearBtn.or(moreActionsBtn).waitFor({ state: 'visible' });
+
+  if (await clearBtn.isVisible()) {
+    await clearBtn.click();
+  } else {
+    await moreActionsBtn.click();
+    await editor.getByRole('menuitem', { name: 'Clear response' }).click();
+  }
+
   await response.statusCode().waitFor({ state: 'hidden' });
 }
 
