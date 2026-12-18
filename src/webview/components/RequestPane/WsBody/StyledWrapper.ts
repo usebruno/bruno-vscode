@@ -9,6 +9,7 @@ const Wrapper = styled.div`
   .messages-container {
     flex: 1;
     overflow-y: auto;
+    /* Keeps the sticky headers' z-index inside the list, so they can't paint over popovers outside it. */
     isolation: isolate;
   }
 

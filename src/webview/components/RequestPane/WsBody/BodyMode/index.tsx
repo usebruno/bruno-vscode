@@ -7,7 +7,7 @@ import StyledWrapper from './StyledWrapper';
 interface WSRequestBodyModeProps {
   mode: string;
   onModeChange: (mode: string) => void;
-  index: number;
+  messageId: number;
 }
 
 const RAW_MODES = [
@@ -28,7 +28,7 @@ const RAW_MODES = [
 const WSRequestBodyMode = ({
   mode,
   onModeChange,
-  index
+  messageId
 }: WSRequestBodyModeProps) => {
   const dropdownTippyRef = useRef<{ hide: () => void } | null>(null);
   const onDropdownCreate = (ref: any) => dropdownTippyRef.current = ref;
@@ -38,7 +38,7 @@ const WSRequestBodyMode = ({
       <div
         ref={ref}
         className="flex items-center justify-center pl-3 py-1 select-none selected-body-mode"
-        data-testid={`ws-body-mode-label-${index}`}
+        data-testid={`ws-body-mode-label-${messageId}`}
       >
         {humanizeRequestBodyMode(mode)}
         {' '}
@@ -49,7 +49,7 @@ const WSRequestBodyMode = ({
 
   return (
     <StyledWrapper>
-      <div className="inline-flex items-center cursor-pointer body-mode-selector" data-testid={`ws-body-mode-selector-${index}`}>
+      <div className="inline-flex items-center cursor-pointer body-mode-selector" data-testid={`ws-body-mode-selector-${messageId}`}>
         <Dropdown
           onCreate={onDropdownCreate}
           icon={<Icon />}
@@ -60,7 +60,7 @@ const WSRequestBodyMode = ({
           {RAW_MODES.map((d) => (
             <div
               className="dropdown-item"
-              data-testid={`ws-body-mode-item-${index}-${d.key}`}
+              data-testid={`ws-body-mode-item-${messageId}-${d.key}`}
               key={d.key}
               onClick={() => {
                 dropdownTippyRef.current?.hide();

@@ -311,25 +311,23 @@ const buildLocators = (frame: FrameLike) => ({
     urlEditor: () => frame.getByTestId('ws-request-url').locator('.CodeMirror'),
     runButton: () => frame.getByTestId('run-button'),
     // Strip shown once the socket is connected.
-    connectionStatusStrip: () => frame.locator('.connection-status-strip'),
+    connectionStatusStrip: () => frame.locator('.connection-status-strip:not(.disconnecting)'),
     // Text of an incoming message in the WS response pane.
     incomingMessage: () => frame.locator('.ws-message.ws-incoming .message-content'),
     errorMessage: () => frame.locator('.ws-message.ws-error .message-content'),
     prettifyAll: () => frame.getByTestId('ws-prettify-all')
   },
-  messages: {
-    addButton: () => frame.getByTestId('ws-add-message').or(frame.getByTestId('grpc-add-message-button')),
-    items: () => frame.getByTestId(/^(ws|grpc)-messages-container$/).locator('> div'),
-    item: (index: number) => frame.getByTestId(/^(ws|grpc)-messages-container$/).locator('> div').nth(index),
-    header: (index: number) => frame.getByTestId(`ws-message-header-${index}`)
-      .or(frame.getByTestId('grpc-messages-container').locator('> div').nth(index).locator('.message-toolbar')),
-    label: (index: number) => frame.getByTestId(`ws-message-label-${index}`)
-      .or(frame.getByTestId('grpc-messages-container').locator('> div').nth(index).locator('.message-label')),
+  // WebSocket body messages, by position in the list.
+  wsMessages: {
+    addButton: () => frame.getByTestId('ws-add-message'),
+    items: () => frame.getByTestId(/^ws-message-\d+$/),
+    item: (index: number) => frame.getByTestId(`ws-message-${index}`),
+    header: (index: number) => frame.getByTestId(`ws-message-header-${index}`),
+    label: (index: number) => frame.getByTestId(`ws-message-label-${index}`),
     nameInput: (index: number) => frame.getByTestId(`ws-message-name-input-${index}`),
-    editor: (index: number) => frame.getByTestId(/^(ws|grpc)-messages-container$/).locator('> div').nth(index).locator('.CodeMirror'),
-    sendButton: (index: number) => frame.getByTestId(`ws-send-msg-${index}`).or(frame.getByTestId(`grpc-send-message-${index}`)),
+    editor: (index: number) => frame.getByTestId(`ws-message-body-${index}`).locator('.CodeMirror'),
+    sendButton: (index: number) => frame.getByTestId(`ws-send-msg-${index}`),
     deleteButton: (index: number) => frame.getByTestId(`ws-delete-msg-${index}`)
-      .or(frame.getByTestId('grpc-messages-container').locator('> div').nth(index).locator('.toolbar-btn.delete'))
   },
   runner: {
     runCollectionButton: () => frame.getByRole('button', { name: 'Run Collection' }),

@@ -295,14 +295,17 @@ const registerWsEventHandlers = (): void => {
       const preparedRequest = await prepareWsRequest(itemCopy, collection, environment, runtimeVariables, {});
 
       const messages = preparedRequest.body?.ws;
+
       if (!Array.isArray(messages) || !messages.length) {
         return { success: true };
       }
 
       const message = Number.isInteger(selectedMessageIndex) ? messages[selectedMessageIndex] : undefined;
+
       if (!message) {
         throw new Error(`No WebSocket message at index ${selectedMessageIndex}`);
       }
+
       if (message.content) {
         wsClient?.queueMessage(preparedRequest.uid, collection.uid, message.content, message.type);
       }

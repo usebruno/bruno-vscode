@@ -8,6 +8,8 @@ export interface WebSocketMessage {
   selected?: boolean;
 }
 
+export type WebSocketConnectionStatus = 'connecting' | 'connected' | 'disconnecting' | 'disconnected';
+
 export interface WebSocketRequestBody {
   mode: 'ws';
   ws?: WebSocketMessage[] | null;

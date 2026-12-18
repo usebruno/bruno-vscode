@@ -82,16 +82,22 @@ export const SingleWSMessage = ({
   const labelTooltipId = `ws-msg-label-${message.uid ?? index}`;
 
   const saveName = (value: string) => {
-    const trimmed = value.trim() || `message ${index + 1}`;
+    const trimmed = value.trim();
+    const newName = trimmed || `message ${index + 1}`;
+
     setIsEditing(false);
-    if (trimmed === displayName) {
+
+    if (newName === displayName) {
       return;
     }
+
     const currentMessages = Array.isArray(body.ws) ? [...body.ws] : [];
+
     currentMessages[index] = {
       ...currentMessages[index],
-      name: trimmed
+      name: newName
     };
+
     dispatch(updateRequestBody({
       content: currentMessages,
       itemUid: item.uid,
@@ -109,6 +115,7 @@ export const SingleWSMessage = ({
         setIsEditing(false);
         break;
       case 's':
+        // fallthrough
       case 'S':
         if (e.metaKey || e.ctrlKey) {
           // Commit the name; VS Code's save keybinding saves the request.
@@ -122,6 +129,7 @@ export const SingleWSMessage = ({
     if (e.target !== e.currentTarget) {
       return;
     }
+
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       onToggle();
@@ -207,6 +215,7 @@ export const SingleWSMessage = ({
         if (isSelected || (e.target as HTMLElement).closest('.hover-action-btn.delete')) {
           return;
         }
+
         onSelect();
       }}
     >
@@ -262,7 +271,7 @@ export const SingleWSMessage = ({
                 <IconSend size={14} strokeWidth={1.5} />
               </button>
             </ToolHint>
-            {body.ws?.length > 1 && (
+            {(body.ws || []).length > 1 && (
               <ToolHint text="Delete" toolhintId={`delete-msg-${index}`} place="bottom">
                 <button onClick={onDeleteMessage} className="hover-action-btn delete" data-testid={`ws-delete-msg-${index}`}>
                   <IconTrash size={14} strokeWidth={1.5} />
@@ -270,7 +279,7 @@ export const SingleWSMessage = ({
               </ToolHint>
             )}
           </div>
-          <WSRequestBodyMode mode={displayMode} onModeChange={onUpdateMessageType} index={index} />
+          <WSRequestBodyMode mode={displayMode} onModeChange={onUpdateMessageType} messageId={index} />
         </div>
       </div>
       {isExpanded && (

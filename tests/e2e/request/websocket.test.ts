@@ -7,16 +7,17 @@ import { createSetup, type Setup, type Workspace } from '../e2e-helper';
 import { expect, test } from '../utils/fixtures';
 import {
   closeAllEditors,
-  deleteMessage,
+  connectWebSocket,
+  deleteWsMessage,
   editorLocators,
   openRequestEditor,
   removeCollection,
-  renameMessage,
+  renameWsMessage,
   saveRequest,
-  selectMessage,
-  sendMessage,
+  selectWsMessage,
+  sendWsMessage,
   setCodeMirrorValue,
-  setMessages
+  setWsMessages
 } from '../utils/page/actions';
 import { WS_SERVER_URL } from '../utils/urls';
 
@@ -46,7 +47,7 @@ const CHANGED_PATH = '/changed';
 
 async function verifyMessageEditing(page: Page, setup: Setup) {
   const { ctx } = setup;
-  const { ws, messages, toast } = editorLocators(page);
+  const { ws, wsMessages, toast } = editorLocators(page);
 
   for (const name of ctx.collections) {
     const { format } = ctx.getCollection(name);
@@ -55,33 +56,33 @@ async function verifyMessageEditing(page: Page, setup: Setup) {
     await test.step(`${format.toUpperCase()} collection`, async () => {
       await test.step("Verify Add Message adds a message of its own", async () => {
         // Add Message appends a message named after its position.
-        await setMessages(page, request, [FIRST_MESSAGE, SECOND_MESSAGE]);
+        await setWsMessages(page, request, [FIRST_MESSAGE, SECOND_MESSAGE]);
 
-        await expect(messages.items()).toHaveCount(2);
-        await expect(messages.label(1)).toHaveText('message 2');
+        await expect(wsMessages.items()).toHaveCount(2);
+        await expect(wsMessages.label(1)).toHaveText('message 2');
       });
 
       await test.step("Verify a message can be renamed and deleted", async () => {
         // Double-clicking a label renames the message; Delete removes only that message.
-        await setMessages(page, request, [FIRST_MESSAGE, SECOND_MESSAGE, THIRD_MESSAGE, FOURTH_MESSAGE]);
-        await renameMessage(page, 3, RENAMED_MESSAGE);
-        await expect(messages.label(3)).toHaveText(RENAMED_MESSAGE);
+        await setWsMessages(page, request, [FIRST_MESSAGE, SECOND_MESSAGE, THIRD_MESSAGE, FOURTH_MESSAGE]);
+        await renameWsMessage(page, 3, RENAMED_MESSAGE);
+        await expect(wsMessages.label(3)).toHaveText(RENAMED_MESSAGE);
 
-        await deleteMessage(page, 2);
-        await expect(messages.items()).toHaveCount(3);
-        await expect(messages.label(1)).toHaveText('message 2');
-        await expect(messages.label(2)).toHaveText(RENAMED_MESSAGE);
+        await deleteWsMessage(page, 2);
+        await expect(wsMessages.items()).toHaveCount(3);
+        await expect(wsMessages.label(1)).toHaveText('message 2');
+        await expect(wsMessages.label(2)).toHaveText(RENAMED_MESSAGE);
 
         // Cleanup
-        await deleteMessage(page, 2);
-        await expect(messages.items()).toHaveCount(2);
+        await deleteWsMessage(page, 2);
+        await expect(wsMessages.items()).toHaveCount(2);
       });
 
       await test.step("Verify Prettify All formats the messages", async () => {
         // Prettify All reformats every JSON message, or reports nothing to prettify.
-        await setMessages(page, request, [`{"id":${FIRST_MESSAGE}}`]);
+        await setWsMessages(page, request, [`{"id":${FIRST_MESSAGE}}`]);
         await ws.prettifyAll().click();
-        await expect(messages.editor(0)).toContainText(`"id": ${FIRST_MESSAGE}`);
+        await expect(wsMessages.editor(0)).toContainText(`"id": ${FIRST_MESSAGE}`);
 
         await ws.prettifyAll().click();
         await expect(toast('Nothing to prettify')).toBeVisible();
@@ -90,7 +91,7 @@ async function verifyMessageEditing(page: Page, setup: Setup) {
   }
 }
 
-async function verifySending(page: Page, setup: Setup) {
+async function verifySend(page: Page, setup: Setup) {
   const { ctx } = setup;
   const { ws } = editorLocators(page);
 
@@ -101,22 +102,21 @@ async function verifySending(page: Page, setup: Setup) {
     await test.step(`${format.toUpperCase()} collection`, async () => {
       await test.step("Verify a message's Send sends only that message", async () => {
         // A message's Send sends only that message over the open connection.
-        await openRequestEditor(page, request);
-        await ws.connectButton().click();
+        await connectWebSocket(page, request);
         await expect(ws.connectionStatusStrip()).toBeVisible();
 
-        await sendMessage(page, 1);
+        await sendWsMessage(page, 1);
         await expect(ws.incomingMessage().filter({ hasText: SECOND_MESSAGE })).toHaveCount(1);
         await expect(ws.incomingMessage().filter({ hasText: FIRST_MESSAGE })).toHaveCount(0);
 
-        await sendMessage(page, 0);
+        await sendWsMessage(page, 0);
         await expect(ws.incomingMessage().filter({ hasText: FIRST_MESSAGE })).toHaveCount(1);
         await expect(ws.incomingMessage().filter({ hasText: SECOND_MESSAGE })).toHaveCount(1);
       });
 
       await test.step("Verify the URL bar sends the selected message", async () => {
         // The URL bar's Send sends only the selected message.
-        await selectMessage(page, 1);
+        await selectWsMessage(page, 1);
         await ws.runButton().click();
 
         await expect(ws.incomingMessage().filter({ hasText: SECOND_MESSAGE })).toHaveCount(2);
@@ -134,7 +134,7 @@ async function verifySending(page: Page, setup: Setup) {
   }
 }
 
-async function verifySaving(page: Page, setup: Setup) {
+async function verifySave(page: Page, setup: Setup) {
   const { ctx } = setup;
 
   for (const name of ctx.collections) {
@@ -158,12 +158,12 @@ async function verifySaving(page: Page, setup: Setup) {
 
   // Every request is saved before any editor closes, so closing one doesn't discard another's draft.
   await closeAllEditors(page);
-  await verifyReopening(page, setup);
+  await verifyPersistence(page, setup);
 }
 
-async function verifyReopening(page: Page, setup: Setup) {
+async function verifyPersistence(page: Page, setup: Setup) {
   const { ctx } = setup;
-  const { messages } = editorLocators(page);
+  const { wsMessages } = editorLocators(page);
 
   for (const name of ctx.collections) {
     const { format } = ctx.getCollection(name);
@@ -174,12 +174,12 @@ async function verifyReopening(page: Page, setup: Setup) {
         // A reopened request shows the saved messages with the saved one selected.
         await openRequestEditor(page, request);
 
-        await expect(messages.items()).toHaveCount(2);
-        await expect(messages.label(1)).toHaveText('message 2');
+        await expect(wsMessages.items()).toHaveCount(2);
+        await expect(wsMessages.label(1)).toHaveText('message 2');
         // The saved selection (the second message) is restored, not the default (the first).
-        await expect(messages.item(1)).not.toHaveClass(/disabled/);
-        await expect(messages.item(0)).toHaveClass(/disabled/);
-        await expect(messages.editor(1)).toContainText(SECOND_MESSAGE);
+        await expect(wsMessages.item(1)).not.toHaveClass(/disabled/);
+        await expect(wsMessages.item(0)).toHaveClass(/disabled/);
+        await expect(wsMessages.editor(1)).toContainText(SECOND_MESSAGE);
       });
     });
   }
@@ -191,8 +191,8 @@ test('WebSocket messages: add, rename, delete, prettify, send each, send the sel
   const setup = await createSetup(workspace, workbench, tmpDir);
 
   await test.step('Message editing', () => verifyMessageEditing(workbench, setup));
-  await test.step('Sending', () => verifySending(workbench, setup));
-  await test.step('Saving', () => verifySaving(workbench, setup));
+  await test.step('Sending', () => verifySend(workbench, setup));
+  await test.step('Saving', () => verifySave(workbench, setup));
 
   // Cleanup the collections, as the window is shared
   await closeAllEditors(workbench);

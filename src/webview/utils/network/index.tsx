@@ -1,6 +1,6 @@
 import cloneDeep from 'lodash/cloneDeep';
 import { resolvePath } from 'utils/filesystem';
-import type { AppCollection, AppItem, Environment, RequestSent, ResponseTimeline } from '@bruno-types';
+import type { AppCollection, AppItem, Environment, RequestSent, ResponseTimeline, WebSocketConnectionStatus } from '@bruno-types';
 
 interface HttpResponse {
   error?: string | Error;
@@ -24,7 +24,7 @@ interface GrpcConnectionResult {
 
 interface WsConnectionStatusResult {
   success?: boolean;
-  status?: string;
+  status?: WebSocketConnectionStatus;
   error?: string;
 }
 
@@ -283,14 +283,21 @@ const ensureWsConnection = async (
   environment: Environment | undefined,
   runtimeVariables: Record<string, unknown> | null | undefined
 ) => {
-  let { status } = await getWsConnectionStatus(item.uid) as WsConnectionStatusResult;
+  const isOpenOrOpening = (status?: WebSocketConnectionStatus) => status === 'connected' || status === 'connecting';
+  const { status } = await getWsConnectionStatus(item.uid) as WsConnectionStatusResult;
+
+  if (isOpenOrOpening(status)) {
+    return;
+  }
 
   if (status === 'disconnecting') {
     await closeWsConnection(item.uid);
-    ({ status } = await getWsConnectionStatus(item.uid) as WsConnectionStatusResult);
   }
 
-  if (status === 'connected' || status === 'connecting') {
+  // Another connect may have started while the close finished.
+  const { status: statusAfterClose } = await getWsConnectionStatus(item.uid) as WsConnectionStatusResult;
+
+  if (isOpenOrOpening(statusAfterClose)) {
     return;
   }
 

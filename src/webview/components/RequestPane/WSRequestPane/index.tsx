@@ -12,8 +12,9 @@ import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
-import { getPropertyFromDraftOrRequest } from 'utils/collections/index';
-import { prettifyJsonString, uuid } from 'utils/common/index';
+import { getPropertyFromDraftOrRequest, getSelectedWsMessageIndex } from 'utils/collections/index';
+import { prettifyJsonString } from 'utils/common/index';
+import { uuid } from '@bruno-utils/uuid';
 import xmlFormat from 'xml-formatter';
 import WsBody from '../WsBody/index';
 import StyledWrapper from './StyledWrapper';
@@ -37,7 +38,19 @@ const WSRequestPane = ({
   const tabs = useSelector((state) => state.tabs.tabs);
   const activeTabUid = useSelector((state) => state.tabs.activeTabUid);
 
+  const body = getPropertyFromDraftOrRequest(item, 'request.body') as WebSocketRequestBody | undefined;
+  // Held here, not in WsBody, so the open messages survive switching pane tabs.
+  const [expandedUidList, setExpandedUidList] = useState<string[]>(() => {
+    const messages = body?.ws || [];
+    const uid = messages[getSelectedWsMessageIndex(messages)]?.uid;
+
+    return uid ? [uid] : [];
+  });
+  const [newMessageUid, setNewMessageUid] = useState<string | null>(null);
+
   const selectTab = (tab: any) => {
+    // The new message's name editor opens once; coming back to Body doesn't reopen it.
+    setNewMessageUid(null);
     dispatch(updateRequestPaneTab({
       uid: item.uid,
       requestPaneTab: tab
@@ -45,14 +58,13 @@ const WSRequestPane = ({
   };
 
   const focusedTab = find(tabs, (t) => t.uid === activeTabUid);
-  const body = getPropertyFromDraftOrRequest(item, 'request.body') as WebSocketRequestBody | undefined;
-  const [addedMessageUid, setAddedMessageUid] = useState<string | null>(null);
 
   const addNewMessage = () => {
     const currentMessages: WebSocketMessage[] = Array.isArray(body?.ws)
       ? body.ws.map((msg) => ({ ...msg, selected: false }))
       : [];
     const uid = uuid();
+
     currentMessages.push({
       uid,
       name: `message ${currentMessages.length + 1}`,
@@ -60,12 +72,15 @@ const WSRequestPane = ({
       type: 'json',
       selected: true
     });
+
     dispatch(updateRequestBody({
       content: currentMessages,
       itemUid: item.uid,
       collectionUid: collection.uid
     }));
-    setAddedMessageUid(uid);
+
+    setExpandedUidList((prev) => [...prev, uid]);
+    setNewMessageUid(uid);
   };
 
   const onPrettifyAll = () => {
@@ -74,11 +89,14 @@ const WSRequestPane = ({
 
     currentMessages.forEach((msg, i) => {
       const prettify = PRETTIFIERS[msg.type];
+
       if (!prettify) {
         return;
       }
+
       try {
         const pretty = prettify(msg.content);
+
         if (pretty !== msg.content) {
           currentMessages[i] = { ...msg, content: pretty };
           changed = true;
@@ -115,7 +133,9 @@ const WSRequestPane = ({
             collection={collection}
             handleRun={handleRun}
             onAddMessage={addNewMessage}
-            addedMessageUid={addedMessageUid}
+            expandedUidList={expandedUidList}
+            setExpandedUidList={setExpandedUidList}
+            newMessageUid={newMessageUid}
           />
         );
       }

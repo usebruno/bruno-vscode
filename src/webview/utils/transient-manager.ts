@@ -16,7 +16,7 @@
  */
 
 import type { NewTransientRequest, RequestKind } from '@bruno-utils/collection';
-import { uuid } from 'utils/common/index';
+import { uuid } from '@bruno-utils/uuid';
 
 interface TransientItem {
   uid: string;

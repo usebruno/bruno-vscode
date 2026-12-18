@@ -1,82 +1,50 @@
 import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
 import { IconPlus } from '@tabler/icons';
-import { useState, useRef, useEffect } from 'react';
-import { useDispatch } from 'react-redux';
+import { useEffect } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import { useAppDispatch } from 'providers/ReduxStore/hooks';
 import type { AppCollection, AppItem, WebSocketRequestBody } from '@bruno-types';
 import { getPropertyFromDraftOrRequest, getSelectedWsMessageIndex } from 'utils/collections/index';
 import StyledWrapper from './StyledWrapper';
 import { SingleWSMessage } from './SingleWSMessage/index';
+import useMessageListScroll from './useMessageListScroll';
 
 interface WSBodyProps {
   item: AppItem;
   collection: AppCollection;
   handleRun?: () => void;
   onAddMessage: () => void;
-  // Uid of the message Add Message last created.
-  addedMessageUid: string | null;
+  expandedUidList: string[];
+  setExpandedUidList: Dispatch<SetStateAction<string[]>>;
+  // Uid of the message Add Message just created; it mounts with its name editor open.
+  newMessageUid: string | null;
 }
-
-// Frames to re-align an opened message while its editor grows.
-const ALIGN_FRAMES = 12;
-// Frames to hold the list's scroll after a keystroke.
-const PIN_FRAMES = 8;
 
 const WSBody = ({
   item,
   collection,
   handleRun,
   onAddMessage,
-  addedMessageUid
+  expandedUidList,
+  setExpandedUidList,
+  newMessageUid
 }: WSBodyProps) => {
-  const dispatch = useDispatch();
-  const messagesContainerRef = useRef<HTMLDivElement | null><HTMLDivElement>(null);
-  const scrollFrameRef = useRef<number | null>(null);
+  const dispatch = useAppDispatch();
   const body = getPropertyFromDraftOrRequest(item, 'request.body') as WebSocketRequestBody | undefined;
   const messages = body?.ws || [];
-
   const selectedIndex = getSelectedWsMessageIndex(messages);
-
-  const [expandedUidList, setExpandedUidList] = useState<string[]>(() => {
-    const uid = messages[selectedIndex]?.uid;
-
-    return uid ? [uid] : [];
-  });
-  // Open the message Add Message just created, during render so it mounts open. The uid present
-  // at mount is not new, so a remount (switching tabs) doesn't reopen it.
-  const [seenAddedUid, setSeenAddedUid] = useState(addedMessageUid);
-  const [newMessageUid, setNewMessageUid] = useState<string | null>(null);
-  if (addedMessageUid !== seenAddedUid) {
-    setSeenAddedUid(addedMessageUid);
-    if (addedMessageUid) {
-      setExpandedUidList((prev) => [...prev, addedMessageUid]);
-      setNewMessageUid(addedMessageUid);
-    }
-  }
-
-  // The list only renders with messages, so re-observe it once the first is added.
-  const hasMessages = messages.length > 0;
-  const [paneHeight, setPaneHeight] = useState(0);
-  useEffect(() => {
-    const messagesContainer = messagesContainerRef.current;
-    if (!messagesContainer || typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const resizeObserver = new ResizeObserver(() => setPaneHeight(messagesContainer.clientHeight));
-    resizeObserver.observe(messagesContainer);
-    setPaneHeight(messagesContainer.clientHeight);
-
-    return () => resizeObserver.disconnect();
-  }, [hasMessages]);
+  const { listRef, paneHeight, scrollMessageToTop, pinListScroll, cancelScrollFrames } = useMessageListScroll(messages.length > 0);
 
   const selectMessage = (index: number) => {
     if (index === selectedIndex) {
       return;
     }
+
     const updated = messages.map((msg, i) => ({
       ...msg,
       selected: i === index
     }));
-    
+
     dispatch(updateRequestBody({
       content: updated,
       itemUid: item.uid,
@@ -84,56 +52,16 @@ const WSBody = ({
     }));
   };
 
-  const cancelScrollFrames = () => {
-    if (scrollFrameRef.current !== null) {
-      cancelAnimationFrame(scrollFrameRef.current);
-      scrollFrameRef.current = null;
-    }
-  };
-
-  // Runs `step` for `frames` animation frames, cancelling any earlier run.
-  const runOnScrollFrames = (frames: number, step: (list: HTMLDivElement) => void) => {
-    cancelScrollFrames();
-    let remaining = frames;
-    const tick = () => {
-      const list = messagesContainerRef.current;
-      if (!list) {
-        scrollFrameRef.current = null;
-
-        return;
-      }
-      step(list);
-      remaining -= 1;
-      scrollFrameRef.current = remaining > 0 ? requestAnimationFrame(tick) : null;
-    };
-    scrollFrameRef.current = requestAnimationFrame(tick);
-  };
-
-  // Scroll the list so the given message's header sits at the top.
-  const scrollMessageToTop = (uid: string) => {
-    const index = messages.findIndex((m) => m.uid === uid);
-    if (index === -1) {
-      return;
-    }
-    runOnScrollFrames(ALIGN_FRAMES, (list) => {
-      const wrapper = list.children[index];
-      if (wrapper) {
-        list.scrollTop += wrapper.getBoundingClientRect().top - list.getBoundingClientRect().top;
-      }
-    });
-  };
-
   // Scroll a new message to the top once rendered; keyed on its uid so edits don't re-scroll.
   useEffect(() => {
-    if (newMessageUid) {
-      scrollMessageToTop(newMessageUid);
+    const index = messages.findIndex((m) => m.uid === newMessageUid);
+
+    if (index !== -1) {
+      scrollMessageToTop(index);
     }
   }, [newMessageUid]);
 
-  const toggleMessage = (uid: string | undefined) => {
-    if (!uid) {
-      return;
-    }
+  const toggleMessage = (uid: string, index: number) => {
     const isExpanded = expandedUidList.includes(uid);
 
     setExpandedUidList((prev) => (
@@ -142,29 +70,9 @@ const WSBody = ({
 
     // Scroll to the top only when expanding.
     if (!isExpanded) {
-      scrollMessageToTop(uid);
+      scrollMessageToTop(index);
     }
   };
-
-  // Typing can make the browser scroll the list to the cursor; hold it still for a few frames.
-  // Wheel or touch scrolling releases it.
-  const pinListScroll = () => {
-    const container = messagesContainerRef.current;
-    if (!container) {
-      return;
-    }
-    const top = container.scrollTop;
-    runOnScrollFrames(PIN_FRAMES, (list) => {
-      if (list.scrollTop !== top) {
-        list.scrollTop = top;
-      }
-    });
-  };
-
-  // Cancel pending frames on unmount (safe with the first render's copy: it only reads a ref).
-  useEffect(() => {
-    return () => cancelScrollFrames();
-  }, []);
 
   if (!messages.length) {
     return (
@@ -183,7 +91,7 @@ const WSBody = ({
   return (
     <StyledWrapper>
       <div
-        ref={messagesContainerRef}
+        ref={listRef}
         className="messages-container"
         data-testid="ws-messages-container"
         onKeyDownCapture={pinListScroll}
@@ -192,14 +100,14 @@ const WSBody = ({
       >
         {messages.map((message, index) => (
           <SingleWSMessage
-            key={message.uid ?? index}
+            key={message.uid}
             message={message}
             item={item}
             collection={collection}
             index={index}
             handleRun={handleRun}
             isExpanded={expandedUidList.includes(message.uid)}
-            onToggle={() => toggleMessage(message.uid)}
+            onToggle={() => toggleMessage(message.uid, index)}
             isNew={newMessageUid === message.uid}
             isSelected={selectedIndex === index}
             onSelect={() => selectMessage(index)}

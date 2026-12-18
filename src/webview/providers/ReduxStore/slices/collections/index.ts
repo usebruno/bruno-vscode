@@ -16,7 +16,7 @@ import {
   deleteItemInCollectionByPathname,
   getUniqueTagsFromItems
 } from 'utils/collections';
-import type { ScriptErrorPhase } from '@bruno-types';
+import type { ScriptErrorPhase, WebSocketMessage, WebSocketRequestBody } from '@bruno-types';
 import {
   SCRIPT_ERROR_PHASES,
   SCRIPT_ERROR_FIELDS,
@@ -236,46 +236,23 @@ const getItemSeq = (data: any, fallback?: number | null): number => {
   return Number.isFinite(num) && num >= 1 ? num : (fallback ?? 1);
 };
 
-// Paths of the request's uid-keyed lists.
-const REQUEST_UID_PATHS = [
-  'params',
-  'headers',
-  'vars.req',
-  'vars.res',
-  'assertions',
-  'body.formUrlEncoded',
-  'body.multipartForm',
-  'body.file',
-  'body.ws'
-];
+// Keep the stored WebSocket message uids (by position) across a reparse, so a reload doesn't
+// remount the messages and collapse the open ones.
+const mergeRequest = <T extends object>(existingRequest: T | null | undefined, newRequest: T | null | undefined) => {
+  const existingMessages: WebSocketMessage[] | undefined = get(existingRequest, 'body.ws');
+  const newMessages: WebSocketMessage[] | undefined = get(newRequest, 'body.ws');
 
-type UidEntry = { uid?: string };
-
-const setAtPath = (target: Record<string, unknown>, [key, ...rest]: string[], value: unknown): Record<string, unknown> => ({
-  ...target,
-  [key]: rest.length ? setAtPath(target[key] as Record<string, unknown>, rest, value) : value
-});
-
-// Keep the stored list uids (by position) across a reparse, so a reload doesn't remount rows.
-const mergeRequestWithPreservedUids = <T extends object>(existingRequest: T | null | undefined, newRequest: T | null | undefined) => {
-  if (!existingRequest || !newRequest) {
+  if (!newRequest || !Array.isArray(existingMessages) || !Array.isArray(newMessages)) {
     return newRequest;
   }
 
-  return REQUEST_UID_PATHS.reduce((merged, path) => {
-    const newEntries: unknown = get(merged, path);
-    const existingEntries: unknown = get(existingRequest, path);
-    if (!Array.isArray(newEntries) || !newEntries.length || !Array.isArray(existingEntries)) {
-      return merged;
-    }
-    const entries = newEntries.map((entry: UidEntry, i: number) => {
-      const existingUid = (existingEntries[i] as UidEntry | undefined)?.uid;
+  const ws = newMessages.map((message, i) => {
+    const existingUid = existingMessages[i]?.uid;
 
-      return existingUid ? { ...entry, uid: existingUid } : entry;
-    });
+    return existingUid ? { ...message, uid: existingUid } : message;
+  });
 
-    return setAtPath(merged as Record<string, unknown>, path.split('.'), entries) as T;
-  }, newRequest);
+  return { ...newRequest, body: { ...(get(newRequest, 'body') as WebSocketRequestBody), ws } };
 };
 
 const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEventPayload) => {
@@ -293,7 +270,7 @@ const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEven
 
   if (keepHydrated) return;
 
-  item.request = mergeRequestWithPreservedUids(item.request, data?.request);
+  item.request = mergeRequest(item.request, data?.request);
   item.settings = data?.settings;
   item.examples = (data as any)?.examples;
   item.app = (data as any)?.app;
@@ -1950,7 +1927,7 @@ export const collectionsSlice = createSlice({
           existingItem.type = data?.type;
           existingItem.seq = getItemSeq(data, existingItem.seq);
           existingItem.tags = (data as any)?.tags;
-          existingItem.request = mergeRequestWithPreservedUids(existingItem.request, data?.request);
+          existingItem.request = mergeRequest(existingItem.request, data?.request);
           existingItem.settings = data?.settings;
           existingItem.examples = (data as any)?.examples;
           existingItem.app = (data as any)?.app;
