@@ -10,7 +10,7 @@ import {
   sendRequestByName,
   setSandboxMode,
   clearResponse,
-  runCommand,
+  runCommand
 } from '../utils/page/actions';
 import { activeEditor, getWebviewFrame } from '../utils/page/webviews';
 import { buildCommonLocators } from '../utils/page/locators';
@@ -65,8 +65,8 @@ async function verifySetHeaders(page, sidebar, collectionName) {
         'from-batch-one',
         'x-batch-two',
         'from-batch-two',
-        'overridden-by-set-headers',
-      ],
+        'overridden-by-set-headers'
+      ]
     }
   );
 }
@@ -103,7 +103,7 @@ async function verifySetBody(page, sidebar, collectionName) {
     { tab: 'Response' },
     {
       contains: ['username', 'bruno-user', 'password', 'bruno-pass', 'requestedAt'],
-      notContains: ['original-body'],
+      notContains: ['original-body']
     }
   );
 }
@@ -159,7 +159,7 @@ test.describe('Request API Scripts', () => {
       'x-collection-header': 'from-collection',
       'x-folder-header': 'from-folder',
       'x-fixture': 'from-fixture',
-      'x-trace-id': 'trace-42',
+      'x-trace-id': 'trace-42'
     });
     const expectedHeaderKeys = JSON.stringify(['x-collection-header', 'x-fixture', 'x-folder-header', 'x-trace-id']);
 
@@ -203,6 +203,7 @@ test.describe('Request API Scripts', () => {
 
       const logsFrame = await test.step('Open logs', async () => {
         await runCommand(page, 'Bruno Logs: Focus on Logs View');
+
         return getWebviewFrame(page, (frame) => buildCommonLocators(frame).logs.container());
       });
       const logs = buildCommonLocators(logsFrame).logs.container();

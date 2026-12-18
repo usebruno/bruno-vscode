@@ -897,6 +897,10 @@ export async function clearResponse(editor: Frame | FrameLocator): Promise<void>
 
   await editor.locator('.response-pane').getByRole('tab', { name: 'Response' }).click();
 
+  if (await response.error().isVisible()) {
+    return;
+  }
+
   const clearBtn = response.actionButton('clear');
   const moreActionsBtn = editor.locator('.response-pane-actions-wrapper').getByTitle('More actions');
   await clearBtn.or(moreActionsBtn).filter({ visible: true }).waitFor({ state: 'visible' });
