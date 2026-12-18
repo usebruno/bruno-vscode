@@ -239,8 +239,8 @@ const getItemSeq = (data: any, fallback?: number | null): number => {
 // Keep the stored WebSocket message uids (by position) across a reparse, so a reload doesn't
 // remount the messages and collapse the open ones.
 const mergeRequest = <T extends object>(existingRequest: T | null | undefined, newRequest: T | null | undefined) => {
-  const existingMessages: WebSocketMessage[] | undefined = get(existingRequest, 'body.ws');
-  const newMessages: WebSocketMessage[] | undefined = get(newRequest, 'body.ws');
+  const existingMessages = get(existingRequest, 'body.ws') as WebSocketMessage[] | undefined;
+  const newMessages = get(newRequest, 'body.ws') as WebSocketMessage[] | undefined;
 
   if (!newRequest || !Array.isArray(existingMessages) || !Array.isArray(newMessages)) {
     return newRequest;

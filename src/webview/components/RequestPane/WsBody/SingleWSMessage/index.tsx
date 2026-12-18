@@ -20,7 +20,7 @@ interface SingleWSMessageProps {
   item: AppItem;
   collection: AppCollection;
   index: number;
-  handleRun?: () => void;
+  handleRun?: (() => void) | undefined;
   isExpanded: boolean;
   onToggle: () => void;
   isNew: boolean;
@@ -36,7 +36,7 @@ const codemirrorMode: Record<string, string> = {
 };
 
 // Maps a stored type or picked mode to json, xml or text.
-const typeToMode = (type?: string) => {
+const typeToMode = (type?: string | null) => {
   switch (type) {
     case 'json': return 'json';
     case 'xml': return 'xml';
@@ -294,7 +294,7 @@ export const SingleWSMessage = ({
             theme={displayedTheme}
             font={get(preferences, 'font.codeFont', 'default')}
             fontSize={fontSize}
-            value={content}
+            value={content ?? ''}
             onEdit={onEdit}
             onRun={handleRun}
             mode={codemirrorMode[displayMode]}

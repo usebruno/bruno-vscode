@@ -407,6 +407,6 @@ export const closeWsConnection = async (requestId: any) => {
 export const getWsConnectionStatus = async (requestId: string): Promise<WsConnectionStatusResult> => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
-    ipcRenderer.invoke('renderer:ws:connection-status', requestId).then(resolve).catch(reject);
+    ipcRenderer.invoke<WsConnectionStatusResult>('renderer:ws:connection-status', requestId).then(resolve).catch(reject);
   });
 };

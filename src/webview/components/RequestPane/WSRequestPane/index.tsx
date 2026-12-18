@@ -8,7 +8,7 @@ import { IconPlus, IconWand } from '@tabler/icons';
 import { find } from 'lodash';
 import { updateRequestPaneTab } from 'providers/ReduxStore/slices/tabs';
 import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
@@ -92,14 +92,14 @@ const WSRequestPane = ({
     let changed = false;
 
     currentMessages.forEach((msg, i) => {
-      const prettify = PRETTIFIERS[msg.type];
+      const prettify = msg.type && PRETTIFIERS[msg.type];
 
       if (!prettify) {
         return;
       }
 
       try {
-        const pretty = prettify(msg.content);
+        const pretty = prettify(msg.content ?? '');
 
         if (pretty !== msg.content) {
           currentMessages[i] = { ...msg, content: pretty };

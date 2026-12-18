@@ -3,7 +3,7 @@ import { IconPlus } from '@tabler/icons';
 import { forwardRef, useImperativeHandle } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { useAppDispatch } from 'providers/ReduxStore/hooks';
-import type { AppCollection, AppItem, WebSocketRequestBody } from '@bruno-types';
+import type { AppCollection, AppItem, WebSocketMessage, WebSocketRequestBody } from '@bruno-types';
 import { getPropertyFromDraftOrRequest, getSelectedWsMessageIndex } from 'utils/collections/index';
 import StyledWrapper from './StyledWrapper';
 import { SingleWSMessage } from './SingleWSMessage/index';
@@ -12,7 +12,7 @@ import useMessageListScroll from './useMessageListScroll';
 interface WSBodyProps {
   item: AppItem;
   collection: AppCollection;
-  handleRun?: () => void;
+  handleRun?: (() => void) | undefined;
   onAddMessage: () => void;
   expandedUidList: string[];
   setExpandedUidList: Dispatch<SetStateAction<string[]>>;
@@ -35,7 +35,8 @@ const WSBody = forwardRef<WSBodyRef, WSBodyProps>(({
 }, ref) => {
   const dispatch = useAppDispatch();
   const body = getPropertyFromDraftOrRequest(item, 'request.body') as WebSocketRequestBody | undefined;
-  const messages = body?.ws || [];
+  // The host gives every message a uid when it loads the request, and Add Message gives new ones one.
+  const messages = (body?.ws || []) as Array<WebSocketMessage & { uid: string }>;
   const selectedIndex = getSelectedWsMessageIndex(messages);
   const { listRef, paneHeight, scrollMessageToTop, pinListScroll, cancelScrollFrames } = useMessageListScroll(messages.length > 0);
 
