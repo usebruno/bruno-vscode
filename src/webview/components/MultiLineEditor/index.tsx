@@ -110,6 +110,7 @@ class MultiLineEditor extends Component<MultiLineEditorProps, MultiLineEditorSta
     setupLinkAware(this.editor);
 
     this.editor.setValue(String(this.props.value) || '');
+    this.editor.clearHistory();
     this.editor.on('change', this._onEdit);
     this.addOverlay(variables);
 

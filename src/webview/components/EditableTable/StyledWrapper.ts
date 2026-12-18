@@ -7,7 +7,7 @@ const StyledWrapper = styled.div`
   overflow: hidden;
 
   .table-container {
-    overflow-y: auto;
+    overflow: clip;
     border-radius: ${(props) => props.theme.border.radius.base};
     border: solid 1px ${(props) => props.theme.border.border0};
   }
