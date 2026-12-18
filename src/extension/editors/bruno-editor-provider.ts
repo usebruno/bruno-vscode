@@ -50,7 +50,7 @@ interface ScriptErrorFocus {
 
 const pendingVariablesModeRequests = new Map<string, { collectionRoot: string }>();
 const pendingScriptErrorFocus = new Map<string, ScriptErrorFocus>();
-// Stores view data per webview so renderer:ready can re-send as fallback
+// The view each webview shows, so a script error can be focused in an editor that is already open
 const viewDataByWebview = new Map<vscode.Webview, Record<string, unknown>>();
 const webviewByFilePath = new Map<string, vscode.Webview>();
 
@@ -344,6 +344,8 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
 
     if (type === 'invoke' && requestId) {
       setCurrentWebview(webview);
+      // A webview that was already ready has mounted again (a reload, for example) and lost its view
+      const wasReady = channel === 'renderer:ready' && stateManager.isReady(webview);
 
       try {
         let result: unknown;
@@ -360,16 +362,9 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
           result
         });
 
-        if (channel === 'renderer:ready') {
-          // Collection loading already started in resolveCustomTextEditor.
-          // The renderer:ready handler (preferences/global-envs) was invoked above.
-          // Re-send view data as fallback in case the proactive send was missed.
-          const storedViewData = viewDataByWebview.get(webview);
-          if (storedViewData) {
-            stateManager.sendTo(webview, 'main:set-view', storedViewData);
-          }
-          clearCurrentWebview();
-          return;
+        const viewData = viewDataByWebview.get(webview);
+        if (wasReady && viewData) {
+          stateManager.sendTo(webview, 'main:set-view', viewData);
         }
       } catch (error) {
         webview.postMessage({

@@ -1,11 +1,17 @@
 
 import * as vscode from 'vscode';
-import { registerHandler, registerEventListener, emit, sendToWebview, broadcastToAllWebviews } from './handlers';
+import { registerHandler, registerEventListener, emit, sendToWebview, broadcastToAllWebviews, getCurrentWebview } from './handlers';
 import { getPreferences, savePreferences, preferencesUtil } from '../store/preferences';
 import { globalEnvironmentsStore } from '../store/global-environments';
+import { stateManager } from '../webview/state-manager';
 
 const registerPreferencesIpc = (): void => {
   registerHandler('renderer:ready', async () => {
+    const webview = getCurrentWebview();
+    if (webview) {
+      stateManager.markReady(webview);
+    }
+
     const preferences = getPreferences();
     sendToWebview('main:load-preferences', preferences);
 
