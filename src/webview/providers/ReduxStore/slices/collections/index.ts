@@ -244,13 +244,13 @@ const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEven
   item.name = data?.name;
   item.type = data?.type;
   item.seq = getItemSeq(data, item.seq);
-  item.tags = (data as any)?.tags;
   item.filename = meta.name;
   item.pathname = meta.pathname;
   item.size = size;
 
   if (keepHydrated) return;
 
+  item.tags = (data as any)?.tags;
   item.request = data?.request;
   item.settings = data?.settings;
   item.examples = (data as any)?.examples;

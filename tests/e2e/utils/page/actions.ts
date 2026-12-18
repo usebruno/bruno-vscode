@@ -123,6 +123,13 @@ export async function expandFolder(sidebar: Sidebar, folderName: string): Promis
   await sidebar.expandFolder(folderName);
 }
 
+export async function reloadWindow(page: Page): Promise<void> {
+  const reloaded = page.waitForEvent('load');
+  await runCommand(page, 'Developer: Reload Window');
+  await reloaded;
+  await page.locator('.monaco-workbench .activitybar').waitFor({ timeout: 30_000 });
+}
+
 export async function collapseCollection(sidebar: Sidebar, collectionName: string): Promise<void> {
   await sidebar.collapseCollection(collectionName);
 }
@@ -1386,6 +1393,21 @@ export async function setHeaders(page: Page, target: string, rows: TableRow[]): 
   const itemType = await openTab(page, target, 'Headers');
   const { headersTable } = buildCommonLocators(activeEditor(page));
   await addTableRows(page, headersTable(itemType), rows, 'editor');
+  await saveItem(page, itemType);
+}
+
+// e.g. setSettings('request-1', { tags: ['smoke'] })
+export async function setSettings(page: Page, request: string, settings: { tags?: string[] }): Promise<void> {
+  const itemType = await openTab(page, request, 'Settings');
+  const { requestSettings } = editorLocators(page);
+
+  for (const tag of settings.tags ?? []) {
+    await requestSettings.tagInput().click();
+    await page.keyboard.insertText(tag);
+    await page.keyboard.press('Enter');
+    await requestSettings.tag(tag).waitFor();
+  }
+
   await saveItem(page, itemType);
 }
 
