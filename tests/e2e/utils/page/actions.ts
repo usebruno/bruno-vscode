@@ -890,11 +890,15 @@ export async function sendRequest(
 
 /** Clears the response currently shown in the request editor, if there is one. */
 export async function clearResponse(editor: Frame | FrameLocator): Promise<void> {
-  const clearBtn = editor.getByTestId('response-clear-btn');
-  if (await clearBtn.isVisible()) {
-    await clearBtn.click();
-    await editor.locator('[data-testid="response-status-code"]').waitFor({ state: 'hidden' });
+  const { response } = buildCommonLocators(editor);
+  if (!(await response.statusCode().isVisible())) {
+    return;
   }
+
+  await editor.locator('.response-pane').getByRole('tab', { name: 'Response' }).click();
+  await editor.locator('.response-pane-actions-wrapper').getByTitle('More actions').click();
+  await editor.getByRole('menuitem', { name: 'Clear response' }).click();
+  await response.statusCode().waitFor({ state: 'hidden' });
 }
 
 
