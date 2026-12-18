@@ -1,14 +1,30 @@
 import React, { memo, useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
-import { TableVirtuoso } from 'react-virtuoso';
+import { TableVirtuoso, type ItemProps } from 'react-virtuoso';
 import { IconTrash, IconAlertCircle, IconGripVertical, IconMinusVertical } from '@tabler/icons';
 import { Tooltip } from 'react-tooltip';
 import { uuid } from '@bruno-utils/uuid';
 import StyledWrapper from './StyledWrapper';
 
-const TableRow = memo(({ item, context, ...rest }: any) => {
-  const rowIndex = Number(rest['data-item-index']);
+interface EditableRow {
+  uid: string;
+  [key: string]: unknown;
+}
+
+interface RowContext {
+  reorderable: boolean;
+  reorderableRowCount: number;
+  isLastEmptyRow: (row: EditableRow, index: number) => boolean;
+  handleDragStart: (e: React.DragEvent, index: number) => void;
+  handleDragOver: (e: React.DragEvent, index: number) => void;
+  handleDrop: (e: React.DragEvent, index: number) => void;
+  handleDragEnd: () => void;
+  setHoveredRow: (index: number | null) => void;
+}
+
+const TableRow = memo(({ item, context, ...rest }: ItemProps<EditableRow> & { context: RowContext }) => {
+  const rowIndex = rest['data-item-index'] ?? -1;
   const { reorderable, reorderableRowCount, isLastEmptyRow, handleDragStart, handleDragOver, handleDrop, handleDragEnd, setHoveredRow } = context;
-  const canDrag = reorderable && !isLastEmptyRow(item, rowIndex) && rowIndex < reorderableRowCount;
+  const canDrag = reorderable && rowIndex >= 0 && !isLastEmptyRow(item, rowIndex) && rowIndex < reorderableRowCount;
 
   return (
     <tr
@@ -43,7 +59,7 @@ const EditableTable = ({
 }: any) => {
   const tableRef = useRef<HTMLDivElement>(null);
   const emptyRowUidRef = useRef<string | null>(null);
-  const [hoveredRow, setHoveredRow] = useState(null);
+  const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const [, setDragStart] = useState(null);
   const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null);
 
@@ -350,7 +366,15 @@ const EditableTable = ({
     handleDrop,
     handleDragEnd,
     setHoveredRow
-  }), [reorderable, reorderableRowCount, isLastEmptyRow, handleDragStart, handleDragOver, handleDrop, handleDragEnd]);
+  }), [
+    reorderable,
+    reorderableRowCount,
+    isLastEmptyRow,
+    handleDragStart,
+    handleDragOver,
+    handleDrop,
+    handleDragEnd
+  ]);
 
   const renderHeaderRow = useCallback(() => (
     <tr>

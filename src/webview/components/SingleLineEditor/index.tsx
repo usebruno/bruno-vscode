@@ -129,6 +129,7 @@ class SingleLineEditor extends Component<SingleLineEditorProps, SingleLineEditor
     );
 
     this.editor.setValue(String(this.props.value ?? ''));
+    this.editor.clearHistory();
     this.editor.on('change', this._onEdit);
     this.editor.on('paste', this._onPaste);
     this.addOverlay(variables);
