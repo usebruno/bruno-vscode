@@ -20,7 +20,8 @@ export type {
 export type {
   WebSocketRequest,
   WebSocketRequestBody,
-  WebSocketMessage
+  WebSocketMessage,
+  WebSocketConnectionStatus
 } from './websocket';
 
 export type Request = HttpRequest | GrpcRequest | WebSocketRequest;

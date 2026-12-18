@@ -80,16 +80,23 @@ export async function newTransientRequest(sidebar: Sidebar, type: TransientReque
   return sidebar.newTransientRequest(type, curl);
 }
 
-/** Save the unsaved request in the tab titled `from` into a collection as `name`; the tab is replaced by the saved file's. */
-export async function saveTransientRequest(page: Page, sidebar: Sidebar, from: string, name: string, options?: SaveRequestOptions): Promise<void> {
-  // Bring the request to the front, and let the focus VS Code gives a shown webview land before
-  // going on: it comes a moment after the switch, and would close the collection picker the save opens.
-  await buildCommonLocators(page).workbench.editorTab(from).click();
+/**
+ * Bring the editor tab titled `title` to the front and wait for the focus VS Code gives its webview:
+ * it lands a moment after the switch, and would close a quick pick opened before it.
+ */
+export async function focusEditorTab(page: Page, title: string): Promise<void> {
+  await buildCommonLocators(page).workbench.editorTab(title).click();
   await page.waitForFunction(
     () => document.activeElement?.tagName === 'IFRAME' && document.activeElement.classList.contains('webview'),
     undefined,
     { timeout: 10_000 }
   );
+}
+
+/** Save the unsaved request in the tab titled `from` into a collection as `name`; the tab is replaced by the saved file's. */
+export async function saveTransientRequest(page: Page, sidebar: Sidebar, from: string, name: string, options?: SaveRequestOptions): Promise<void> {
+  // The collection picker the save opens would be closed by a late webview focus.
+  await focusEditorTab(page, from);
   await activeEditor(page).locator('#request-url').click();
   await saveFileByKeyboard(page);
   await sidebar.answerSaveRequest(name, options);
@@ -1196,6 +1203,84 @@ export async function sendGrpcRequest(
 export async function connectWebSocket(page: Page, request: string): Promise<void> {
   await openRequestEditor(page, request);
   await editorLocators(page).ws.connectButton().click();
+}
+
+// Adds a WebSocket message through the Body tab's Add Message, keeping its default name.
+async function addWsMessage(page: Page): Promise<void> {
+  const { wsMessages } = editorLocators(page);
+  const index = await wsMessages.items().count();
+
+  await wsMessages.addButton().click({ timeout: 10_000 });
+  // A new message opens with its name in edit; Enter keeps the default name.
+  await wsMessages.nameInput(index).press('Enter', { timeout: 10_000 });
+  await wsMessages.label(index).waitFor({ timeout: 10_000 });
+}
+
+// Replaces a WebSocket message's content and waits for the editor to show it.
+async function setWsMessage(page: Page, index: number, content: string): Promise<void> {
+  const editor = editorLocators(page).wsMessages.editor(index);
+
+  await setCodeMirrorValue(page, editor, content);
+  await editor.filter({ hasText: content.split('\n')[0].trim() }).waitFor();
+}
+
+// Writes each content into the WebSocket message at its position, adding messages as needed, then saves.
+// e.g. setWsMessages(page, 'ws-request', ['{"id":1}', 'hello'])
+export async function setWsMessages(page: Page, request: string, contents: string[]): Promise<void> {
+  await openRequestEditor(page, request);
+  const { tabs, wsMessages } = editorLocators(page);
+  await tabs.byKey('body').click();
+  await wsMessages.item(0).waitFor();
+
+  for (const [index, content] of contents.entries()) {
+    if (index >= await wsMessages.items().count()) {
+      await addWsMessage(page);
+    }
+
+    await setWsMessage(page, index, content);
+  }
+
+  await saveRequest(page);
+}
+
+// A message's actions show on hover, so hover its header and retry if a repaint hides them.
+async function clickWsMessageAction(page: Page, index: number, action: Locator): Promise<void> {
+  const { wsMessages } = editorLocators(page);
+
+  await expect(async () => {
+    await wsMessages.header(index).hover({ timeout: 2_000 });
+    await action.click({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
+export async function sendWsMessage(page: Page, index: number): Promise<void> {
+  await clickWsMessageAction(page, index, editorLocators(page).wsMessages.sendButton(index));
+}
+
+export async function deleteWsMessage(page: Page, index: number): Promise<void> {
+  const { wsMessages } = editorLocators(page);
+  const count = await wsMessages.items().count();
+
+  await clickWsMessageAction(page, index, wsMessages.deleteButton(index));
+  await wsMessages.item(count - 1).waitFor({ state: 'detached' });
+}
+
+// Renames a WebSocket message by double-clicking its label.
+export async function renameWsMessage(page: Page, index: number, name: string): Promise<void> {
+  const { wsMessages } = editorLocators(page);
+
+  await wsMessages.label(index).dblclick();
+  await wsMessages.nameInput(index).fill(name);
+  await wsMessages.nameInput(index).press('Enter');
+  await wsMessages.label(index).waitFor();
+}
+
+// Selects the WebSocket message the URL bar's Send sends.
+export async function selectWsMessage(page: Page, index: number): Promise<void> {
+  const { wsMessages } = editorLocators(page);
+
+  await wsMessages.label(index).click();
+  await wsMessages.item(index).and(activeEditor(page).locator(':not(.disabled)')).waitFor();
 }
 
 async function saveItem(page: Page, itemType: 'collection' | 'folder' | 'request') {

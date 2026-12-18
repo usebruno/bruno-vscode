@@ -1,6 +1,6 @@
 import cloneDeep from 'lodash/cloneDeep';
 import { resolvePath } from 'utils/filesystem';
-import type { RequestSent, ResponseTimeline } from '@bruno-types';
+import type { AppCollection, AppItem, Environment, RequestSent, ResponseTimeline, WebSocketConnectionStatus } from '@bruno-types';
 
 interface HttpResponse {
   error?: string | Error;
@@ -22,9 +22,9 @@ interface GrpcConnectionResult {
   error?: string;
 }
 
-interface WsConnectionResult {
+interface WsConnectionStatusResult {
   success?: boolean;
-  isActive?: boolean;
+  status?: WebSocketConnectionStatus;
   error?: string;
 }
 
@@ -273,18 +273,47 @@ export const connectWS = async (item: any, collection: any, environment: any, ru
   });
 };
 
-export const sendWsRequest = async (item: any, collection: any, environment: any, runtimeVariables: any) => {
-  const ensureConnection = async () => {
-    const connectionStatus = await isWsConnectionActive(item.uid) as WsConnectionResult;
-    if (!connectionStatus.isActive) {
-      await connectWS(item, collection, environment, runtimeVariables, { connectOnly: true });
-    }
-  };
+/**
+ * Connect unless a socket is open or opening (messages queued while CONNECTING flush on open).
+ * While DISCONNECTING, wait for the close, then reconnect.
+ */
+const ensureWsConnection = async (
+  item: AppItem,
+  collection: AppCollection,
+  environment: Environment | undefined,
+  runtimeVariables: Record<string, unknown> | null | undefined
+) => {
+  const isOpenOrOpening = (status?: WebSocketConnectionStatus) => status === 'connected' || status === 'connecting';
+  const { status } = await getWsConnectionStatus(item.uid);
 
-  await ensureConnection();
+  if (isOpenOrOpening(status)) {
+    return;
+  }
 
-  // Use queueWsMessage helper to queue all messages with proper variable interpolation
-  const result = await queueWsMessage(item, collection, environment, runtimeVariables, null) as IpcOperationResult;
+  if (status === 'disconnecting') {
+    await closeWsConnection(item.uid);
+  }
+
+  // Another connect may have started while the close finished.
+  const { status: statusAfterClose } = await getWsConnectionStatus(item.uid);
+
+  if (isOpenOrOpening(statusAfterClose)) {
+    return;
+  }
+
+  await connectWS(item, collection, environment, runtimeVariables, { connectOnly: true });
+};
+
+export const sendWsRequest = async (
+  item: AppItem,
+  collection: AppCollection,
+  environment: Environment | undefined,
+  runtimeVariables: Record<string, unknown> | null | undefined,
+  selectedMessageIndex: number
+) => {
+  await ensureWsConnection(item, collection, environment, runtimeVariables);
+
+  const result = await queueWsMessage(item, collection, environment, runtimeVariables, selectedMessageIndex) as IpcOperationResult;
 
   if (result.success) {
     return {};
@@ -299,10 +328,16 @@ export const sendWsRequest = async (item: any, collection: any, environment: any
  * @param {Object} collection - The collection object
  * @param {Object} environment - The environment variables
  * @param {Object} runtimeVariables - The runtime variables
- * @param {string} messageContent - The message content to queue (or null to queue all messages)
+ * @param {number} selectedMessageIndex - Index of the message to queue
  * @returns {Promise<Object>} - The result of the queue operation
  */
-export const queueWsMessage = async (item: any, collection: any, environment: any, runtimeVariables: any, messageContent: any) => {
+export const queueWsMessage = async (
+  item: AppItem,
+  collection: AppCollection,
+  environment: Environment | undefined,
+  runtimeVariables: Record<string, unknown> | null | undefined,
+  selectedMessageIndex: number
+) => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
     ipcRenderer.invoke('renderer:ws:queue-message', {
@@ -310,7 +345,7 @@ export const queueWsMessage = async (item: any, collection: any, environment: an
       collection,
       environment,
       runtimeVariables,
-      messageContent
+      selectedMessageIndex
     }).then(resolve).catch(reject);
   });
 };
@@ -365,25 +400,13 @@ export const closeWsConnection = async (requestId: any) => {
 };
 
 /**
- * Checks if a WebSocket connection is active
- * @param {string} requestId - The request ID to check
- * @returns {Promise<boolean>} - Whether the connection is active
- */
-export const isWsConnectionActive = async (requestId: any) => {
-  return new Promise((resolve, reject) => {
-    const { ipcRenderer } = window;
-    ipcRenderer.invoke('renderer:ws:is-connection-active', requestId).then(resolve).catch(reject);
-  });
-};
-
-/**
  * Get the connection status of a WebSocket connection
  * @param {string} requestId - The request ID to get the connection status of
- * @returns {Promise<Object>} - The result of the get operation
+ * @returns {Promise<WsConnectionStatusResult>} - The connection's status
  */
-export const getWsConnectionStatus = async (requestId: any) => {
+export const getWsConnectionStatus = async (requestId: string): Promise<WsConnectionStatusResult> => {
   return new Promise((resolve, reject) => {
     const { ipcRenderer } = window;
-    ipcRenderer.invoke('renderer:ws:connection-status', requestId).then(resolve).catch(reject);
+    ipcRenderer.invoke<WsConnectionStatusResult>('renderer:ws:connection-status', requestId).then(resolve).catch(reject);
   });
 };

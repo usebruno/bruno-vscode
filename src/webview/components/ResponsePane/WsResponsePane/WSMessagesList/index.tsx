@@ -193,7 +193,9 @@ const WSMessagesList = ({ messages = [] }: { messages?: any[] }) => {
     <StyledWrapper className="ws-messages-list flex flex-col">
       {messages.map((msg, idx, src) => {
         const inFocus = src.length - 1 === idx;
-        return <WSMessageItem key={msg.timestamp} inFocus={inFocus} id={idx} message={msg} />;
+
+        // Keyed by sequence number, since two messages can share a timestamp.
+        return <WSMessageItem key={msg.seq ?? msg.timestamp} inFocus={inFocus} id={idx} message={msg} />;
       })}
     </StyledWrapper>
   );

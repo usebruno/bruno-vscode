@@ -2,18 +2,33 @@ import classnames from 'classnames';
 import Documentation from 'components/Documentation/index';
 import RequestHeaders from 'components/RequestPane/RequestHeaders';
 import StatusDot from 'components/StatusDot/index';
+import ToolHint from 'components/ToolHint/index';
+import ActionIcon from 'ui/ActionIcon';
+import { IconPlus, IconWand } from '@tabler/icons';
 import { find } from 'lodash';
 import { updateRequestPaneTab } from 'providers/ReduxStore/slices/tabs';
-import { useEffect } from 'react';
+import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
+import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import toast from 'react-hot-toast';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
-import { getPropertyFromDraftOrRequest } from 'utils/collections/index';
+import { getPropertyFromDraftOrRequest, getSelectedWsMessageIndex } from 'utils/collections/index';
+import { prettifyJsonString } from 'utils/common/index';
+import { uuid } from '@bruno-utils/uuid';
+import xmlFormat from 'xml-formatter';
 import WsBody from '../WsBody/index';
+import type { WSBodyRef } from '../WsBody/index';
 import StyledWrapper from './StyledWrapper';
 import WSAuth from './WSAuth';
 import WSSettingsPane from '../WSSettingsPane/index';
 import { hasEffectiveAuth } from 'utils/auth';
 import { AUTH_MODES_WS } from 'utils/common/constants';
+import type { WebSocketMessage, WebSocketRequestBody } from '@bruno-types';
+
+const PRETTIFIERS: Record<string, (content: string) => string> = {
+  json: prettifyJsonString,
+  xml: (content) => xmlFormat(content, { collapseContent: true })
+};
 
 const WSRequestPane = ({
   item,
@@ -24,7 +39,20 @@ const WSRequestPane = ({
   const tabs = useSelector((state) => state.tabs.tabs);
   const activeTabUid = useSelector((state) => state.tabs.activeTabUid);
 
+  const body = getPropertyFromDraftOrRequest(item, 'request.body') as WebSocketRequestBody | undefined;
+  // Held here, not in WsBody, so the open messages survive switching pane tabs.
+  const [expandedUidList, setExpandedUidList] = useState<string[]>(() => {
+    const messages = body?.ws || [];
+    const uid = messages[getSelectedWsMessageIndex(messages)]?.uid;
+
+    return uid ? [uid] : [];
+  });
+  const [newMessageUid, setNewMessageUid] = useState<string | null>(null);
+  const wsBodyRef = useRef<WSBodyRef>(null);
+
   const selectTab = (tab: any) => {
+    // The new message's name editor opens once; coming back to Body doesn't reopen it.
+    setNewMessageUid(null);
     dispatch(updateRequestPaneTab({
       uid: item.uid,
       requestPaneTab: tab
@@ -32,6 +60,66 @@ const WSRequestPane = ({
   };
 
   const focusedTab = find(tabs, (t) => t.uid === activeTabUid);
+
+  const addNewMessage = () => {
+    const currentMessages: WebSocketMessage[] = Array.isArray(body?.ws)
+      ? body.ws.map((msg) => ({ ...msg, selected: false }))
+      : [];
+    const uid = uuid();
+
+    currentMessages.push({
+      uid,
+      name: `message ${currentMessages.length + 1}`,
+      content: '',
+      type: 'json',
+      selected: true
+    });
+
+    dispatch(updateRequestBody({
+      content: currentMessages,
+      itemUid: item.uid,
+      collectionUid: collection.uid
+    }));
+
+    setExpandedUidList((prev) => [...prev, uid]);
+    setNewMessageUid(uid);
+    // The scroll runs on the next animation frame, after the new message renders.
+    wsBodyRef.current?.scrollMessageToTop(currentMessages.length - 1);
+  };
+
+  const onPrettifyAll = () => {
+    const currentMessages = body?.ws ? [...body.ws] : [];
+    let changed = false;
+
+    currentMessages.forEach((msg, i) => {
+      const prettify = msg.type && PRETTIFIERS[msg.type];
+
+      if (!prettify) {
+        return;
+      }
+
+      try {
+        const pretty = prettify(msg.content ?? '');
+
+        if (pretty !== msg.content) {
+          currentMessages[i] = { ...msg, content: pretty };
+          changed = true;
+        }
+      } catch (e) {
+        // Leave messages that don't parse unchanged.
+      }
+    });
+
+    if (changed) {
+      dispatch(updateRequestBody({
+        content: currentMessages,
+        itemUid: item.uid,
+        collectionUid: collection.uid
+      }));
+    } else {
+      toast.error('Nothing to prettify');
+    }
+  };
 
   // useEffect must be called before any early returns (React rules of hooks)
   useEffect(() => {
@@ -45,11 +133,14 @@ const WSRequestPane = ({
       case 'body': {
         return (
           <WsBody
+            ref={wsBodyRef}
             item={item}
             collection={collection}
-            hideModeSelector={true}
-            hidePrettifyButton={true}
             handleRun={handleRun}
+            onAddMessage={addNewMessage}
+            expandedUidList={expandedUidList}
+            setExpandedUidList={setExpandedUidList}
+            newMessageUid={newMessageUid}
           />
         );
       }
@@ -112,6 +203,20 @@ const WSRequestPane = ({
           Docs
           {docs && docs.length > 0 && <StatusDot type="default" testId="docs" />}
         </div>
+        {focusedTab.requestPaneTab === 'body' && (
+          <div className="flex items-center gap-2 ml-auto">
+            <ToolHint text="Prettify All" toolhintId="prettify-all-ws">
+              <ActionIcon data-testid="ws-prettify-all" aria-label="Prettify All" onClick={onPrettifyAll}>
+                <IconWand size={14} strokeWidth={1.5} />
+              </ActionIcon>
+            </ToolHint>
+            <ToolHint text="Add Message" toolhintId="add-msg-ws">
+              <ActionIcon data-testid="ws-add-message" aria-label="Add Message" onClick={addNewMessage}>
+                <IconPlus size={15} strokeWidth={1.5} />
+              </ActionIcon>
+            </ToolHint>
+          </div>
+        )}
       </div>
       <section
         className={classnames('flex w-full flex-1 h-full mt-4')}

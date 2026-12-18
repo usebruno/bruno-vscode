@@ -1,102 +1,120 @@
-import { get } from 'lodash';
 import { updateRequestBody } from 'providers/ReduxStore/slices/collections';
 import { IconPlus } from '@tabler/icons';
-import { useEffect, useRef } from 'react';
-import { useDispatch } from 'react-redux';
-import Button from 'ui/Button';
+import { forwardRef, useImperativeHandle } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import { useAppDispatch } from 'providers/ReduxStore/hooks';
+import type { AppCollection, AppItem, WebSocketMessage, WebSocketRequestBody } from '@bruno-types';
+import { getPropertyFromDraftOrRequest, getSelectedWsMessageIndex } from 'utils/collections/index';
 import StyledWrapper from './StyledWrapper';
 import { SingleWSMessage } from './SingleWSMessage/index';
+import useMessageListScroll from './useMessageListScroll';
 
-const WSBody = ({
+interface WSBodyProps {
+  item: AppItem;
+  collection: AppCollection;
+  handleRun?: (() => void) | undefined;
+  onAddMessage: () => void;
+  expandedUidList: string[];
+  setExpandedUidList: Dispatch<SetStateAction<string[]>>;
+  // Uid of the message Add Message just created; it mounts with its name editor open.
+  newMessageUid: string | null;
+}
+
+export interface WSBodyRef {
+  scrollMessageToTop: (index: number) => void;
+}
+
+const WSBody = forwardRef<WSBodyRef, WSBodyProps>(({
   item,
   collection,
-  handleRun
-}: any) => {
-  const dispatch = useDispatch();
-  const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const body = item.draft ? get(item, 'draft.request.body') : get(item, 'request.body');
+  handleRun,
+  onAddMessage,
+  expandedUidList,
+  setExpandedUidList,
+  newMessageUid
+}, ref) => {
+  const dispatch = useAppDispatch();
+  const body = getPropertyFromDraftOrRequest(item, 'request.body') as WebSocketRequestBody | undefined;
+  // The host gives every message a uid when it loads the request, and Add Message gives new ones one.
+  const messages = (body?.ws || []) as Array<WebSocketMessage & { uid: string }>;
+  const selectedIndex = getSelectedWsMessageIndex(messages);
+  const { listRef, paneHeight, scrollMessageToTop, pinListScroll, cancelScrollFrames } = useMessageListScroll(messages.length > 0);
 
-  const canClientSendMultipleMessages = false;
+  useImperativeHandle(ref, () => ({ scrollMessageToTop }));
 
-  useEffect(() => {
-    if (messagesContainerRef.current && body?.ws?.length > 0) {
-      const container = messagesContainerRef.current;
-      container.scrollTop = container.scrollHeight;
+  const selectMessage = (index: number) => {
+    if (index === selectedIndex) {
+      return;
     }
-  }, [body?.ws?.length]);
 
-  const addNewMessage = () => {
-    const currentMessages = Array.isArray(body.ws) ? [...body.ws] : [];
-
-    currentMessages.push({
-      name: `message ${currentMessages.length + 1}`,
-      content: '{}'
-    });
+    const updated = messages.map((msg, i) => ({
+      ...msg,
+      selected: i === index
+    }));
 
     dispatch(updateRequestBody({
-      content: currentMessages,
+      content: updated,
       itemUid: item.uid,
       collectionUid: collection.uid
     }));
   };
 
-  if (!body?.ws || !Array.isArray(body.ws)) {
+  const toggleMessage = (uid: string, index: number) => {
+    const isExpanded = expandedUidList.includes(uid);
+
+    setExpandedUidList((prev) => (
+      isExpanded ? prev.filter((id) => id !== uid) : [...prev, uid]
+    ));
+
+    // Scroll to the top only when expanding.
+    if (!isExpanded) {
+      scrollMessageToTop(index);
+    }
+  };
+
+  if (!messages.length) {
     return (
       <StyledWrapper>
         <div className="empty-state">
           <p>No WebSocket messages available</p>
-          <Button
-            onClick={addNewMessage}
-            variant="filled"
-            color="secondary"
-            size="sm"
-            icon={<IconPlus size={14} strokeWidth={1.5} />}
-          >
-            Add Message
-          </Button>
+          <button className="add-message-link" data-testid="ws-add-message-empty" onClick={onAddMessage}>
+            <IconPlus size={14} strokeWidth={1.5} />
+            <span>Add message</span>
+          </button>
         </div>
       </StyledWrapper>
     );
   }
 
-  const messagesToShow = body.ws.filter((_: any, index: any) => canClientSendMultipleMessages || index === 0);
-
   return (
     <StyledWrapper>
       <div
-        ref={messagesContainerRef}
-        className={`messages-container ${canClientSendMultipleMessages && messagesToShow.length > 1 ? 'multi' : 'single'}`}
+        ref={listRef}
+        className="messages-container"
+        data-testid="ws-messages-container"
+        onKeyDownCapture={pinListScroll}
+        onWheel={cancelScrollFrames}
+        onTouchMove={cancelScrollFrames}
       >
-        {messagesToShow.map((message: any, index: any) => (
+        {messages.map((message, index) => (
           <SingleWSMessage
-            key={index}
+            key={message.uid}
             message={message}
             item={item}
             collection={collection}
             index={index}
             handleRun={handleRun}
-            canClientSendMultipleMessages={canClientSendMultipleMessages}
-            isLast={index === messagesToShow.length - 1}
+            isExpanded={expandedUidList.includes(message.uid)}
+            onToggle={() => toggleMessage(message.uid, index)}
+            isNew={newMessageUid === message.uid}
+            isSelected={selectedIndex === index}
+            onSelect={() => selectMessage(index)}
+            paneHeight={paneHeight}
           />
         ))}
       </div>
-
-      {canClientSendMultipleMessages && (
-        <div className="add-message-footer">
-          <Button
-            onClick={addNewMessage}
-            variant="filled"
-            color="secondary"
-            size="sm"
-            fullWidth
-            icon={<IconPlus size={14} strokeWidth={1.5} />}
-          >
-            Add Message
-          </Button>
-        </div>
-      )}
     </StyledWrapper>
   );
-};
+});
 
 export default WSBody;

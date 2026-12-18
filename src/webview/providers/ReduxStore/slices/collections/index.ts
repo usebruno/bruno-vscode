@@ -16,7 +16,7 @@ import {
   deleteItemInCollectionByPathname,
   getUniqueTagsFromItems
 } from 'utils/collections';
-import type { ScriptErrorPhase } from '@bruno-types';
+import type { ScriptErrorPhase, WebSocketMessage, WebSocketRequestBody } from '@bruno-types';
 import {
   SCRIPT_ERROR_PHASES,
   SCRIPT_ERROR_FIELDS,
@@ -236,6 +236,25 @@ const getItemSeq = (data: any, fallback?: number | null): number => {
   return Number.isFinite(num) && num >= 1 ? num : (fallback ?? 1);
 };
 
+// Keep the stored WebSocket message uids (by position) across a reparse, so a reload doesn't
+// remount the messages and collapse the open ones.
+const mergeRequest = <T extends object>(existingRequest: T | null | undefined, newRequest: T | null | undefined) => {
+  const existingMessages = get(existingRequest, 'body.ws') as WebSocketMessage[] | undefined;
+  const newMessages = get(newRequest, 'body.ws') as WebSocketMessage[] | undefined;
+
+  if (!newRequest || !Array.isArray(existingMessages) || !Array.isArray(newMessages)) {
+    return newRequest;
+  }
+
+  const ws = newMessages.map((message, i) => {
+    const existingUid = existingMessages[i]?.uid;
+
+    return existingUid ? { ...message, uid: existingUid } : message;
+  });
+
+  return { ...newRequest, body: { ...(get(newRequest, 'body') as WebSocketRequestBody), ws } };
+};
+
 const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEventPayload) => {
   const { meta, data, partial, loading, size, error } = payload;
   const isHydrated = !item.partial && item.request !== undefined;
@@ -251,7 +270,7 @@ const applyAddFilePayloadToItem = (item: AppItem, payload: CollectionAddFileEven
 
   if (keepHydrated) return;
 
-  item.request = data?.request;
+  item.request = mergeRequest(item.request, data?.request);
   item.settings = data?.settings;
   item.examples = (data as any)?.examples;
   item.app = (data as any)?.app;
@@ -1908,7 +1927,7 @@ export const collectionsSlice = createSlice({
           existingItem.type = data?.type;
           existingItem.seq = getItemSeq(data, existingItem.seq);
           existingItem.tags = (data as any)?.tags;
-          existingItem.request = data?.request;
+          existingItem.request = mergeRequest(existingItem.request, data?.request);
           existingItem.settings = data?.settings;
           existingItem.examples = (data as any)?.examples;
           existingItem.app = (data as any)?.app;
@@ -2558,7 +2577,8 @@ export const collectionsSlice = createSlice({
           updatedResponse.responses = [...(currentResponse.responses || []), {
             message: data?.message,
             type: data?.type,
-            timestamp: data?.timestamp
+            timestamp: data?.timestamp,
+            seq: data?.seq
           }];
           break;
         case 'upgrade':
@@ -2571,7 +2591,8 @@ export const collectionsSlice = createSlice({
           updatedResponse.responses = [...(currentResponse.responses || []), {
             message: `Connected to ${data?.url}`,
             type: 'info',
-            timestamp: data?.timestamp
+            timestamp: data?.timestamp,
+            seq: data?.seq
           }];
           break;
         case 'close': {
@@ -2586,7 +2607,8 @@ export const collectionsSlice = createSlice({
           updatedResponse.responses = [...(currentResponse.responses || []), {
             type: code !== 1000 ? 'info' : 'error',
             message: reason.trim().length ? ['Closed:', reason.trim()].join(' ') : 'Closed',
-            timestamp
+            timestamp: data?.timestamp ?? Date.now(),
+            seq: data?.seq
           }];
           break;
         }
@@ -2600,7 +2622,8 @@ export const collectionsSlice = createSlice({
           updatedResponse.responses = [...(currentResponse.responses || []), {
             type: 'error',
             message: errorDetails || 'WebSocket error occurred',
-            timestamp
+            timestamp: data?.timestamp ?? Date.now(),
+            seq: data?.seq
           }];
           break;
         }

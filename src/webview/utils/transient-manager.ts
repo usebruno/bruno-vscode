@@ -16,6 +16,7 @@
  */
 
 import type { NewTransientRequest, RequestKind } from '@bruno-utils/collection';
+import { uuid } from '@bruno-utils/uuid';
 
 interface TransientItem {
   uid: string;
@@ -175,7 +176,7 @@ function createWebSocketRequest(collection: CollectionInfo, uid: string, name: s
       params: [],
       body: {
         mode: 'ws',
-        ws: [{ name: 'message 1', type: 'json', content: '{}' }]
+        ws: [{ uid: uuid(), name: 'message 1', type: 'json', content: '{}' }]
       },
       auth: { mode: 'inherit' },
       vars: { req: [], res: [] },

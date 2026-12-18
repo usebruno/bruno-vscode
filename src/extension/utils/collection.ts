@@ -8,7 +8,7 @@
 import path from 'path';
 import { get, each, find, compact, isString } from 'lodash';
 import { parseValueByDataType, BrunoVariableDataType } from '@usebruno/common/utils';
-import type { ScriptMetadata, ScriptSegment } from '@bruno-types';
+import type { ScriptMetadata, ScriptSegment, WebSocketMessage } from '@bruno-types';
 import { posixifyPath, getCollectionFormat } from './filesystem';
 import { getRequestUid, getExampleUid } from '../cache/requestUids';
 import { uuid } from '../../utils/uuid';
@@ -800,6 +800,7 @@ const hydrateRequestWithUuid = (request: Request, pathname: string): Request => 
   const bodyFormUrlEncoded: Param[] = get(request, 'request.body.formUrlEncoded', []);
   const bodyMultipartForm: Param[] = get(request, 'request.body.multipartForm', []);
   const file: Param[] = get(request, 'request.body.file', []);
+  const wsMessages: WebSocketMessage[] = get(request, 'request.body.ws') ?? [];
   const examples: Example[] = get(request, 'examples', []);
 
   params.forEach((param) => (param.uid = uuid()));
@@ -810,6 +811,7 @@ const hydrateRequestWithUuid = (request: Request, pathname: string): Request => 
   bodyFormUrlEncoded.forEach((param) => (param.uid = uuid()));
   bodyMultipartForm.forEach((param) => (param.uid = uuid()));
   file.forEach((param) => (param.uid = uuid()));
+  wsMessages.forEach((message) => (message.uid = uuid()));
 
   examples.forEach((example, eIndex) => {
     example.uid = getExampleUid(pathname, eIndex);
