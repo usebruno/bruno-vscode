@@ -22,6 +22,7 @@ import {
   validateEnvironmentName
 } from '../utils/environment';
 import { basename, readText, writeText } from '../utils/file';
+import { showFeedback } from '../utils/feedback';
 import { WebviewHelper } from '../webview/helper';
 
 /**
@@ -40,7 +41,6 @@ let lastEditRevision = 0;
 /** Whether one of the screen's prompts is up; see `runPrompt`. */
 let isPromptOpen = false;
 
-const FEEDBACK_DURATION_MS = 3000;
 /** The file or folder an export of more than one environment is written to. */
 const EXPORT_BASE_NAME = 'bruno-global-environments';
 const EXTENSION_ID = 'bruno-api-client.bruno';
@@ -55,13 +55,6 @@ const drafts = new Map<UID, EnvironmentVariable[]>();
 const REVEAL_LABEL = process.platform === 'darwin'
   ? 'Reveal in Finder'
   : process.platform === 'win32' ? 'Reveal in File Explorer' : 'Reveal in File Manager';
-
-const showFeedback = (message: string): void => {
-  vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: message },
-    () => new Promise((resolve) => setTimeout(resolve, FEEDBACK_DURATION_MS))
-  );
-};
 
 const findEnvironment = (environmentUid: UID): GlobalEnvironment | undefined => {
   return globalEnvironmentsStore.getGlobalEnvironments().find(
