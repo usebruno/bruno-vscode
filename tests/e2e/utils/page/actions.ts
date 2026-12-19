@@ -888,6 +888,33 @@ export async function sendRequest(
   }
 }
 
+/** Clears the response currently shown in the request editor, if there is one. */
+export async function clearResponse(editor: Frame | FrameLocator): Promise<void> {
+  const { response } = buildCommonLocators(editor);
+  if (!(await response.statusCode().isVisible())) {
+    return;
+  }
+
+  await editor.locator('.response-pane').getByRole('tab', { name: 'Response' }).click();
+
+  const clearBtn = response.actionButton('clear');
+  const moreActionsBtn = editor.locator('.response-pane-actions-wrapper').getByTitle('More actions');
+  const responseError = response.error().or(response.scriptError());
+
+  await clearBtn.or(moreActionsBtn).or(responseError).filter({ visible: true }).first().waitFor({ state: 'visible' });
+
+  if (await clearBtn.isVisible()) {
+    await clearBtn.click();
+  } else if (await moreActionsBtn.isVisible()) {
+    await moreActionsBtn.click();
+    await editor.getByRole('menuitem', { name: 'Clear response' }).click();
+  } else {
+    return;
+  }
+
+  await response.statusCode().waitFor({ state: 'hidden' });
+}
+
 
 
 
@@ -1506,6 +1533,14 @@ async function updateTableRows(page: Page, table: Locator, rows: TableRow[]) {
 
     await setCodeMirrorValue(page, editableTable.columnValueEditor(row), value);
   }
+}
+
+export async function setSandboxMode(page: Page, mode: 'safe' | 'developer'): Promise<void> {
+  const { sandboxMode } = editorLocators(page);
+  await sandboxMode.selector().click();
+  await sandboxMode.option(mode).click();
+  const modeLabel = mode === 'developer' ? 'Developer' : 'Safe';
+  await activeEditor(page).getByText(`Sandbox mode changed to ${modeLabel} Mode`).waitFor({ state: 'visible' });
 }
 
 export async function updateUrl(page: Page, request: string, url: string, { save = true } = {}): Promise<void> {
