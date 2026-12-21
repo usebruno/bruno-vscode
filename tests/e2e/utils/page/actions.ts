@@ -1479,6 +1479,7 @@ type VarsPhase = 'preRequest' | 'postResponse';
 async function addTableRows(page: Page, table: Locator, rows: TableRow[], nameField: 'input' | 'editor') {
   const { editableTable } = buildCommonLocators(table);
   const tableRows = table.locator('tbody tr');
+  await tableRows.last().waitFor();
 
   for (const { name, value } of rows) {
     const emptyRow = (await tableRows.count()) - 1;
