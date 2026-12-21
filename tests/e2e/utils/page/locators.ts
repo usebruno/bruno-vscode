@@ -152,6 +152,8 @@ const buildLocators = (frame: FrameLike) => ({
     notificationToasts: () => frame.locator('.notifications-toasts .notification-toast'),
     getNotificationToastByText: (text: string) =>
       frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }),
+    notificationToastByMessage: (message: string) =>
+      frame.locator('.notifications-toasts .notification-toast').filter({ has: frame.getByText(message, { exact: true }) }),
     notificationToastAction: (text: string, actionLabel: string | RegExp) =>
       frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }).getByRole('button', { name: actionLabel })
   },
