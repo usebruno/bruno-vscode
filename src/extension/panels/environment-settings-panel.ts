@@ -111,6 +111,13 @@ export async function openEnvironmentSettingsPanel(
 
   panel.webview.html = WebviewHelper.getHtmlForWebview(panel.webview, context.extensionUri);
   stateManager.addWebview(panel.webview);
+  stateManager.setActiveEditorWebview(panel.webview);
+
+  panel.onDidChangeViewState(({ webviewPanel }) => {
+    if (webviewPanel.active) {
+      stateManager.setActiveEditorWebview(webviewPanel.webview);
+    }
+  });
 
   const collectionUid = generateUidBasedOnHash(collectionRoot);
 

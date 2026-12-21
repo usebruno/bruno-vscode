@@ -869,6 +869,12 @@
         "when": "activeWebviewPanelId == 'bruno.transientRequest'"
       },
       {
+        "command": "bruno.saveFromEditor",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "activeWebviewPanelId == 'bruno.environmentSettings'"
+      },
+      {
         "command": "bruno.closeEditor",
         "key": "ctrl+w",
         "mac": "cmd+w",
