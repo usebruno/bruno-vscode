@@ -49,6 +49,8 @@ test.describe('.env files', () => {
     const collectionDir = findCollectionDir(tmpDir);
     const dotEnvPath = path.join(collectionDir, '.env');
     fs.writeFileSync(dotEnvPath, '# credentials\nHOST=localhost\n');
+    const dotEnvLocalPath = path.join(collectionDir, '.env.local');
+    fs.writeFileSync(dotEnvLocalPath, 'REGION=eu\n');
 
     const environments = await openEnvironmentSettings(page, sidebar, collectionName, collectionDir);
     const { dotEnv } = buildCommonLocators(environments);
@@ -59,6 +61,11 @@ test.describe('.env files', () => {
       await saveFileByKeyboard(page);
 
       await expect.poll(() => fs.readFileSync(path.join(collectionDir, 'environments', 'Local.bru'), 'utf8')).toContain('port');
+
+      // The toast is gone before a later save raises the same one
+      const savedToast = environments.getByText('Changes saved successfully');
+      await expect(savedToast).toBeVisible();
+      await expect(savedToast).toBeHidden();
     });
 
     await test.step('the .env file on disk is listed in the .env section', async () => {
@@ -81,16 +88,6 @@ test.describe('.env files', () => {
       expect(content).toContain('HOST=localhost');
     });
 
-    await test.step("Verify the save shortcut writes a .env edit to the file", async () => {
-      // Ctrl/Cmd+S saves the .env file shown, as its Save button does
-      await expect(async () => {
-        await dotEnv.varNameInputs().last().fill('TOKEN');
-        await saveFileByKeyboard(page);
-
-        await expect.poll(() => fs.readFileSync(dotEnvPath, 'utf8'), { timeout: 5_000 }).toContain('TOKEN=');
-      }).toPass();
-    });
-
     await test.step('deleting the file removes it from disk and from the list', async () => {
       await dotEnv.deleteFile().click();
       await buildCommonLocators(environments).modal.confirm().click();
@@ -98,6 +95,17 @@ test.describe('.env files', () => {
       await expect(environments.getByText('.env file deleted!')).toBeVisible();
       expect(fs.existsSync(dotEnvPath)).toBe(false);
       await expect(dotEnv.file('.env')).toBeHidden();
+    });
+
+    await test.step("Verify the save shortcut writes a .env edit to the file", async () => {
+      // Ctrl/Cmd+S saves the .env file shown, as its Save button does. Nothing has saved this file
+      // yet: the watcher's echo of a save resets the table, and could take a new edit with it
+      await dotEnv.file('.env.local').click();
+      await expect(dotEnv.varRow('REGION')).toBeVisible();
+      await dotEnv.varNameInputs().last().fill('TOKEN');
+      await saveFileByKeyboard(page);
+
+      await expect.poll(() => fs.readFileSync(dotEnvLocalPath, 'utf8')).toContain('TOKEN=');
     });
   });
 
