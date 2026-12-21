@@ -130,13 +130,6 @@ export async function expandFolder(sidebar: Sidebar, folderName: string): Promis
   await sidebar.expandFolder(folderName);
 }
 
-export async function reloadWindow(page: Page): Promise<void> {
-  const reloaded = page.waitForEvent('load');
-  await runCommand(page, 'Developer: Reload Window');
-  await reloaded;
-  await page.locator('.monaco-workbench .activitybar').waitFor({ timeout: 30_000 });
-}
-
 export async function collapseCollection(sidebar: Sidebar, collectionName: string): Promise<void> {
   await sidebar.collapseCollection(collectionName);
 }
