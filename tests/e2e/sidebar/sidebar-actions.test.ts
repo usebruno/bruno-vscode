@@ -17,6 +17,7 @@ import {
   copyItem,
   createFolder,
   deleteItem,
+  dragItemIntoFolder,
   dragItemOnto,
   expandCollection,
   expandFolder,
@@ -805,13 +806,29 @@ async function verifyReorder(setup: Setup) {
         await expect.poll(requestOrder).toEqual([r1, r2]);
       })
 
+      const folderOrder = () => rowOrder(sidebar, new RegExp(`^Folder (${f1}|${f2})$`));
+
       await test.step("Verify reordering folders by move commands", async () => {
         // Folders reorder through Move Up / Move Down only: a drop on a folder goes inside it.
-        const folderOrder = () => rowOrder(sidebar, new RegExp(`^Folder (${f1}|${f2})$`));
         await moveItemAboveOrBelow(sidebar, f2, f1, 'above');
         await expect.poll(folderOrder).toEqual([f2, f1]);
 
         await moveItemAboveOrBelow(sidebar, f2, f1, 'below');
+        await expect.poll(folderOrder).toEqual([f1, f2]);
+      })
+
+      await test.step("Verify moving a folder by drag and drop", async () => {
+        // A folder dropped on a folder goes inside it; dropped on its collection, it goes back to the top level, last.
+        const rows = sidebar.locators;
+        const f1Level = Number(await rows.collectionItem(f1).getAttribute('aria-level'));
+        await dragItemOnto(sidebar, f2, f1);
+
+        await expect(rows.collectionItem(f2)).toHaveAttribute('aria-level', String(f1Level + 1));
+
+        // Cleanup
+        await dragItemIntoFolder(sidebar, f2, name);
+        await expect(rows.collectionItem(f2)).toHaveAttribute('aria-level', String(f1Level));
+
         await expect.poll(folderOrder).toEqual([f1, f2]);
       })
 
