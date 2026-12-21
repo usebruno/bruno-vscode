@@ -177,10 +177,10 @@ export async function openExportCollectionPanel(
 
         if (channel === 'export-collection:close') {
           const message = args?.[0];
+          panel.dispose();
           if (typeof message === 'string') {
             vscode.window.showInformationMessage(message);
           }
-          panel.dispose();
         }
       } finally {
         clearCurrentWebview();
