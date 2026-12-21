@@ -782,8 +782,8 @@ async function handleImportCollection(
     await showNewCollection(provider, treeView, openedCollections, ...dirs);
   }
 
-  if (selected.length > 1) {
-    vscode.window.showInformationMessage(`Imported ${dirs.length} of ${selected.length} collections`);
+  if (dirs.length) {
+    showFeedback(selected.length > 1 ? `${dirs.length} of ${selected.length} collections imported!` : 'Collection imported!');
   }
 
   if (failed.length) {
@@ -1355,6 +1355,8 @@ async function handleClone(
     parsed.seq = await getNextSequenceNumber(parent, format);
 
     await writeText(uri, await stringifyRequest(parsed, { format }));
+    showFeedback('Request cloned!');
+
     return;
   }
 
@@ -1369,6 +1371,7 @@ async function handleClone(
   if (await doesItExist(folderFile)) {
     await updateNameInFile(folderFile, 'folder', name.trim(), format);
   }
+  showFeedback('Folder cloned!');
 }
 
 /** Copy the collection's folder to a chosen location under `name`, rename it inside, and show it. */
@@ -1397,6 +1400,7 @@ async function cloneCollection(
   }
 
   await showNewCollection(provider, treeView, openedCollections, dir);
+  showFeedback('Collection cloned!');
 }
 
 async function handleExport(item: Entity | undefined, getTarget: GetTargetFn): Promise<void> {
@@ -1520,6 +1524,8 @@ async function handleRename(item: Entity | undefined, getTarget: GetTargetFn) {
     await updateNameInFile(config, 'collection', name.trim(), format);
     // Open editors show the collection's name and update it on this event.
     broadcastToAllWebviews('main:collection-renamed', { collectionPathname: posixifyPath(entity.uri.fsPath), newName: name.trim() });
+    showFeedback('Collection renamed!');
+
     return;
   }
 
@@ -1548,6 +1554,7 @@ async function handleRename(item: Entity | undefined, getTarget: GetTargetFn) {
   if (moving) {
     await moveWithEditors(entity.uri, newUri);
   }
+  showFeedback(entity.type === 'request' ? 'Request renamed!' : 'Folder renamed!');
 }
 
 /** Move Up / Move Down: one place among the folders, or the requests, of the same directory. */
