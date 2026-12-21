@@ -190,8 +190,7 @@ const ExportCollectionView: React.FC<ExportCollectionViewProps> = ({ collection 
       const result = await ipcRenderer.invoke('renderer:export-collection-zip', collection.pathname, collection.name);
 
       if (result) {
-        toast.success('Collection exported successfully');
-        ipcRenderer.send('export-collection:close');
+        ipcRenderer.send('export-collection:close', 'Collection exported successfully');
       }
     } catch (error) {
       console.error('Error exporting collection:', error);
@@ -221,8 +220,7 @@ const ExportCollectionView: React.FC<ExportCollectionViewProps> = ({ collection 
       });
 
       if (result) {
-        toast.success('Collection exported in Postman format');
-        ipcRenderer.send('export-collection:close');
+        ipcRenderer.send('export-collection:close', 'Collection exported in Postman format');
       }
     } catch (error) {
       console.error('Error exporting collection:', error);
