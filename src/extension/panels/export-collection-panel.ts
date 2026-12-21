@@ -11,7 +11,6 @@ import { openCollection, loadCollectionMetadata, setMessageSender as setCollecti
 import { setMessageSender as setWatcherMessageSender } from '../app/collection-watcher';
 import collectionWatcher from '../app/collection-watcher';
 import { getExportUri } from '../utils/file';
-import { showFeedback } from '../utils/feedback';
 import { sanitizeName } from '../../utils/regex';
 
 interface IpcMessage {
@@ -179,7 +178,7 @@ export async function openExportCollectionPanel(
         if (channel === 'export-collection:close') {
           const message = args?.[0];
           if (typeof message === 'string') {
-            showFeedback(message);
+            vscode.window.showInformationMessage(message);
           }
           panel.dispose();
         }

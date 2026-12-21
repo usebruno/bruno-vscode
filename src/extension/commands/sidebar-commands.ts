@@ -608,7 +608,7 @@ async function handleCreateCollection(
   await writeCollectionConfig(dir, collectionName, format);
   await writeText(vscode.Uri.joinPath(dir, '.gitignore'), DEFAULT_GITIGNORE);
   await showNewCollection(provider, treeView, openedCollections, dir);
-  showFeedback('Collection created!');
+  showFeedback('Collection created');
 }
 
 /** An export that parsed, with the kind of document it holds. */
@@ -780,7 +780,7 @@ async function handleImportCollection(
 
   if (dirs.length) {
     await showNewCollection(provider, treeView, openedCollections, ...dirs);
-    showFeedback(selected.length > 1 ? `${dirs.length} of ${selected.length} collections imported!` : 'Collection imported!');
+    vscode.window.showInformationMessage(selected.length > 1 ? `${dirs.length} of ${selected.length} collections imported` : 'Collection imported');
   }
 
   if (failed.length) {
@@ -1196,7 +1196,7 @@ async function handleNewRequest(item: Entity | undefined, getTarget: GetTargetFn
     : getNewRequestTemplate(requestType.value, name.trim(), seq);
 
   await writeText(uri, await stringifyRequest(template, { format }));
-  showFeedback('New request created!');
+  showFeedback('New request created');
 
   await vscode.commands.executeCommand('vscode.openWith', uri, BrunoEditorProvider.viewType);
 }
@@ -1352,7 +1352,7 @@ async function handleClone(
     parsed.seq = await getNextSequenceNumber(parent, format);
 
     await writeText(uri, await stringifyRequest(parsed, { format }));
-    showFeedback('Request cloned!');
+    showFeedback('Request cloned');
 
     return;
   }
@@ -1368,7 +1368,7 @@ async function handleClone(
   if (await doesItExist(folderFile)) {
     await updateNameInFile(folderFile, 'folder', name.trim(), format);
   }
-  showFeedback('Folder cloned!');
+  showFeedback('Folder cloned');
 }
 
 /** Copy the collection's folder to a chosen location under `name`, rename it inside, and show it. */
@@ -1397,7 +1397,7 @@ async function cloneCollection(
   }
 
   await showNewCollection(provider, treeView, openedCollections, dir);
-  showFeedback('Collection cloned!');
+  showFeedback('Collection cloned');
 }
 
 async function handleExport(item: Entity | undefined, getTarget: GetTargetFn): Promise<void> {
@@ -1521,7 +1521,7 @@ async function handleRename(item: Entity | undefined, getTarget: GetTargetFn) {
     await updateNameInFile(config, 'collection', name.trim(), format);
     // Open editors show the collection's name and update it on this event.
     broadcastToAllWebviews('main:collection-renamed', { collectionPathname: posixifyPath(entity.uri.fsPath), newName: name.trim() });
-    showFeedback('Collection renamed!');
+    showFeedback('Collection renamed');
 
     return;
   }
@@ -1551,7 +1551,7 @@ async function handleRename(item: Entity | undefined, getTarget: GetTargetFn) {
   if (moving) {
     await moveWithEditors(entity.uri, newUri);
   }
-  showFeedback(entity.type === 'request' ? 'Request renamed!' : 'Folder renamed!');
+  showFeedback(entity.type === 'request' ? 'Request renamed' : 'Folder renamed');
 }
 
 /** Move Up / Move Down: one place among the folders, or the requests, of the same directory. */

@@ -941,13 +941,13 @@ async function verifyToasts(page: Page, location: string) {
 
   await test.step("Verify the toasts for creating a collection, folder and request", async () => {
     await sidebar.createCollection(name, location, 'yml');
-    await expect(workbench.getNotificationToastByText('Collection created!')).toBeVisible();
+    await expect(workbench.getNotificationToastByText('Collection created')).toBeVisible();
 
     await createFolder(sidebar, name, `${name}-folder`);
     await expect(workbench.getNotificationToastByText('Folder created')).toBeVisible();
 
     await sidebar.newRequest(name, { name: `${name}-request`, type: 'HTTP' });
-    await expect(workbench.getNotificationToastByText('New request created!')).toBeVisible();
+    await expect(workbench.getNotificationToastByText('New request created')).toBeVisible();
   })
 
   await removeCollection(sidebar, name);
