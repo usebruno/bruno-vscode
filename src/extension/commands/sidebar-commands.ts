@@ -778,7 +778,7 @@ async function handleImportCollection(
     }
   );
 
-  if (dirs.length) {
+  if (dirs.length > 0) {
     await showNewCollection(provider, treeView, openedCollections, ...dirs);
     vscode.window.showInformationMessage(selected.length > 1 ? `${dirs.length} of ${selected.length} collections imported` : 'Collection imported');
   }

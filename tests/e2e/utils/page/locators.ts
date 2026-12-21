@@ -150,10 +150,8 @@ const buildLocators = (frame: FrameLike) => ({
     quickPickToggleAll: () => frame.locator('.quick-input-widget').getByRole('checkbox').first(),
     quickInputBox: () => frame.locator('.quick-input-widget .quick-input-box input'),
     notificationToasts: () => frame.locator('.notifications-toasts .notification-toast'),
-    getNotificationToastByText: (text: string) =>
-      frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }),
-    notificationToastByMessage: (message: string) =>
-      frame.locator('.notifications-toasts .notification-toast').filter({ has: frame.getByText(message, { exact: true }) }),
+    getNotificationToastByText: (text: string, exact = false) =>
+      frame.locator('.notifications-toasts .notification-toast').filter({ has: frame.getByText(text, { exact }) }),
     notificationToastAction: (text: string, actionLabel: string | RegExp) =>
       frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }).getByRole('button', { name: actionLabel })
   },
