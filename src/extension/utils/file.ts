@@ -72,6 +72,33 @@ export async function doesItExist(uri: vscode.Uri): Promise<boolean> {
 }
 
 /**
+ * Move `uri` to the trash. Where its file system has none, as on code-server, ask to delete it
+ * permanently instead. False when the user keeps it.
+ */
+export async function moveToTrash(uri: vscode.Uri, label: string): Promise<boolean> {
+  const DELETE_PERMANENT = 'Delete Permanently';
+
+  try {
+    await vscode.workspace.fs.delete(uri, { recursive: true, useTrash: true });
+
+    return true;
+  } catch (error) {
+    const answer = await vscode.window.showWarningMessage(
+      `Couldn't move "${label}" to the trash. Delete it permanently?`,
+      { modal: true, detail: `${error instanceof Error ? error.message : String(error)}\n\nThis can't be undone.` },
+      DELETE_PERMANENT
+    );
+    if (answer !== DELETE_PERMANENT) {
+      return false;
+    }
+
+    await vscode.workspace.fs.delete(uri, { recursive: true, useTrash: false });
+
+    return true;
+  }
+}
+
+/**
  * Where a save dialog for an export of `collection` starts.
  */
 export function getExportUri(collection: vscode.Uri, fileName: string): vscode.Uri {

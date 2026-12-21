@@ -120,6 +120,9 @@ export const workspace = {
   }),
   workspaceFolders: [] as any[],
   getWorkspaceFolder: vi.fn(),
+  fs: {
+    delete: vi.fn().mockResolvedValue(undefined)
+  },
   applyEdit: vi.fn().mockResolvedValue(true),
   openTextDocument: vi.fn(),
   onDidChangeTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),

@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { getExportUri, getRevealAction } from './file';
+import { moveToTrash, getExportUri, getRevealAction } from './file';
 
 const collection = vscode.Uri.file('/home/me/apis/payments');
 const folder = (path: string) => ({ uri: vscode.Uri.file(path), name: path, index: 0 });
@@ -69,5 +69,41 @@ describe('getRevealAction', () => {
     env.uiKind = vscode.UIKind.Web;
 
     expect(getRevealAction(exported)).toBeUndefined();
+  });
+});
+
+describe('moveToTrash', () => {
+  const request = vscode.Uri.file('/home/me/apis/payments/get-user.yml');
+  const noTrash = new Error('Unable to delete file via trash because provider does not support it.');
+
+  beforeEach(() => {
+    vi.mocked(vscode.workspace.fs.delete).mockClear();
+    vi.mocked(vscode.window.showWarningMessage).mockClear();
+  });
+
+  it('moves the item to the trash without asking again', async () => {
+    expect(await moveToTrash(request, 'get-user')).toBe(true);
+    expect(vscode.workspace.fs.delete).toHaveBeenCalledExactlyOnceWith(request, { recursive: true, useTrash: true });
+    expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+  });
+
+  it('deletes permanently when there is no trash and the user agrees', async () => {
+    vi.mocked(vscode.workspace.fs.delete).mockRejectedValueOnce(noTrash);
+    vi.mocked(vscode.window.showWarningMessage).mockResolvedValueOnce('Delete Permanently' as never);
+
+    expect(await moveToTrash(request, 'get-user')).toBe(true);
+    expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(
+      'Couldn\'t move "get-user" to the trash. Delete it permanently?',
+      { modal: true, detail: `${noTrash.message}\n\nThis can't be undone.` },
+      'Delete Permanently'
+    );
+    expect(vscode.workspace.fs.delete).toHaveBeenLastCalledWith(request, { recursive: true, useTrash: false });
+  });
+
+  it('keeps the item when there is no trash and the user declines', async () => {
+    vi.mocked(vscode.workspace.fs.delete).mockRejectedValueOnce(noTrash);
+
+    expect(await moveToTrash(request, 'get-user')).toBe(false);
+    expect(vscode.workspace.fs.delete).toHaveBeenCalledOnce();
   });
 });
