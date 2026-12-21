@@ -282,6 +282,7 @@ const buildLocators = (frame: FrameLike) => ({
     loadingOverlay: () => frame.getByTestId('response-loading-overlay'),
     body: () => frame.getByTestId('response-status-code').locator('..'),
     error: () => frame.getByTestId('response-error'),
+    scriptError: () => frame.getByTestId('script-error-card').or(frame.getByTestId('script-error-icon')),
     actionButton: (action: string) => frame.getByTestId(`response-${action}-btn`),
     actionsMenu: () => frame.getByTestId('response-actions-menu'),
     actionsMenuItem: (id: string) => frame.getByTestId(`response-actions-menu-${id}`)
@@ -351,6 +352,14 @@ const buildLocators = (frame: FrameLike) => ({
     resultByPath: (requestPath: string) => frame.getByTestId(`runner-result-${requestPath}`),
     filterButton: (label: 'All' | 'Passed' | 'Failed' | 'Skipped') =>
       frame.getByRole('button', { name: label })
+  },
+  logs: {
+    container: () => frame.getByTestId('bruno-logs-container'),
+    clearButton: () => frame.getByRole('button', { name: 'Clear' })
+  },
+  sandboxMode: {
+    selector: () => frame.getByTestId('sandbox-mode-selector'),
+    option: (mode: 'safe' | 'developer') => frame.getByTestId(`sandbox-mode-${mode}`)
   },
   preferences: {
     root: () => frame.getByTestId('preferences'),
