@@ -779,8 +779,8 @@ async function handleImportCollection(
   );
 
   if (dirs.length) {
-    showFeedback(selected.length > 1 ? `${dirs.length} of ${selected.length} collections imported!` : 'Collection imported!');
     await showNewCollection(provider, treeView, openedCollections, ...dirs);
+    showFeedback(selected.length > 1 ? `${dirs.length} of ${selected.length} collections imported!` : 'Collection imported!');
   }
 
   if (failed.length) {
@@ -1396,9 +1396,8 @@ async function cloneCollection(
     await updateNameInFile(config, 'collection', name, entity.collection.format);
   }
 
-  // Reported before the reveal: the clone is written, so a failing reveal must not hide that.
-  showFeedback('Collection cloned!');
   await showNewCollection(provider, treeView, openedCollections, dir);
+  showFeedback('Collection cloned!');
 }
 
 async function handleExport(item: Entity | undefined, getTarget: GetTargetFn): Promise<void> {
