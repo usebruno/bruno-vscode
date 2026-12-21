@@ -366,8 +366,17 @@ const EnvironmentVariables = ({
     setIsModified(false);
   };
 
-  const handleSaveRef = useRef(handleSave);
-  handleSaveRef.current = handleSave;
+  // The save shortcut does nothing when nothing changed
+  const saveViaShortcut = () => {
+    const currentValues = formik.values.filter((variable) => variable.name && variable.name.trim() !== '');
+
+    if (JSON.stringify(currentValues) !== savedValuesJson) {
+      handleSave();
+    }
+  };
+
+  const handleSaveRef = useRef(saveViaShortcut);
+  handleSaveRef.current = saveViaShortcut;
 
   useEffect(() => {
     const handleSaveEvent = () => {

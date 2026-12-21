@@ -104,18 +104,20 @@ export async function openEnvironmentSettingsPanel(
   panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'bruno-icon.png');
   activeEnvironmentPanels.set(collectionRoot, panel);
 
+  const webview = panel.webview;
+
   panel.onDidDispose(() => {
     activeEnvironmentPanels.delete(collectionRoot);
-    stateManager.removeWebview(panel.webview);
+    stateManager.removeWebview(webview);
   });
 
-  panel.webview.html = WebviewHelper.getHtmlForWebview(panel.webview, context.extensionUri);
-  stateManager.addWebview(panel.webview);
-  stateManager.setActiveEditorWebview(panel.webview);
+  webview.html = WebviewHelper.getHtmlForWebview(webview, context.extensionUri);
+  stateManager.addWebview(webview);
+  stateManager.setActiveEditorWebview(webview);
 
   panel.onDidChangeViewState(({ webviewPanel }) => {
     if (webviewPanel.active) {
-      stateManager.setActiveEditorWebview(webviewPanel.webview);
+      stateManager.setActiveEditorWebview(webview);
     }
   });
 

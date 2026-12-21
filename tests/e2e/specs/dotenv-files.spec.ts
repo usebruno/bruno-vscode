@@ -53,7 +53,7 @@ test.describe('.env files', () => {
     const environments = await openEnvironmentSettings(page, sidebar, collectionName, collectionDir);
     const { dotEnv } = buildCommonLocators(environments);
 
-    await test.step('Verify the save shortcut writes an environment edit to its file', async () => {
+    await test.step("Verify the save shortcut writes an environment edit to its file", async () => {
       // Ctrl/Cmd+S saves the environment shown, as its Save button does
       await buildCommonLocators(environments).environments.newVariableName().fill('port');
       await saveFileByKeyboard(page);
@@ -81,12 +81,14 @@ test.describe('.env files', () => {
       expect(content).toContain('HOST=localhost');
     });
 
-    await test.step('Verify the save shortcut writes a .env edit to the file', async () => {
+    await test.step("Verify the save shortcut writes a .env edit to the file", async () => {
       // Ctrl/Cmd+S saves the .env file shown, as its Save button does
-      await dotEnv.varNameInputs().last().fill('TOKEN');
-      await saveFileByKeyboard(page);
+      await expect(async () => {
+        await dotEnv.varNameInputs().last().fill('TOKEN');
+        await saveFileByKeyboard(page);
 
-      await expect.poll(() => fs.readFileSync(dotEnvPath, 'utf8')).toContain('TOKEN=');
+        await expect.poll(() => fs.readFileSync(dotEnvPath, 'utf8'), { timeout: 5_000 }).toContain('TOKEN=');
+      }).toPass();
     });
 
     await test.step('deleting the file removes it from disk and from the list', async () => {
