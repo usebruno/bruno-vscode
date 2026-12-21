@@ -4,13 +4,17 @@ import {
   cloneRequest,
   deleteRequest,
   dragItem,
+  editorLocators,
   expandFolder,
   exportCollection,
   exportedRequestPaths,
   openCollectionRunner,
   openCollectionSettings,
   openRequestPaneTab,
+  openTab,
+  reloadWindow,
   runCollection,
+  setSettings,
   takeScreenshot,
   toKeyValue,
   toRows,
@@ -23,6 +27,7 @@ import { parseCollection } from '@usebruno/filestore';
 const COLLECTION = 'collection-1';
 const TEST_SERVER = 'https://testbench-sanity.usebruno.com';
 const GRAPHQL_QUERY = '{ ping }';
+const TAG = 'smoke';
 
 const settings: CollectionSettingsConfig = {
   vars: {
@@ -143,6 +148,15 @@ test('Collection lifecycle: settings, vars, headers, run request, clone, delete,
     expect(toKeyValue(collectionRoot?.request?.vars?.req, ['name', 'value'])).toEqual({ ...settings.vars, ...updatedSettings.vars });
     expect(toKeyValue(collectionRoot?.request?.headers, ['name', 'value'])).toEqual({ ...settings.headers, ...updatedSettings.headers });
     expect(brunoConfig?.presets?.requestUrl).toBe(settings.presets!.requestUrl);
+  });
+
+  await test.step("Verify request tags survive a window reload", async () => {
+    await setSettings(page, 'request-1 copy', { tags: [TAG] });
+
+    await reloadWindow(page);
+
+    await openTab(page, 'request-1 copy', 'Settings');
+    await expect(editorLocators(page).requestSettings.tag(TAG)).toBeVisible();
   });
 
   await test.step('Screenshot', async () => {

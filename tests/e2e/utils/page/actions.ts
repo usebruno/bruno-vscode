@@ -1479,6 +1479,7 @@ type VarsPhase = 'preRequest' | 'postResponse';
 async function addTableRows(page: Page, table: Locator, rows: TableRow[], nameField: 'input' | 'editor') {
   const { editableTable } = buildCommonLocators(table);
   const tableRows = table.locator('tbody tr');
+  await tableRows.last().waitFor();
 
   for (const { name, value } of rows) {
     const emptyRow = (await tableRows.count()) - 1;
@@ -1506,6 +1507,21 @@ export async function setHeaders(page: Page, target: string, rows: TableRow[]): 
   const itemType = await openTab(page, target, 'Headers');
   const { headersTable } = buildCommonLocators(activeEditor(page));
   await addTableRows(page, headersTable(itemType), rows, 'editor');
+  await saveItem(page, itemType);
+}
+
+// e.g. setSettings('request-1', { tags: ['smoke'] })
+export async function setSettings(page: Page, request: string, settings: { tags?: string[] }): Promise<void> {
+  const itemType = await openTab(page, request, 'Settings');
+  const { requestSettings } = editorLocators(page);
+
+  for (const tag of settings.tags ?? []) {
+    await requestSettings.tagInput().click();
+    await page.keyboard.insertText(tag);
+    await page.keyboard.press('Enter');
+    await requestSettings.tag(tag).waitFor();
+  }
+
   await saveItem(page, itemType);
 }
 
