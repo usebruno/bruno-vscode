@@ -6,7 +6,10 @@ import {
   createRequestByType,
   openRequest,
   openRequestPaneTab,
-  runCommand
+  runCommand,
+  addQueryParam,
+  setCodeMirrorValue,
+  editRequestUrlEnd
 } from '../../utils/page/actions';
 import { buildCommonLocators } from '../../utils/page/locators';
 
@@ -65,29 +68,56 @@ async function getPathParamTableValue(editor: Frame): Promise<string> {
 }
 
 test.describe('Path parameters', () => {
-  test('Edit a path param value from the URL hover popover', async ({ page, tmpDir }) => {
+  test('Edit request params and keep their descriptions', async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     const collectionName = 'Path Param Collection';
     const requestName = 'Get User';
     const requestUrl = 'https://echo.usebruno.com/:userId';
     const paramValue = '42';
+    const pathDescription = 'Identifier of the user to fetch';
+    const queryDescription = 'Page of results to return';
 
     await createCollection(sidebar, collectionName, tmpDir);
     await createRequestByType(sidebar, collectionName, { name: requestName, url: requestUrl, method: 'GET' });
 
     const editor = await openRequest(page, sidebar, collectionName, requestName);
+    const locators = buildCommonLocators(editor);
+
+    await test.step('Describe the userId path param', async () => {
+      await openRequestPaneTab(editor, 'Params');
+      await setCodeMirrorValue(page, locators.paramsTable.pathDescriptionEditor(), pathDescription);
+    });
 
     await editPathParamViaPopover(page, editor, 'userId', paramValue);
 
-    // Edited value must propagate to the Params -> Path table (in-memory store).
-    await openRequestPaneTab(editor, 'Params');
-    await expect(async () => {
-      const value = await getPathParamTableValue(editor);
-      expect(value).toBe(paramValue);
-    }).toPass({ timeout: 5_000 });
+    await test.step("Verify the popover edit keeps the path param description", async () => {
+      // Editing the value from the URL popover updates the value and leaves the description alone.
+      await openRequestPaneTab(editor, 'Params');
+      await expect(async () => {
+        const value = await getPathParamTableValue(editor);
+        expect(value).toBe(paramValue);
+      }).toPass({ timeout: 5_000 });
+      await expect(locators.paramsTable.pathDescriptionEditor()).toContainText(pathDescription);
+    });
+
+    await test.step("Verify query param descriptions survive URL and bulk edits", async () => {
+      // A query param's description is not part of the URL or the bulk text, yet editing either keeps it.
+      await addQueryParam(page, editor, 'page', '1');
+      await setCodeMirrorValue(page, locators.paramsTable.queryDescriptionEditor(0), queryDescription);
+
+      await editRequestUrlEnd(page, editor, 1, '2');
+      await expect(locators.paramsTable.queryValueEditor(0)).toContainText('2');
+      await expect(locators.paramsTable.queryDescriptionEditor(0)).toContainText(queryDescription);
+
+      await locators.bulkEdit.toggle().click();
+      await setCodeMirrorValue(page, locators.bulkEdit.editor(), 'page:3');
+      await locators.bulkEdit.keyValueToggle().click();
+      await expect(locators.paramsTable.queryValueEditor(0)).toContainText('3');
+      await expect(locators.paramsTable.queryDescriptionEditor(0)).toContainText(queryDescription);
+    });
 
     // Persistence: save to disk, close the tab, then reopen from a fresh editor and
-    // confirm the edited value survives.
+    // confirm the edited value and both descriptions survive.
     const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
     await page.keyboard.press(`${modifier}+s`);
     await runCommand(page, 'View: Close Editor');
@@ -98,5 +128,8 @@ test.describe('Path parameters', () => {
       const value = await getPathParamTableValue(reopened);
       expect(value).toBe(paramValue);
     }).toPass({ timeout: 5_000 });
+    const reopenedLocators = buildCommonLocators(reopened);
+    await expect(reopenedLocators.paramsTable.pathDescriptionEditor()).toContainText(pathDescription);
+    await expect(reopenedLocators.paramsTable.queryDescriptionEditor(0)).toContainText(queryDescription);
   });
 });

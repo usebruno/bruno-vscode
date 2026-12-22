@@ -1,4 +1,4 @@
-interface ParsedKeyValue {
+export interface ParsedKeyValue {
   name: string;
   value: string;
   enabled: boolean;

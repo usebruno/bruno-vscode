@@ -119,7 +119,19 @@ const buildLocators = (frame: FrameLike) => ({
         .getByTestId('path-params-table')
         .getByTestId('column-value-0')
         .locator('.CodeMirror-line')
-        .first()
+        .first(),
+    pathDescriptionEditor: () =>
+      frame.getByTestId('path-params-table').getByTestId('column-description-0').locator('.CodeMirror'),
+    queryValueEditor: (rowIndex: number) =>
+      frame.getByTestId('query-params').getByTestId(`column-value-${rowIndex}`).locator('.CodeMirror'),
+    queryDescriptionEditor: (rowIndex: number) =>
+      frame.getByTestId('query-params').getByTestId(`column-description-${rowIndex}`).locator('.CodeMirror')
+  },
+  // Bulk editor of the query params table.
+  bulkEdit: {
+    toggle: () => frame.getByTestId('bulk-edit-toggle'),
+    keyValueToggle: () => frame.getByTestId('key-value-edit-toggle'),
+    editor: () => frame.getByTestId('bulk-edit-editor').locator('.CodeMirror')
   },
   // The "+" transient-request menu on a collection row.
   newRequestMenu: {

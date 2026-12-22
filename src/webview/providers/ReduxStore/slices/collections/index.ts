@@ -591,7 +591,7 @@ export const collectionsSlice = createSlice({
             (draft.request as { url: string }).url = url;
           }
           if (draft.request && 'params' in draft.request) {
-            type ParamType = { uid?: string; name: string; value: string; enabled?: boolean; type?: string };
+            type ParamType = { uid?: string; name: string; value: string; description?: string; enabled?: boolean; type?: string };
             const httpRequest = draft.request as { url: string; params: ParamType[] };
             httpRequest.url = url;
             httpRequest.params = httpRequest.params ?? [];
@@ -621,6 +621,7 @@ export const collectionsSlice = createSlice({
                 (p) => p?.name === urlQueryParam?.name || p?.value === urlQueryParam?.value
               );
               urlQueryParam.uid = existingQueryParam?.uid || uuid();
+              urlQueryParam.description = existingQueryParam?.description;
               urlQueryParam.enabled = true;
               urlQueryParam.type = 'query';
 
