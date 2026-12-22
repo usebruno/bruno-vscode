@@ -614,21 +614,38 @@ export const collectionsSlice = createSlice({
             let oldPathParams = filter(httpRequest.params, (p) => p.type === 'path');
             let newPathParams: ParamType[] = [];
 
-            // Try to connect old query param UIDs to new params
-            urlQueryParams.forEach((urlQueryParam) => {
-              const existingQueryParam = find(
-                enabledQueryParams,
-                (p) => p?.name === urlQueryParam?.name || p?.value === urlQueryParam?.value
-              );
-              urlQueryParam.uid = existingQueryParam?.uid || uuid();
-              urlQueryParam.description = existingQueryParam?.description;
-              urlQueryParam.enabled = true;
-              urlQueryParam.type = 'query';
+            const claimExistingQueryParam = (urlQueryParam: ParamType, isMatch: (p: ParamType) => boolean) => {
+              if (urlQueryParam.uid) {
+                return;
+              }
+
+              const existingQueryParam = find(enabledQueryParams, isMatch);
 
               // Once found, remove it - to accommodate duplicate query params
               if (existingQueryParam) {
-                enabledQueryParams = filter(enabledQueryParams, (p) => p?.uid !== existingQueryParam?.uid);
+                if (existingQueryParam.uid) {
+                  urlQueryParam.uid = existingQueryParam.uid;
+                }
+                if (existingQueryParam.description !== undefined) {
+                  urlQueryParam.description = existingQueryParam.description;
+                }
+                enabledQueryParams = filter(enabledQueryParams, (p) => p.uid !== existingQueryParam.uid);
               }
+            };
+
+            // Connect old query params to new ones: exact name and value first, then name, then value,
+            // so reordered or duplicate params keep their own uid and description
+            urlQueryParams.forEach((urlQueryParam) => {
+              urlQueryParam.enabled = true;
+              urlQueryParam.type = 'query';
+              claimExistingQueryParam(urlQueryParam, (p) => p.name === urlQueryParam.name && p.value === urlQueryParam.value);
+            });
+            urlQueryParams.forEach((urlQueryParam) => {
+              claimExistingQueryParam(urlQueryParam, (p) => p.name === urlQueryParam.name);
+            });
+            urlQueryParams.forEach((urlQueryParam) => {
+              claimExistingQueryParam(urlQueryParam, (p) => p.value === urlQueryParam.value);
+              urlQueryParam.uid = urlQueryParam.uid || uuid();
             });
 
             // Filter new path params and compare with existing ones

@@ -130,6 +130,7 @@ test.describe('Path parameters', () => {
     }).toPass({ timeout: 5_000 });
     const reopenedLocators = buildCommonLocators(reopened);
     await expect(reopenedLocators.paramsTable.pathDescriptionEditor()).toContainText(pathDescription);
+    await expect(reopenedLocators.paramsTable.queryValueEditor(0)).toContainText('3');
     await expect(reopenedLocators.paramsTable.queryDescriptionEditor(0)).toContainText(queryDescription);
   });
 });
