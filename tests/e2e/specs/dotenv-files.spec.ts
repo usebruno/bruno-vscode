@@ -53,18 +53,21 @@ test.describe('.env files', () => {
     fs.writeFileSync(dotEnvLocalPath, 'REGION=eu\n');
 
     const environments = await openEnvironmentSettings(page, sidebar, collectionName, collectionDir);
-    const { dotEnv } = buildCommonLocators(environments);
+    const { dotEnv, environments: environmentList } = buildCommonLocators(environments);
 
     await test.step("Verify the save shortcut writes an environment edit to its file", async () => {
       // Ctrl/Cmd+S saves the environment shown, as its Save button does
-      await buildCommonLocators(environments).environments.newVariableName().fill('port');
+      await environmentList.newVariableName().fill('port');
       await saveFileByKeyboard(page);
 
-      await expect.poll(() => fs.readFileSync(path.join(collectionDir, 'environments', 'Local.bru'), 'utf8')).toContain('port');
-
-      // The toast is gone before a later save raises the same one
       const savedToast = environments.getByText('Changes saved successfully');
       await expect(savedToast).toBeVisible();
+      expect(fs.readFileSync(
+        path.join(collectionDir, 'environments', 'Local.bru'),
+        'utf8'
+      )).toContain('port');
+
+      // The toast is gone before a later save raises the same one
       await expect(savedToast).toBeHidden();
     });
 
@@ -98,8 +101,7 @@ test.describe('.env files', () => {
     });
 
     await test.step("Verify the save shortcut writes a .env edit to the file", async () => {
-      // Ctrl/Cmd+S saves the .env file shown, as its Save button does. Nothing has saved this file
-      // yet: the watcher's echo of a save resets the table, and could take a new edit with it
+      // Ctrl/Cmd+S saves the .env file shown; this file has no earlier save whose echo would reset the table
       await dotEnv.file('.env.local').click();
       await expect(dotEnv.varRow('REGION')).toBeVisible();
       await dotEnv.varNameInputs().last().fill('TOKEN');

@@ -368,7 +368,7 @@ const EnvironmentVariables = ({
 
   // The save shortcut does nothing when nothing changed
   const saveViaShortcut = () => {
-    const currentValues = formik.values.filter((variable) => variable.name && variable.name.trim() !== '');
+    const currentValues = formik.values.filter(({ name }) => name?.trim());
 
     if (JSON.stringify(currentValues) !== savedValuesJson) {
       handleSave();
