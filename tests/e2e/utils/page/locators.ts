@@ -53,6 +53,7 @@ const buildLocators = (frame: FrameLike) => ({
     configureButton: () => frame.getByTestId('environment-configure-button'),
     settingsList: () => frame.getByTestId('environments-list'),
     settingsItem: (name: string) => frame.getByTestId(`environment-item-${name}`),
+    newVariableName: () => frame.getByTestId('env-var-name-new'),
     activeCheckmark: (name: string) => frame.getByTestId(`environment-item-${name}`).getByTestId('environment-active-checkmark')
   },
   // The Global Environments screen, a panel of its own.

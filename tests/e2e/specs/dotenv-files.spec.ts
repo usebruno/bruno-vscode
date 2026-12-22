@@ -7,7 +7,8 @@ import {
   createCollection,
   findCollectionDir,
   openCollectionSettings,
-  openEnvironmentsTab
+  openEnvironmentsTab,
+  saveFileByKeyboard
 } from '../utils/page/actions';
 import { buildCommonLocators } from '../utils/page/locators';
 import type { Sidebar } from '../utils/page/sidebar';
@@ -48,9 +49,27 @@ test.describe('.env files', () => {
     const collectionDir = findCollectionDir(tmpDir);
     const dotEnvPath = path.join(collectionDir, '.env');
     fs.writeFileSync(dotEnvPath, '# credentials\nHOST=localhost\n');
+    const dotEnvLocalPath = path.join(collectionDir, '.env.local');
+    fs.writeFileSync(dotEnvLocalPath, 'REGION=eu\n');
 
     const environments = await openEnvironmentSettings(page, sidebar, collectionName, collectionDir);
-    const { dotEnv } = buildCommonLocators(environments);
+    const { dotEnv, environments: environmentList } = buildCommonLocators(environments);
+
+    await test.step("Verify the save shortcut writes an environment edit to its file", async () => {
+      // Ctrl/Cmd+S saves the environment shown, as its Save button does
+      await environmentList.newVariableName().fill('port');
+      await saveFileByKeyboard(page);
+
+      const savedToast = environments.getByText('Changes saved successfully');
+      await expect(savedToast).toBeVisible();
+      expect(fs.readFileSync(
+        path.join(collectionDir, 'environments', 'Local.bru'),
+        'utf8'
+      )).toContain('port');
+
+      // The toast is gone before a later save raises the same one
+      await expect(savedToast).toBeHidden();
+    });
 
     await test.step('the .env file on disk is listed in the .env section', async () => {
       await dotEnv.section().click();
@@ -79,6 +98,16 @@ test.describe('.env files', () => {
       await expect(environments.getByText('.env file deleted!')).toBeVisible();
       expect(fs.existsSync(dotEnvPath)).toBe(false);
       await expect(dotEnv.file('.env')).toBeHidden();
+    });
+
+    await test.step("Verify the save shortcut writes a .env edit to the file", async () => {
+      // Ctrl/Cmd+S saves the .env file shown; this file has no earlier save whose echo would reset the table
+      await dotEnv.file('.env.local').click();
+      await expect(dotEnv.varRow('REGION')).toBeVisible();
+      await dotEnv.varNameInputs().last().fill('TOKEN');
+      await saveFileByKeyboard(page);
+
+      await expect.poll(() => fs.readFileSync(dotEnvLocalPath, 'utf8')).toContain('TOKEN=');
     });
   });
 
