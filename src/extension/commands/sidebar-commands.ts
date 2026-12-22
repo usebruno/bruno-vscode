@@ -34,7 +34,7 @@ import { stringifyJson } from '../utils/common';
 import { uuid } from '../../utils/uuid';
 import { showFeedback } from '../utils/feedback';
 import { closeBrunoEditorsUnder, closeTabsUnder, moveWithEditors, writeThroughEditor } from '../utils/editor';
-import { basename, dirname, doesItExist, getNextSequenceNumber, isInside, isSameDir, readText, writeText } from '../utils/file';
+import { basename, moveToTrash, dirname, doesItExist, getNextSequenceNumber, isInside, isSameDir, readText, writeText } from '../utils/file';
 import { posixifyPath } from '../utils/filesystem';
 import type { ImportFile } from '../utils/import';
 import { convertToBruno, getImportedCollectionName, isUnbundledCollectionRoot, readImportFile, writeCollection, IMPORT_SOURCE_LABELS } from '../utils/import';
@@ -1600,7 +1600,10 @@ async function handleDelete(item: Entity | undefined, getTarget: GetTargetFn, se
   }
 
   await closeTabsUnder(entity.uri);
-  await vscode.workspace.fs.delete(entity.uri, { recursive: true, useTrash: true });
+
+  if (!await moveToTrash(entity.uri, entity.label)) {
+    return;
+  }
 
   // Make sure anything deleted isn't persisted as being copied
   const copied = getCopy();
