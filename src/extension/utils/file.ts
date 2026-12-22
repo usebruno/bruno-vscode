@@ -73,7 +73,7 @@ export async function doesItExist(uri: vscode.Uri): Promise<boolean> {
 
 /**
  * Move `uri` to the trash. Where its file system has none, as on code-server, ask to delete it
- * permanently instead. False when the user keeps it.
+ * permanently instead. False when the user keeps it. Throws when it is already gone or read-only.
  */
 export async function moveToTrash(uri: vscode.Uri, label: string): Promise<boolean> {
   const DELETE_PERMANENT = 'Delete Permanently';
@@ -83,6 +83,13 @@ export async function moveToTrash(uri: vscode.Uri, label: string): Promise<boole
 
     return true;
   } catch (error) {
+    if (error instanceof vscode.FileSystemError && error.code === 'NoPermissions') {
+      throw error;
+    }
+
+    // VS Code reports a missing trash before a missing file, so the error alone can't tell
+    await vscode.workspace.fs.stat(uri);
+
     const answer = await vscode.window.showWarningMessage(
       `Couldn't move "${label}" to the trash. Delete it permanently?`,
       { modal: true, detail: `${error instanceof Error ? error.message : String(error)}\n\nThis can't be undone.` },

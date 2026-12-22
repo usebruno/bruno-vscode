@@ -106,4 +106,21 @@ describe('moveToTrash', () => {
     expect(await moveToTrash(request, 'get-user')).toBe(false);
     expect(vscode.workspace.fs.delete).toHaveBeenCalledOnce();
   });
+
+  it('reports a missing item without offering a permanent delete', async () => {
+    vi.mocked(vscode.workspace.fs.delete).mockRejectedValueOnce(noTrash);
+    vi.mocked(vscode.workspace.fs.stat).mockRejectedValueOnce(vscode.FileSystemError.FileNotFound('Gone'));
+
+    await expect(moveToTrash(request, 'get-user')).rejects.toThrow('Gone');
+    expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+    expect(vscode.workspace.fs.delete).toHaveBeenCalledOnce();
+  });
+
+  it('reports a read-only item without offering a permanent delete', async () => {
+    vi.mocked(vscode.workspace.fs.delete).mockRejectedValueOnce(vscode.FileSystemError.NoPermissions('Read-only'));
+
+    await expect(moveToTrash(request, 'get-user')).rejects.toThrow('Read-only');
+    expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+    expect(vscode.workspace.fs.delete).toHaveBeenCalledOnce();
+  });
 });

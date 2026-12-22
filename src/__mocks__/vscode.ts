@@ -111,6 +111,18 @@ export class WorkspaceEdit {
   }
 }
 
+export class FileSystemError extends Error {
+  code = 'Unknown';
+
+  static FileNotFound(message: string): FileSystemError {
+    return Object.assign(new FileSystemError(message), { code: 'FileNotFound' });
+  }
+
+  static NoPermissions(message: string): FileSystemError {
+    return Object.assign(new FileSystemError(message), { code: 'NoPermissions' });
+  }
+}
+
 export const workspace = {
   getConfiguration: vi.fn().mockReturnValue({
     get: vi.fn(),
@@ -121,7 +133,8 @@ export const workspace = {
   workspaceFolders: [] as any[],
   getWorkspaceFolder: vi.fn(),
   fs: {
-    delete: vi.fn().mockResolvedValue(undefined)
+    delete: vi.fn().mockResolvedValue(undefined),
+    stat: vi.fn().mockResolvedValue({})
   },
   applyEdit: vi.fn().mockResolvedValue(true),
   openTextDocument: vi.fn(),
