@@ -798,19 +798,21 @@ export class NativeSidebar {
   }
 
   /**
-   * Drop `itemName` onto `folderName` and wait for the move to land: the tree
-   * shows the folder expanded with the item one level under it, and the row
-   * in the item's old place goes once its collection has rescanned.
+   * Drop `itemName` onto `folderName`, a folder or a collection, and wait for the move to
+   * land: the target, opened, shows the item one level under it, and the row in the item's
+   * old place goes once its collection has rescanned.
    */
   async dragItemIntoFolder(itemName: string, folderName: string): Promise<void> {
     const itemRow = this.itemRow(itemName);
-    const folderRow = this.itemRow(folderName);
+    const folderRow = this.itemRow(folderName).or(this.collectionRow(folderName));
     await itemRow.waitFor({ state: 'visible', timeout: 15_000 });
     await folderRow.waitFor({ state: 'visible', timeout: 15_000 });
     const folderLevel = Number(await folderRow.getAttribute('aria-level'));
 
     await itemRow.dragTo(folderRow, { steps: 15 });
 
+    // A drop does not open a collapsed target, and only rows in view are in the DOM.
+    await this.setExpanded(folderRow, true);
     await expect(itemRow.and(this.tree.locator(`[aria-level="${folderLevel + 1}"]`))).toHaveCount(1, { timeout: 15_000 });
     await expect(itemRow).toHaveCount(1, { timeout: 15_000 });
   }
@@ -861,6 +863,13 @@ export class NativeSidebar {
    */
   async dragItemOnto(itemName: string, targetName: string): Promise<void> {
     await this.itemRow(itemName).waitFor({ state: 'visible', timeout: 10_000 });
+
+    if (await this.collectionRow(targetName).count()) {
+      await this.dragItemIntoFolder(itemName, targetName);
+
+      return;
+    }
+
     await this.itemRow(targetName).waitFor({ state: 'visible', timeout: 10_000 });
 
     const rows = await this.rows();

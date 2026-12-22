@@ -760,15 +760,13 @@ export class Entity extends vscode.TreeItem {
       // A click on the name opens the collection's settings and expands it
       this.command = {
         command: 'bruno.sidebar.click',
-        title: 'Open Collection Settings',
-        arguments: [this]
+        title: 'Open Collection Settings'
       };
     } else if (type === 'folder') {
       this.iconPath = new vscode.ThemeIcon('folder');
       this.command = {
         command: 'bruno.sidebar.click',
-        title: 'Open Folder Settings',
-        arguments: [this]
+        title: 'Open Folder Settings'
       };
     } else {
       this.iconPath = this.getRequestIcon(requestType, requestMethod);

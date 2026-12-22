@@ -353,7 +353,7 @@ export function registerSidebarCommands(
   let copied: Copied;
 
   /** Menu clicks pass the item; keybindings pass nothing, so fall back to the selection. */
-  const getTarget = (item: Entity | undefined, ...types: Entity['type'][]): Entity | undefined => {
+  const getTarget: GetTargetFn = (item: Entity | undefined, ...types: Entity['type'][]): Entity | undefined => {
     const candidate = item ?? treeView.selection[0];
     return candidate && types.includes(candidate.type) ? candidate : undefined;
   };
@@ -428,8 +428,8 @@ export function registerSidebarCommands(
     await handleSettings(item, getTarget);
   });
 
-  register('bruno.sidebar.click', async (item) => {
-    await handleClick(item, getTarget, treeView);
+  register('bruno.sidebar.click', async () => {
+    await handleClick(getTarget, treeView);
   });
 
   register('bruno.sidebar.clone', async (item) => {
@@ -1248,8 +1248,8 @@ async function handleRequestsRun(item: Entity | undefined, getTarget: GetTargetF
  * With a command set on the row, VS Code leaves expanding to the chevron, so the
  * expand is done here. It comes second so a failed reveal cannot keep the settings closed.
  */
-async function handleClick(item: Entity | undefined, getTarget: GetTargetFn, treeView: vscode.TreeView<Entity>) {
-  const entity = getTarget(item, 'collection', 'folder');
+async function handleClick(getTarget: GetTargetFn, treeView: vscode.TreeView<Entity>) {
+  const entity = getTarget(undefined, 'collection', 'folder');
   if (!entity) {
     return;
   }

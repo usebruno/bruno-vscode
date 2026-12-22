@@ -805,9 +805,10 @@ async function verifyReorder(setup: Setup) {
         await expect.poll(requestOrder).toEqual([r1, r2]);
       })
 
+      const folderOrder = () => rowOrder(sidebar, new RegExp(`^Folder (${f1}|${f2})$`));
+
       await test.step("Verify reordering folders by move commands", async () => {
         // Folders reorder through Move Up / Move Down only: a drop on a folder goes inside it.
-        const folderOrder = () => rowOrder(sidebar, new RegExp(`^Folder (${f1}|${f2})$`));
         await moveItemAboveOrBelow(sidebar, f2, f1, 'above');
         await expect.poll(folderOrder).toEqual([f2, f1]);
 
@@ -815,9 +816,50 @@ async function verifyReorder(setup: Setup) {
         await expect.poll(folderOrder).toEqual([f1, f2]);
       })
 
+      await test.step("Verify moving a folder by drag and drop", async () => {
+        // A folder dropped on a folder goes inside it; dropped on its collection, it goes back to the top level, last.
+        const rows = sidebar.locators;
+        const f1Level = Number(await rows.collectionItem(f1).getAttribute('aria-level'));
+        await dragItemOnto(sidebar, f2, f1);
+
+        await expect(rows.collectionItem(f2)).toHaveAttribute('aria-level', String(f1Level + 1));
+
+        // Cleanup
+        await dragItemOnto(sidebar, f2, name);
+        await expect(rows.collectionItem(f2)).toHaveAttribute('aria-level', String(f1Level));
+
+        await expect.poll(folderOrder).toEqual([f1, f2]);
+      })
+
       await collapseCollection(sidebar, name);
     })
   }
+
+  await test.step("Verify moving a request between collections", async () => {
+    // A request dropped into a folder of another collection moves there, written in that collection's format.
+    const [bru, yml] = ctx.collections.map((name) => getCollection(ctx, name));
+    const [{ name: request }] = bru.folders[0].requests ?? [];
+
+    const requestFile = ({ name, format, folders }: typeof bru) =>
+      path.join(ctx.getCollection(name).location, name, folders[0].name, `${request}.${format}`);
+
+    await expandCollection(sidebar, bru.name);
+    await expandFolder(sidebar, bru.folders[0].name);
+    await expandCollection(sidebar, yml.name);
+    await dragItemOnto(sidebar, request, yml.folders[0].name);
+
+    await expect.poll(() => fs.existsSync(requestFile(yml))).toBe(true);
+    expect(fs.existsSync(requestFile(bru))).toBe(false);
+
+    // Cleanup
+    await dragItemOnto(sidebar, request, bru.folders[0].name);
+
+    await expect.poll(() => fs.existsSync(requestFile(bru))).toBe(true);
+    expect(fs.existsSync(requestFile(yml))).toBe(false);
+
+    await collapseCollection(sidebar, bru.name);
+    await collapseCollection(sidebar, yml.name);
+  })
 }
 
 async function verifyExport(page: Page, setup: Setup) {
