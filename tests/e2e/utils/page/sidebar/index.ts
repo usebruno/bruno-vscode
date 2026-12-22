@@ -863,6 +863,13 @@ export class NativeSidebar {
    */
   async dragItemOnto(itemName: string, targetName: string): Promise<void> {
     await this.itemRow(itemName).waitFor({ state: 'visible', timeout: 10_000 });
+
+    if (await this.collectionRow(targetName).count()) {
+      await this.dragItemIntoFolder(itemName, targetName);
+
+      return;
+    }
+
     await this.itemRow(targetName).waitFor({ state: 'visible', timeout: 10_000 });
 
     const rows = await this.rows();

@@ -13,7 +13,7 @@ import {
 import { buildCommonLocators } from '../../utils/page/locators';
 
 test.describe('Drag and drop requests', () => {
-
+  // @deprecated Moved to tests/e2e/sidebar/sidebar-actions.test.ts (verifyReorder)
   test('TC-3515: Verify that the Drag and drop of a request to specific folder in destination collection', { tag: '@sanity' }, async ({ page, tmpDir }) => {
     const sidebar = await openBrunoSidebar(page);
     const sourceCollection = 'Source Collection';

@@ -17,7 +17,6 @@ import {
   copyItem,
   createFolder,
   deleteItem,
-  dragItemIntoFolder,
   dragItemOnto,
   expandCollection,
   expandFolder,
@@ -826,7 +825,7 @@ async function verifyReorder(setup: Setup) {
         await expect(rows.collectionItem(f2)).toHaveAttribute('aria-level', String(f1Level + 1));
 
         // Cleanup
-        await dragItemIntoFolder(sidebar, f2, name);
+        await dragItemOnto(sidebar, f2, name);
         await expect(rows.collectionItem(f2)).toHaveAttribute('aria-level', String(f1Level));
 
         await expect.poll(folderOrder).toEqual([f1, f2]);
@@ -835,6 +834,32 @@ async function verifyReorder(setup: Setup) {
       await collapseCollection(sidebar, name);
     })
   }
+
+  await test.step("Verify moving a request between collections", async () => {
+    // A request dropped into a folder of another collection moves there, written in that collection's format.
+    const [bru, yml] = ctx.collections.map((name) => getCollection(ctx, name));
+    const [{ name: request }] = bru.folders[0].requests ?? [];
+
+    const requestFile = ({ name, format, folders }: typeof bru) =>
+      path.join(ctx.getCollection(name).location, name, folders[0].name, `${request}.${format}`);
+
+    await expandCollection(sidebar, bru.name);
+    await expandFolder(sidebar, bru.folders[0].name);
+    await expandCollection(sidebar, yml.name);
+    await dragItemOnto(sidebar, request, yml.folders[0].name);
+
+    await expect.poll(() => fs.existsSync(requestFile(yml))).toBe(true);
+    expect(fs.existsSync(requestFile(bru))).toBe(false);
+
+    // Cleanup
+    await dragItemOnto(sidebar, request, bru.folders[0].name);
+
+    await expect.poll(() => fs.existsSync(requestFile(bru))).toBe(true);
+    expect(fs.existsSync(requestFile(yml))).toBe(false);
+
+    await collapseCollection(sidebar, bru.name);
+    await collapseCollection(sidebar, yml.name);
+  })
 }
 
 async function verifyExport(page: Page, setup: Setup) {
