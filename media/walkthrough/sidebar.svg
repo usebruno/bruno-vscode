@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 280" width="440" height="280" role="img">
+  <defs>
+    <clipPath id="window"><rect x="0.5" y="0.5" width="439" height="279" rx="6"/></clipPath>
+    <clipPath id="sidebar"><rect x="30" y="0" width="200" height="258"/></clipPath>
+  </defs>
+  <g clip-path="url(#window)">
+  <rect x="0" y="0" width="440" height="280" fill="var(--vscode-editor-background)"/>
+  <rect x="236" y="0" width="204" height="28" fill="var(--vscode-editorGroupHeader-tabsBackground)"/>
+  <rect x="236" y="0" width="83.80000000000001" height="28" fill="var(--vscode-editor-background)"/>
+  <text x="250" y="18" fill="var(--vscode-foreground)" font-size="11">List pets</text>
+  <line x1="236" y1="28.5" x2="440" y2="28.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <rect x="0" y="0" width="30" height="258" fill="var(--vscode-activityBar-background)"/>
+  <rect x="0" y="8" width="2" height="22" fill="var(--vscode-activityBar-activeBorder, var(--vscode-focusBorder))"/>
+  <rect x="8" y="12" width="14" height="14" rx="4" fill="var(--vscode-activityBar-foreground)"/>
+  <rect x="8" y="42" width="14" height="14" rx="4" fill="var(--vscode-activityBar-inactiveForeground)" opacity="0.6"/><rect x="8" y="72" width="14" height="14" rx="4" fill="var(--vscode-activityBar-inactiveForeground)" opacity="0.6"/><rect x="8" y="102" width="14" height="14" rx="4" fill="var(--vscode-activityBar-inactiveForeground)" opacity="0.6"/>
+  <rect x="30" y="0" width="206" height="258" fill="var(--vscode-sideBar-background)"/>
+  <line x1="30.5" y1="0" x2="30.5" y2="258" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <line x1="236.5" y1="0" x2="236.5" y2="258" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <g clip-path="url(#sidebar)">
+  <text x="40" y="19" fill="var(--vscode-descriptionForeground)" font-size="9.5" font-weight="600">COLLECTIONS</text>
+  <g transform="translate(42 43)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-3 -1.5 0 1.5 3 -1.5"/></g><text x="52" y="47" fill="var(--vscode-foreground)" font-size="11" font-weight="600">Petstore</text>
+  <g transform="translate(52 65)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-3 -1.5 0 1.5 3 -1.5"/></g><text x="62" y="69" fill="var(--vscode-foreground)" font-size="11">Pets</text>
+  <rect x="30" y="76" width="206" height="22" fill="var(--vscode-list-activeSelectionBackground)"/><text x="60" y="90.5" fill="var(--vscode-charts-green)" font-size="8.5" font-weight="700">GET</text><text x="86" y="91" fill="var(--vscode-list-activeSelectionForeground)" font-size="11">List pets</text>
+  <text x="60" y="112.5" fill="var(--vscode-charts-orange)" font-size="8.5" font-weight="700">POST</text><text x="86" y="113" fill="var(--vscode-foreground)" font-size="11">Add a pet</text>
+  <text x="60" y="134.5" fill="var(--vscode-charts-red)" font-size="8.5" font-weight="700">DEL</text><text x="86" y="135" fill="var(--vscode-foreground)" font-size="11">Remove a pet</text>
+  <g transform="translate(52 153)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-1.5 -3 1.5 0 -1.5 3"/></g><text x="62" y="157" fill="var(--vscode-foreground)" font-size="11">Orders</text>
+  <text x="50" y="178.5" fill="var(--vscode-charts-green)" font-size="8.5" font-weight="700">GET</text><text x="76" y="179" fill="var(--vscode-foreground)" font-size="11">Health check</text>
+  <g transform="translate(42 197)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-1.5 -3 1.5 0 -1.5 3"/></g><text x="52" y="201" fill="var(--vscode-foreground)" font-size="11" font-weight="600">Billing API</text>
+  </g>
+  <g transform="translate(136 15)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="-1" cy="-1" r="3.6"/><path d="M1.8 1.8 5 5"/></g><g transform="translate(156 15)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-6 -4h4l1.5 1.5H6v7H-6z"/><path d="M0 -1v4M-2 1h4"/></g><g transform="translate(176 15)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-6 -4h4l1.5 1.5H6v7H-6z"/></g><g transform="translate(196 15)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -5.5v6M-2.6 -2 0 .6 2.6 -2"/><path d="M-5.5 2v3h11V2"/></g><g transform="translate(216 15)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -4.5v9M-4.5 0h9"/></g>
+  <rect x="248" y="40" width="44" height="24" rx="3" fill="var(--vscode-input-background)" stroke="var(--vscode-input-border, var(--vscode-editorWidget-border))" stroke-width="1"/>
+  <text x="270" y="56" fill="var(--vscode-charts-green)" font-size="11" font-weight="700" text-anchor="middle">GET</text>
+  <rect x="298" y="40" width="130" height="24" rx="3" fill="var(--vscode-input-background)" stroke="var(--vscode-input-border, var(--vscode-editorWidget-border))" stroke-width="1"/>
+  <text x="306" y="56" fill="var(--vscode-foreground)" font-size="11">{{host}}/pets</text>
+  <text x="248" y="88" fill="var(--vscode-foreground)" font-size="11" font-weight="600">Params</text>
+  <text x="294" y="88" fill="var(--vscode-descriptionForeground)" font-size="11">Body</text>
+  <text x="328" y="88" fill="var(--vscode-descriptionForeground)" font-size="11">Headers</text>
+  <text x="380" y="88" fill="var(--vscode-descriptionForeground)" font-size="11">Auth</text>
+  <rect x="248" y="94" width="37" height="2" fill="var(--vscode-focusBorder)"/>
+  <line x1="248" y1="96.5" x2="428" y2="96.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <rect x="248" y="112" width="50" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.35"/><rect x="318" y="112" width="80" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.22"/><rect x="248" y="130" width="42" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.35"/><rect x="318" y="130" width="94" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.22"/><rect x="248" y="148" width="34" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.35"/><rect x="318" y="148" width="108" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.22"/>
+  <line x1="248" y1="166.5" x2="428" y2="166.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <text x="248" y="186" fill="var(--vscode-foreground)" font-size="11" font-weight="600">Response</text>
+  <text x="428" y="186" fill="var(--vscode-charts-green)" font-size="11" font-weight="600" text-anchor="end">200 OK</text>
+  <rect x="248" y="200" width="30" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.22"/><rect x="260" y="214" width="120" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.22"/><rect x="260" y="228" width="90" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.22"/><rect x="248" y="242" width="30" height="6" rx="3" fill="var(--vscode-descriptionForeground)" opacity="0.22"/>
+  <rect x="0" y="258" width="440" height="22" fill="var(--vscode-statusBar-background)"/>
+  <g transform="translate(17 269)" fill="none" stroke="var(--vscode-statusBar-foreground)"><circle r="4.4" stroke-width="2.2" stroke-dasharray="1.73 1.73"/><circle r="3.4" stroke-width="1.2"/><circle r="1.2" stroke-width="1.1"/></g>
+  <text x="27" y="273" fill="var(--vscode-statusBar-foreground)" font-size="11">Bruno</text>
+  <g transform="translate(76 269)" fill="none" stroke="var(--vscode-statusBar-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle r="5.4"/><ellipse rx="2.3" ry="5.4"/><path d="M-5.4 0h10.8"/></g>
+  <rect x="344" y="266" width="34" height="6" rx="3" fill="var(--vscode-statusBar-foreground)" opacity="0.45"/>
+  <rect x="386" y="266" width="42" height="6" rx="3" fill="var(--vscode-statusBar-foreground)" opacity="0.45"/>
+  <rect x="125" y="4" width="102" height="22" rx="4" fill="none" stroke="var(--vscode-focusBorder)" stroke-width="2"/>
+  </g>
+  <rect x="0.5" y="0.5" width="439" height="279" rx="6" fill="none" stroke="var(--vscode-editorWidget-border)"/>
+</svg>

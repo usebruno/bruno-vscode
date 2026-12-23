@@ -10,6 +10,7 @@ import type { EnvironmentMenuAction } from '../panels/global-environments-panel'
 import { openPreferencesPanel } from '../panels/preferences-panel';
 import { openEnvironmentSettingsPanel } from '../panels/environment-settings-panel';
 import { openExportCollectionPanel } from '../panels/export-collection-panel';
+import { openReleaseWalkthrough } from '../app/walkthrough';
 import { getCollectionFormat } from '../utils/filesystem';
 import { stateManager } from '../webview/state-manager';
 import { isDirty, saveDraft } from '../editors/dirty-state-manager';
@@ -242,6 +243,10 @@ export function registerMainCommands(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('bruno.openPreferences', async () => {
       await openPreferencesPanel(context);
     })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('bruno.openReleaseWalkthrough', () => openReleaseWalkthrough(context))
   );
 
   context.subscriptions.push(

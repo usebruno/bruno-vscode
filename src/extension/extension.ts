@@ -42,6 +42,7 @@ import { registerTreeCommands, registerMainCommands } from './commands';
 import { registerDirtyStateHandlers, registerSaveHandler } from './editors/dirty-state-manager';
 import { createOAuth2UriHandler } from './ipc/network/authorize-user-in-system-browser';
 import { openTransientRequestPanel, registerTransientRequestSerializer } from './panels/transient-request-panel';
+import { showWalkthroughOnce } from './app/walkthrough';
 
 import type { NewTransientRequest } from '../utils/collection';
 
@@ -108,6 +109,8 @@ export function activate(context: vscode.ExtensionContext): void {
     return;
   }
   extensionActivated = true;
+
+  const isNewInstall = context.globalState.keys().length === 0;
 
   initializeStores(context);
   cookiesStore.initializeCookies();
@@ -216,6 +219,10 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(nativeSidebarView, nativeSidebarProvider, openedCollections);
   registerSidebarCommands(context, nativeSidebarProvider, nativeSidebarView, openedCollections);
   carryOverLegacyOpenedCollections(context, openedCollections);
+
+  showWalkthroughOnce(context, isNewInstall).catch((err) => {
+    console.warn('Failed to open the walkthrough:', err);
+  });
 }
 
 /**

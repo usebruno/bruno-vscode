@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 280" width="440" height="280" role="img">
+  <defs>
+    <clipPath id="window"><rect x="0.5" y="0.5" width="439" height="279" rx="6"/></clipPath>
+    <clipPath id="sidebar"><rect x="30" y="0" width="114" height="258"/></clipPath>
+  </defs>
+  <g clip-path="url(#window)">
+  <rect x="0" y="0" width="440" height="280" fill="var(--vscode-editor-background)"/>
+  <rect x="150" y="0" width="290" height="28" fill="var(--vscode-editorGroupHeader-tabsBackground)"/>
+  <rect x="150" y="0" width="145.8" height="28" fill="var(--vscode-editor-background)"/>
+  <text x="164" y="18" fill="var(--vscode-foreground)" font-size="11">Global Environments</text>
+  <line x1="150" y1="28.5" x2="440" y2="28.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <rect x="0" y="0" width="30" height="258" fill="var(--vscode-activityBar-background)"/>
+  <rect x="0" y="8" width="2" height="22" fill="var(--vscode-activityBar-activeBorder, var(--vscode-focusBorder))"/>
+  <rect x="8" y="12" width="14" height="14" rx="4" fill="var(--vscode-activityBar-foreground)"/>
+  <rect x="8" y="42" width="14" height="14" rx="4" fill="var(--vscode-activityBar-inactiveForeground)" opacity="0.6"/><rect x="8" y="72" width="14" height="14" rx="4" fill="var(--vscode-activityBar-inactiveForeground)" opacity="0.6"/><rect x="8" y="102" width="14" height="14" rx="4" fill="var(--vscode-activityBar-inactiveForeground)" opacity="0.6"/>
+  <rect x="30" y="0" width="120" height="258" fill="var(--vscode-sideBar-background)"/>
+  <line x1="30.5" y1="0" x2="30.5" y2="258" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <line x1="150.5" y1="0" x2="150.5" y2="258" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <g clip-path="url(#sidebar)">
+  <text x="40" y="19" fill="var(--vscode-descriptionForeground)" font-size="9.5" font-weight="600">COLLECTIONS</text>
+  <g transform="translate(42 43)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-3 -1.5 0 1.5 3 -1.5"/></g><text x="52" y="47" fill="var(--vscode-foreground)" font-size="11" font-weight="600">Petstore</text>
+  <g transform="translate(52 65)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-3 -1.5 0 1.5 3 -1.5"/></g><text x="62" y="69" fill="var(--vscode-foreground)" font-size="11">Pets</text>
+  <text x="60" y="90.5" fill="var(--vscode-charts-green)" font-size="8.5" font-weight="700">GET</text><text x="86" y="91" fill="var(--vscode-foreground)" font-size="11">List pets</text>
+  <text x="60" y="112.5" fill="var(--vscode-charts-orange)" font-size="8.5" font-weight="700">POST</text><text x="86" y="113" fill="var(--vscode-foreground)" font-size="11">Add a pet</text>
+  <text x="60" y="134.5" fill="var(--vscode-charts-red)" font-size="8.5" font-weight="700">DEL</text><text x="86" y="135" fill="var(--vscode-foreground)" font-size="11">Remove a pet</text>
+  <g transform="translate(52 153)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-1.5 -3 1.5 0 -1.5 3"/></g><text x="62" y="157" fill="var(--vscode-foreground)" font-size="11">Orders</text>
+  <text x="50" y="178.5" fill="var(--vscode-charts-green)" font-size="8.5" font-weight="700">GET</text><text x="76" y="179" fill="var(--vscode-foreground)" font-size="11">Health check</text>
+  <g transform="translate(42 197)" fill="none" stroke="var(--vscode-icon-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-1.5 -3 1.5 0 -1.5 3"/></g><text x="52" y="201" fill="var(--vscode-foreground)" font-size="11" font-weight="600">Billing API</text>
+  </g>
+  <text x="162" y="50" fill="var(--vscode-descriptionForeground)" font-size="9.5" font-weight="600">ENVIRONMENTS</text>
+  <text x="170" y="74" fill="var(--vscode-foreground)" font-size="11">Local</text>
+  <rect x="162" y="82" width="88" height="22" rx="3" fill="var(--vscode-list-activeSelectionBackground)"/>
+  <text x="170" y="97" fill="var(--vscode-list-activeSelectionForeground)" font-size="11">Staging</text>
+  <text x="170" y="120" fill="var(--vscode-foreground)" font-size="11">Production</text>
+  <line x1="260.5" y1="29" x2="260.5" y2="258" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <text x="274" y="51" fill="var(--vscode-foreground)" font-size="13" font-weight="600">Staging</text>
+  <text x="274" y="76" fill="var(--vscode-descriptionForeground)" font-size="11" font-weight="600">Name</text>
+  <text x="338" y="76" fill="var(--vscode-descriptionForeground)" font-size="11" font-weight="600">Value</text>
+  <line x1="274" y1="84.5" x2="428" y2="84.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <text x="274" y="102" fill="var(--vscode-foreground)" font-size="11">host</text><text x="338" y="102" fill="var(--vscode-descriptionForeground)" font-size="11">stg.acme.dev</text><line x1="274" y1="110.5" x2="428" y2="110.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/><text x="274" y="126" fill="var(--vscode-foreground)" font-size="11">version</text><text x="338" y="126" fill="var(--vscode-descriptionForeground)" font-size="11">v2</text><line x1="274" y1="134.5" x2="428" y2="134.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/><text x="274" y="150" fill="var(--vscode-foreground)" font-size="11">token</text><text x="338" y="150" fill="var(--vscode-descriptionForeground)" font-size="11">••••••••</text><line x1="274" y1="158.5" x2="428" y2="158.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/><text x="274" y="174" fill="var(--vscode-foreground)" font-size="11">timeout</text><text x="338" y="174" fill="var(--vscode-descriptionForeground)" font-size="11">5000</text><line x1="274" y1="182.5" x2="428" y2="182.5" stroke="var(--vscode-editorWidget-border)" stroke-width="1"/>
+  <rect x="0" y="258" width="440" height="22" fill="var(--vscode-statusBar-background)"/>
+  <g transform="translate(17 269)" fill="none" stroke="var(--vscode-statusBar-foreground)"><circle r="4.4" stroke-width="2.2" stroke-dasharray="1.73 1.73"/><circle r="3.4" stroke-width="1.2"/><circle r="1.2" stroke-width="1.1"/></g>
+  <text x="27" y="273" fill="var(--vscode-statusBar-foreground)" font-size="11">Bruno</text>
+  <g transform="translate(76 269)" fill="none" stroke="var(--vscode-statusBar-foreground)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle r="5.4"/><ellipse rx="2.3" ry="5.4"/><path d="M-5.4 0h10.8"/></g>
+  <rect x="344" y="266" width="34" height="6" rx="3" fill="var(--vscode-statusBar-foreground)" opacity="0.45"/>
+  <rect x="386" y="266" width="42" height="6" rx="3" fill="var(--vscode-statusBar-foreground)" opacity="0.45"/>
+  <rect x="65" y="259" width="22" height="20" rx="4" fill="none" stroke="var(--vscode-focusBorder)" stroke-width="2"/><rect x="60" y="229" width="139.7" height="22" rx="4" fill="var(--vscode-button-background)"/><path d="M71 250.5 76 257 81 250.5z" fill="var(--vscode-button-background)"/><text x="129.85" y="244" fill="var(--vscode-button-foreground)" font-size="11" font-weight="600" text-anchor="middle">Global Environments</text>
+  </g>
+  <rect x="0.5" y="0.5" width="439" height="279" rx="6" fill="none" stroke="var(--vscode-editorWidget-border)"/>
+</svg>
