@@ -20,14 +20,17 @@ const createMockContext = (stored: Record<string, unknown> = {}) => {
 };
 
 const setOpenOnInstall = (enabled: boolean) => {
-  vi.mocked(vscode.workspace.getConfiguration).mockImplementation((section?: string) => ({
-    get: (key: string, fallback?: unknown) =>
-      section === 'workbench.welcomePage.walkthroughs' && key === 'openOnInstall' ? enabled : fallback
-  }) as unknown as vscode.WorkspaceConfiguration);
+  vi.mocked(vscode.workspace.getConfiguration)
+    .mockImplementation((section?: string) => ({
+      get: (key: string, fallback?: unknown) =>
+        section === 'workbench.welcomePage.walkthroughs' && key === 'openOnInstall' ? enabled : fallback
+    }) as unknown as vscode.WorkspaceConfiguration);
 };
 
 const getCalls = (command: string) =>
-  vi.mocked(vscode.commands.executeCommand).mock.calls.filter(([name]) => name === command).map(([, ...args]) => args);
+  vi.mocked(vscode.commands.executeCommand).mock.calls
+    .filter(([name]) => name === command)
+    .map(([, ...args]) => args);
 
 describe('showWalkthroughOnce', () => {
   beforeEach(() => {
@@ -41,7 +44,9 @@ describe('showWalkthroughOnce', () => {
     await showWalkthroughOnce(context, true);
     await showWalkthroughOnce(context, false);
 
-    expect(getCalls('workbench.action.openWalkthrough')).toEqual([['bruno-api-client.bruno#getStartedWalkthrough', false]]);
+    expect(getCalls('workbench.action.openWalkthrough')).toEqual([
+      ['bruno-api-client.bruno#getStartedWalkthrough', false]
+    ]);
     expect(getCalls('setContext')).toEqual([
       ['bruno.walkthrough', 'getStartedWalkthrough'],
       ['bruno.walkthrough', 'getStartedWalkthrough']
@@ -54,7 +59,9 @@ describe('showWalkthroughOnce', () => {
     await showWalkthroughOnce(context, false);
     await showWalkthroughOnce(context, false);
 
-    expect(getCalls('workbench.action.openWalkthrough')).toEqual([['bruno-api-client.bruno#releaseWalkthrough', false]]);
+    expect(getCalls('workbench.action.openWalkthrough')).toEqual([
+      ['bruno-api-client.bruno#releaseWalkthrough', false]
+    ]);
     expect(getCalls('setContext')).toEqual([
       ['bruno.walkthrough', 'releaseWalkthrough'],
       ['bruno.walkthrough', 'releaseWalkthrough']
@@ -69,7 +76,9 @@ describe('showWalkthroughOnce', () => {
 
     await showWalkthroughOnce(context, false);
 
-    expect(getCalls('workbench.action.openWalkthrough')).toEqual([['bruno-api-client.bruno#releaseWalkthrough', false]]);
+    expect(getCalls('workbench.action.openWalkthrough')).toEqual([
+      ['bruno-api-client.bruno#releaseWalkthrough', false]
+    ]);
   });
 
   test('opens nothing when the user turned walkthroughs on install off, now or later', async () => {

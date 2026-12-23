@@ -1,15 +1,11 @@
 import * as vscode from 'vscode';
 
-/** The walkthroughs in `package.json`: one for a new user, one on what a release changed. */
-const GET_STARTED_WALKTHROUGH = 'getStartedWalkthrough';
-const RELEASE_WALKTHROUGH = 'releaseWalkthrough';
+
 /** The release the steps of the release walkthrough describe. */
 const RELEASE = '6.2.0';
 
-/** Names the walkthrough this user sees; each walkthrough's `when` in `package.json` reads it. */
-const WALKTHROUGH_CONTEXT_KEY = 'bruno.walkthrough';
-/** Set once a user asks for Get Started, so its `when` lets it open for those the release one is for. */
-const GET_STARTED_REQUESTED_CONTEXT_KEY = 'bruno.walkthrough.getStartedRequested';
+const GET_STARTED_WALKTHROUGH = 'getStartedWalkthrough';
+const RELEASE_WALKTHROUGH = 'releaseWalkthrough';
 const INSTALLED_RELEASE_KEY = 'bruno.walkthrough.installedRelease';
 const SHOWN_RELEASE_KEY = 'bruno.walkthrough.shownRelease';
 
@@ -26,14 +22,12 @@ export function openReleaseWalkthrough(context: vscode.ExtensionContext): Thenab
 }
 
 export async function openGetStartedWalkthrough(context: vscode.ExtensionContext): Promise<void> {
-  await vscode.commands.executeCommand('setContext', GET_STARTED_REQUESTED_CONTEXT_KEY, true);
+  await vscode.commands.executeCommand('setContext', 'bruno.walkthrough.getStartedRequested', true);
   await openWalkthrough(context, GET_STARTED_WALKTHROUGH);
 }
 
 /**
- * Gives a new user the Get Started walkthrough and everyone else the release one, and opens it
- * once per release. VS Code is not left to open them on install: it does the same on an update,
- * before the extension can tell the two users apart.
+ * Gives a new user the Get Started walkthrough and everyone else the release one, and opens it once per release.
  */
 export async function showWalkthroughOnce(context: vscode.ExtensionContext, isNewInstall: boolean): Promise<void> {
   if (isNewInstall) {
@@ -44,18 +38,18 @@ export async function showWalkthroughOnce(context: vscode.ExtensionContext, isNe
   const isNewUser = isNewInstall || context.globalState.get<string>(INSTALLED_RELEASE_KEY) === RELEASE;
   const walkthroughId = isNewUser ? GET_STARTED_WALKTHROUGH : RELEASE_WALKTHROUGH;
 
-  await vscode.commands.executeCommand('setContext', WALKTHROUGH_CONTEXT_KEY, walkthroughId);
+  await vscode.commands.executeCommand('setContext', 'bruno.walkthrough', walkthroughId);
 
   if (context.globalState.get<string>(SHOWN_RELEASE_KEY) === RELEASE) {
     return;
   }
 
   // The user's own switch for walkthroughs that open by themselves
-  const opensWalkthroughs = vscode.workspace
+  const canOpenWalkthroughs = vscode.workspace
     .getConfiguration('workbench.welcomePage.walkthroughs')
     .get<boolean>('openOnInstall', true);
 
-  if (opensWalkthroughs) {
+  if (canOpenWalkthroughs) {
     await openWalkthrough(context, walkthroughId);
   }
 

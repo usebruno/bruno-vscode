@@ -83,6 +83,13 @@ function registerGlobalEnvironmentCommands(context: vscode.ExtensionContext): vo
   );
 }
 
+function registerWalkthroughCommands(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(
+    vscode.commands.registerCommand('bruno.openGetStartedWalkthrough', () => openGetStartedWalkthrough(context)),
+    vscode.commands.registerCommand('bruno.openReleaseWalkthrough', () => openReleaseWalkthrough(context))
+  );
+}
+
 export function registerMainCommands(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('bruno.switchFileEditor', async () => {
@@ -245,13 +252,7 @@ export function registerMainCommands(context: vscode.ExtensionContext): void {
     })
   );
 
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.openGetStartedWalkthrough', () => openGetStartedWalkthrough(context))
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('bruno.openReleaseWalkthrough', () => openReleaseWalkthrough(context))
-  );
+  registerWalkthroughCommands(context);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('bruno.openEnvironmentSettings', async (uri: vscode.Uri) => {

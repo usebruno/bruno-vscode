@@ -110,6 +110,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
   extensionActivated = true;
 
+  // Read before the stores write their first keys
   const isNewInstall = context.globalState.keys().length === 0;
 
   initializeStores(context);
@@ -220,9 +221,10 @@ export function activate(context: vscode.ExtensionContext): void {
   registerSidebarCommands(context, nativeSidebarProvider, nativeSidebarView, openedCollections);
   carryOverLegacyOpenedCollections(context, openedCollections);
 
-  showWalkthroughOnce(context, isNewInstall).catch((err) => {
-    console.warn('Failed to open the walkthrough:', err);
-  });
+  showWalkthroughOnce(context, isNewInstall)
+    .catch((err) => {
+      console.warn('Failed to open the walkthrough:', err);
+    });
 }
 
 /**
