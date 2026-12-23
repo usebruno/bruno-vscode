@@ -905,13 +905,13 @@
           {
             "id": "environments",
             "title": "Keep variables in environments",
-            "description": "Store values such as hosts and tokens in an environment and use them in any request as **{{name}}**. Global environments are shared by every collection and open from the globe in the status bar.\n[Open Global Environments](command:bruno.openGlobalEnvironments)",
+            "description": "Store values such as hosts and tokens in an environment and use them in any request as **{{name}}**. A collection's environments are saved with it, so everyone who works on the collection gets them through Git. Open a request and use the environment menu at its top right to create one, switch between them, or choose **Configure** to edit their variables.\n[Open Collections](command:bruno.nativeSidebarView.focus)",
             "media": {
-              "svg": "media/walkthrough/global-environments.svg",
-              "altText": "The globe button at the left of the VS Code status bar, with the Global Environments screen open above it."
+              "svg": "media/walkthrough/collection-environments.svg",
+              "altText": "A request open in the editor, with the environment menu at its top right listing the collection's environments Local, Staging and Production above a Configure button."
             },
             "completionEvents": [
-              "onCommand:bruno.openGlobalEnvironments"
+              "onCommand:bruno.openEnvironmentSettings"
             ]
           },
           {
