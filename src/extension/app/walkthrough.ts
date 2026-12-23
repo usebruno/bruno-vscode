@@ -43,8 +43,6 @@ export async function showWalkthroughOnce(context: vscode.ExtensionContext, isNe
     return;
   }
 
-  await context.globalState.update(SHOWN_RELEASE_KEY, RELEASE);
-
   // The user's own switch for walkthroughs that open by themselves
   const opensWalkthroughs = vscode.workspace
     .getConfiguration('workbench.welcomePage.walkthroughs')
@@ -53,4 +51,7 @@ export async function showWalkthroughOnce(context: vscode.ExtensionContext, isNe
   if (opensWalkthroughs) {
     await openWalkthrough(context, walkthroughId);
   }
+
+  // Saved last, so a walkthrough that failed to open is tried again on the next activation
+  await context.globalState.update(SHOWN_RELEASE_KEY, RELEASE);
 }

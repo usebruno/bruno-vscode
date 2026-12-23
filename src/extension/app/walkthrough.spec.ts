@@ -20,9 +20,10 @@ const createMockContext = (stored: Record<string, unknown> = {}) => {
 };
 
 const setOpenOnInstall = (enabled: boolean) => {
-  vi.mocked(vscode.workspace.getConfiguration).mockReturnValue(
-    { get: () => enabled } as unknown as vscode.WorkspaceConfiguration
-  );
+  vi.mocked(vscode.workspace.getConfiguration).mockImplementation((section?: string) => ({
+    get: (key: string, fallback?: unknown) =>
+      section === 'workbench.welcomePage.walkthroughs' && key === 'openOnInstall' ? enabled : fallback
+  }) as unknown as vscode.WorkspaceConfiguration);
 };
 
 const getCalls = (command: string) =>
@@ -81,5 +82,21 @@ describe('showWalkthroughOnce', () => {
 
     expect(getCalls('workbench.action.openWalkthrough')).toEqual([]);
     expect(getCalls('setContext')).toHaveLength(2);
+  });
+
+  test('tries again on the next activation when the walkthrough failed to open', async () => {
+    const context = createMockContext();
+    vi.mocked(vscode.commands.executeCommand)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('open failed'));
+
+    await expect(showWalkthroughOnce(context, false)).rejects.toThrow('open failed');
+    await showWalkthroughOnce(context, false);
+    await showWalkthroughOnce(context, false);
+
+    expect(getCalls('workbench.action.openWalkthrough')).toEqual([
+      ['bruno-api-client.bruno#releaseWalkthrough', false],
+      ['bruno-api-client.bruno#releaseWalkthrough', false]
+    ]);
   });
 });
