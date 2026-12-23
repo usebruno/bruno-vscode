@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 
-
 /** The release the steps of the release walkthrough describe. */
 const RELEASE = '6.2.0';
 
@@ -45,11 +44,11 @@ export async function showWalkthroughOnce(context: vscode.ExtensionContext, isNe
   }
 
   // The user's own switch for walkthroughs that open by themselves
-  const canOpenWalkthroughs = vscode.workspace
+  const canOpenOnInstall = vscode.workspace
     .getConfiguration('workbench.welcomePage.walkthroughs')
     .get<boolean>('openOnInstall', true);
 
-  if (canOpenWalkthroughs) {
+  if (canOpenOnInstall) {
     await openWalkthrough(context, walkthroughId);
   }
 
