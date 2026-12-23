@@ -331,6 +331,11 @@
         "icon": "$(settings-gear)"
       },
       {
+        "command": "bruno.openGetStartedWalkthrough",
+        "title": "Get Started",
+        "category": "Bruno"
+      },
+      {
         "command": "bruno.openReleaseWalkthrough",
         "title": "Show What's New",
         "category": "Bruno"
@@ -869,7 +874,7 @@
         "id": "getStartedWalkthrough",
         "title": "Get Started with Bruno",
         "description": "Create a collection, send a request and set up an environment.",
-        "when": "bruno.walkthrough == getStartedWalkthrough",
+        "when": "bruno.walkthrough == getStartedWalkthrough || bruno.walkthrough.getStartedRequested",
         "steps": [
           {
             "id": "collection",

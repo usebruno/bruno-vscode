@@ -8,6 +8,8 @@ const RELEASE = '6.2.0';
 
 /** Names the walkthrough this user sees; each walkthrough's `when` in `package.json` reads it. */
 const WALKTHROUGH_CONTEXT_KEY = 'bruno.walkthrough';
+/** Set once a user asks for Get Started, so its `when` lets it open for those the release one is for. */
+const GET_STARTED_REQUESTED_CONTEXT_KEY = 'bruno.walkthrough.getStartedRequested';
 const INSTALLED_RELEASE_KEY = 'bruno.walkthrough.installedRelease';
 const SHOWN_RELEASE_KEY = 'bruno.walkthrough.shownRelease';
 
@@ -21,6 +23,11 @@ function openWalkthrough(context: vscode.ExtensionContext, walkthroughId: string
 
 export function openReleaseWalkthrough(context: vscode.ExtensionContext): Thenable<void> {
   return openWalkthrough(context, RELEASE_WALKTHROUGH);
+}
+
+export async function openGetStartedWalkthrough(context: vscode.ExtensionContext): Promise<void> {
+  await vscode.commands.executeCommand('setContext', GET_STARTED_REQUESTED_CONTEXT_KEY, true);
+  await openWalkthrough(context, GET_STARTED_WALKTHROUGH);
 }
 
 /**

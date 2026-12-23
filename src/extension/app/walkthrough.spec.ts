@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import * as vscode from 'vscode';
 
-import { showWalkthroughOnce } from './walkthrough';
+import { openGetStartedWalkthrough, showWalkthroughOnce } from './walkthrough';
 
 const createMockContext = (stored: Record<string, unknown> = {}) => {
   const store = new Map<string, unknown>(Object.entries(stored));
@@ -97,6 +97,19 @@ describe('showWalkthroughOnce', () => {
     expect(getCalls('workbench.action.openWalkthrough')).toEqual([
       ['bruno-api-client.bruno#releaseWalkthrough', false],
       ['bruno-api-client.bruno#releaseWalkthrough', false]
+    ]);
+  });
+});
+
+describe('openGetStartedWalkthrough', () => {
+  test('makes Get Started visible to any user before opening it', async () => {
+    vi.mocked(vscode.commands.executeCommand).mockClear();
+
+    await openGetStartedWalkthrough(createMockContext());
+
+    expect(vi.mocked(vscode.commands.executeCommand).mock.calls).toEqual([
+      ['setContext', 'bruno.walkthrough.getStartedRequested', true],
+      ['workbench.action.openWalkthrough', 'bruno-api-client.bruno#getStartedWalkthrough', false]
     ]);
   });
 });
