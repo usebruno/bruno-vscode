@@ -331,6 +331,16 @@
         "icon": "$(settings-gear)"
       },
       {
+        "command": "bruno.openGetStartedWalkthrough",
+        "title": "Get Started",
+        "category": "Bruno"
+      },
+      {
+        "command": "bruno.openReleaseWalkthrough",
+        "title": "Show What's New",
+        "category": "Bruno"
+      },
+      {
         "command": "bruno.openEnvironmentSettings",
         "title": "Open Environment Settings",
         "category": "Bruno"
@@ -716,6 +726,10 @@
           "when": "activeWebviewPanelId == 'bruno.globalEnvironments'"
         },
         {
+          "command": "bruno.openReleaseWalkthrough",
+          "when": "bruno.walkthrough == releaseWalkthrough"
+        },
+        {
           "command": "bruno.exportGlobalEnvironment",
           "when": "false"
         },
@@ -853,6 +867,140 @@
         "language": "bru",
         "scopeName": "source.bru",
         "path": "./syntaxes/bruno.tmLanguage.json"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "getStartedWalkthrough",
+        "title": "Get Started with Bruno",
+        "description": "Create a collection, send a request and set up an environment.",
+        "when": "bruno.walkthrough == getStartedWalkthrough || bruno.walkthrough.getStartedRequested",
+        "steps": [
+          {
+            "id": "collection",
+            "title": "Create or open a collection",
+            "description": "A collection is a folder of requests kept as plain files beside your code, so they can be versioned with Git. Create one, open a folder that already holds one, or import from Postman, Insomnia or OpenAPI.\n[Create Collection](command:bruno.sidebar.createCollection)\n[Open Collection](command:bruno.sidebar.openCollection)\n[Import Collection](command:bruno.sidebar.importCollection)",
+            "media": {
+              "svg": "media/walkthrough/sidebar.svg",
+              "altText": "The Bruno sidebar showing a collection as a tree of folders and requests, with buttons in its title bar to search, create, open and import collections."
+            },
+            "completionEvents": [
+              "onCommand:bruno.sidebar.createCollection",
+              "onCommand:bruno.sidebar.openCollection",
+              "onCommand:bruno.sidebar.importCollection"
+            ]
+          },
+          {
+            "id": "request",
+            "title": "Send your first request",
+            "description": "Pick HTTP, GraphQL, gRPC or WebSocket, or paste a cURL command, then enter a URL and send it. The request stays untitled until you save it into a collection.\n[New Request](command:bruno.newRequest)",
+            "media": {
+              "svg": "media/walkthrough/transient-request.svg",
+              "altText": "The New Request button in the sidebar's title bar, and the list of request types it offers: HTTP, GraphQL, gRPC, WebSocket and From cURL."
+            },
+            "completionEvents": [
+              "onCommand:bruno.newRequest"
+            ]
+          },
+          {
+            "id": "environments",
+            "title": "Keep variables in environments",
+            "description": "Store values such as hosts and tokens in an environment and use them in any request as **{{name}}**. A collection's environments are saved with it, so everyone who works on the collection gets them through Git. Open a request and use the environment menu at its top right to create one, switch between them, or choose **Configure** to edit their variables.\n[Open Collections](command:bruno.nativeSidebarView.focus)",
+            "media": {
+              "svg": "media/walkthrough/collection-environments.svg",
+              "altText": "A request open in the editor, with the environment menu at its top right listing the collection's environments Local, Staging and Production above a Configure button."
+            },
+            "completionEvents": [
+              "onCommand:bruno.openEnvironmentSettings"
+            ]
+          },
+          {
+            "id": "run",
+            "title": "Run a whole collection",
+            "description": "Right-click a collection or folder and choose **Run** to send its requests one after another and see which tests pass.\n[Open Collections](command:bruno.nativeSidebarView.focus)",
+            "media": {
+              "svg": "media/walkthrough/run-collection.svg",
+              "altText": "A context menu open on a collection in the Bruno sidebar, with Run highlighted."
+            },
+            "completionEvents": [
+              "onCommand:bruno.sidebar.run"
+            ]
+          },
+          {
+            "id": "preferences",
+            "title": "Make Bruno yours",
+            "description": "Set the request timeout, SSL certificate verification, cookies and auto save in Preferences, opened from the **Bruno** button in the status bar.\n[Open Preferences](command:bruno.openPreferences)",
+            "media": {
+              "svg": "media/walkthrough/preferences.svg",
+              "altText": "The Bruno button with a gear icon at the left of the VS Code status bar, with the Preferences screen open above it."
+            },
+            "completionEvents": [
+              "onCommand:bruno.openPreferences"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "releaseWalkthrough",
+        "title": "What's New in Bruno 6.2",
+        "description": "A rebuilt Collections sidebar, and a new place for Global Environments and Preferences.",
+        "when": "bruno.walkthrough == releaseWalkthrough",
+        "steps": [
+          {
+            "id": "sidebar",
+            "title": "A native Collections sidebar",
+            "description": "Collections now live in a VS Code tree that looks and navigates like the Explorer. The buttons in its title bar search requests by name, create, open or import a collection, and start a new request.\n[Open Collections](command:bruno.nativeSidebarView.focus)",
+            "media": {
+              "svg": "media/walkthrough/sidebar.svg",
+              "altText": "The Bruno sidebar showing collections, folders and requests as a tree, with a row of buttons in its title bar."
+            }
+          },
+          {
+            "id": "sidebarActions",
+            "title": "Manage requests where they are",
+            "description": "Right-click a collection, folder or request to run, clone, copy, rename, reorder or delete it. Drag a request or folder to move it.",
+            "media": {
+              "svg": "media/walkthrough/sidebar-actions.svg",
+              "altText": "A context menu open on a folder in the Bruno sidebar, listing New Request, New Folder, Run, Clone, Copy, Rename, Move Up, Move Down and Delete."
+            }
+          },
+          {
+            "id": "transientRequest",
+            "title": "Try a request before saving it",
+            "description": "**New Request** in the sidebar's title bar opens an untitled HTTP, GraphQL, gRPC or WebSocket request, or builds one from a cURL command. Save it into a collection once it is worth keeping.\n[New Request](command:bruno.newRequest)",
+            "media": {
+              "svg": "media/walkthrough/transient-request.svg",
+              "altText": "The New Request button in the sidebar's title bar, and the list of request types it offers: HTTP, GraphQL, gRPC, WebSocket and From cURL."
+            },
+            "completionEvents": [
+              "onCommand:bruno.newRequest"
+            ]
+          },
+          {
+            "id": "globalEnvironments",
+            "title": "Global Environments have moved",
+            "description": "The globe that used to sit at the top of the Bruno sidebar is now in the status bar. Right-click on an environment to rename, copy, export or delete it.\n[Open Global Environments](command:bruno.openGlobalEnvironments)",
+            "media": {
+              "svg": "media/walkthrough/global-environments.svg",
+              "altText": "The globe button at the left of the VS Code status bar, with the Global Environments screen open above it."
+            },
+            "completionEvents": [
+              "onCommand:bruno.openGlobalEnvironments"
+            ]
+          },
+          {
+            "id": "preferences",
+            "title": "Preferences have moved",
+            "description": "The gear that used to sit at the top of the Bruno sidebar is now the **Bruno** button in the status bar. **Bruno: Open Preferences** in the Command Palette opens the same screen.\n[Open Preferences](command:bruno.openPreferences)",
+            "media": {
+              "svg": "media/walkthrough/preferences.svg",
+              "altText": "The Bruno button with a gear icon at the left of the VS Code status bar, with the Preferences screen open above it."
+            },
+            "completionEvents": [
+              "onCommand:bruno.openPreferences"
+            ]
+          }
+        ]
       }
     ],
     "keybindings": [

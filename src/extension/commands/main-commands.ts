@@ -10,6 +10,7 @@ import type { EnvironmentMenuAction } from '../panels/global-environments-panel'
 import { openPreferencesPanel } from '../panels/preferences-panel';
 import { openEnvironmentSettingsPanel } from '../panels/environment-settings-panel';
 import { openExportCollectionPanel } from '../panels/export-collection-panel';
+import { openGetStartedWalkthrough, openReleaseWalkthrough } from '../app/walkthrough';
 import { getCollectionFormat } from '../utils/filesystem';
 import { stateManager } from '../webview/state-manager';
 import { isDirty, saveDraft } from '../editors/dirty-state-manager';
@@ -79,6 +80,13 @@ function registerGlobalEnvironmentCommands(context: vscode.ExtensionContext): vo
     vscode.commands.registerCommand('bruno.renameGlobalEnvironment', runFromContextMenu('rename')),
     vscode.commands.registerCommand('bruno.copyGlobalEnvironment', runFromContextMenu('copy')),
     vscode.commands.registerCommand('bruno.deleteGlobalEnvironment', runFromContextMenu('delete'))
+  );
+}
+
+function registerWalkthroughCommands(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(
+    vscode.commands.registerCommand('bruno.openGetStartedWalkthrough', () => openGetStartedWalkthrough(context)),
+    vscode.commands.registerCommand('bruno.openReleaseWalkthrough', () => openReleaseWalkthrough(context))
   );
 }
 
@@ -243,6 +251,8 @@ export function registerMainCommands(context: vscode.ExtensionContext): void {
       await openPreferencesPanel(context);
     })
   );
+
+  registerWalkthroughCommands(context);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('bruno.openEnvironmentSettings', async (uri: vscode.Uri) => {

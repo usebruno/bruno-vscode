@@ -91,6 +91,11 @@ schemes, paths) and `.claude/rules/webview.md` (the other side of the protocol).
   light screen has its own save command (`bruno.saveGlobalEnvironment`).
 - `showOpenDialog` / `showSaveDialog` take a full `defaultUri`; a bare file name opens the dialog
   at the filesystem root.
+- Walkthroughs (`contributes.walkthroughs`, art in `media/walkthrough/`): Get Started for a new
+  install, the release one for everyone else; `app/walkthrough.ts` picks and opens it, and
+  `bruno.openGetStartedWalkthrough` opens Get Started for anyone. Rewriting the release steps
+  bumps `RELEASE` there, which reopens it once. The SVGs take theme colours through presentation
+  attributes only (`fill="var(--vscode-…)"`).
 - VS Code focuses a webview after showing it, which closes a quick pick the host just opened:
   open prompts before revealing a panel, or after the focus has settled.
 
