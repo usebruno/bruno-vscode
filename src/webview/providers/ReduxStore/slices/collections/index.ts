@@ -591,7 +591,7 @@ export const collectionsSlice = createSlice({
             (draft.request as { url: string }).url = url;
           }
           if (draft.request && 'params' in draft.request) {
-            type ParamType = { uid?: string; name: string; value: string; enabled?: boolean; type?: string };
+            type ParamType = { uid?: string; name: string; value: string; description?: string; enabled?: boolean; type?: string };
             const httpRequest = draft.request as { url: string; params: ParamType[] };
             httpRequest.url = url;
             httpRequest.params = httpRequest.params ?? [];
@@ -614,20 +614,38 @@ export const collectionsSlice = createSlice({
             let oldPathParams = filter(httpRequest.params, (p) => p.type === 'path');
             let newPathParams: ParamType[] = [];
 
-            // Try to connect old query param UIDs to new params
-            urlQueryParams.forEach((urlQueryParam) => {
-              const existingQueryParam = find(
-                enabledQueryParams,
-                (p) => p?.name === urlQueryParam?.name || p?.value === urlQueryParam?.value
-              );
-              urlQueryParam.uid = existingQueryParam?.uid || uuid();
-              urlQueryParam.enabled = true;
-              urlQueryParam.type = 'query';
+            const claimExistingQueryParam = (urlQueryParam: ParamType, isMatch: (p: ParamType) => boolean) => {
+              if (urlQueryParam.uid) {
+                return;
+              }
+
+              const existingQueryParam = find(enabledQueryParams, isMatch);
 
               // Once found, remove it - to accommodate duplicate query params
               if (existingQueryParam) {
-                enabledQueryParams = filter(enabledQueryParams, (p) => p?.uid !== existingQueryParam?.uid);
+                if (existingQueryParam.uid) {
+                  urlQueryParam.uid = existingQueryParam.uid;
+                }
+                if (existingQueryParam.description !== undefined) {
+                  urlQueryParam.description = existingQueryParam.description;
+                }
+                enabledQueryParams = filter(enabledQueryParams, (p) => p.uid !== existingQueryParam.uid);
               }
+            };
+
+            // Connect old query params to new ones: exact name and value first, then name, then value,
+            // so reordered or duplicate params keep their own uid and description
+            urlQueryParams.forEach((urlQueryParam) => {
+              urlQueryParam.enabled = true;
+              urlQueryParam.type = 'query';
+              claimExistingQueryParam(urlQueryParam, (p) => p.name === urlQueryParam.name && p.value === urlQueryParam.value);
+            });
+            urlQueryParams.forEach((urlQueryParam) => {
+              claimExistingQueryParam(urlQueryParam, (p) => p.name === urlQueryParam.name);
+            });
+            urlQueryParams.forEach((urlQueryParam) => {
+              claimExistingQueryParam(urlQueryParam, (p) => p.value === urlQueryParam.value);
+              urlQueryParam.uid = urlQueryParam.uid || uuid();
             });
 
             // Filter new path params and compare with existing ones
@@ -3267,6 +3285,7 @@ export const collectionsSlice = createSlice({
           if (param) {
             param.name = action.payload.pathParam.name;
             param.value = action.payload.pathParam.value;
+            param.description = action.payload.pathParam.description;
           }
         }
       }

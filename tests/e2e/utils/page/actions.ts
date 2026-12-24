@@ -1004,6 +1004,20 @@ export async function setRequestUrl(page: Page, frame: Frame, url: string): Prom
 }
 
 /**
+ * Edit the end of the request URL in place: delete `deleteCount` characters, then type `text`.
+ * Unlike setRequestUrl, the URL is never emptied, so the query params it holds are kept.
+ */
+export async function editRequestUrlEnd(page: Page, frame: Frame, deleteCount: number, text: string): Promise<void> {
+  const cm = buildCommonLocators(frame).requestUrl.editor().locator('.CodeMirror');
+  await cm.click({ position: { x: 2, y: 2 } });
+  await page.keyboard.press('End');
+  for (let i = 0; i < deleteCount; i++) {
+    await page.keyboard.press('Backspace');
+  }
+  await page.keyboard.type(text);
+}
+
+/**
  * Close a VS Code editor tab by its title (clicks the tab's close button).
  */
 export async function closeEditorTab(page: Page, title: string): Promise<void> {

@@ -94,6 +94,27 @@ const QueryParams = ({
           placeholder={isLastEmptyRow ? 'Value' : ''}
         />
       )
+    },
+    {
+      key: 'description',
+      name: 'Description',
+      placeholder: 'Description',
+      render: ({
+        value,
+        onChange,
+        isLastEmptyRow
+      }: any) => (
+        <MultiLineEditor
+          value={value || ''}
+          theme={storedTheme}
+          onSave={onSave}
+          onChange={onChange}
+          onRun={handleRun}
+          collection={collection}
+          item={item}
+          placeholder={isLastEmptyRow ? 'Description' : ''}
+        />
+      )
     }
   ];
 
@@ -118,6 +139,25 @@ const QueryParams = ({
           theme={storedTheme}
           onSave={onSave}
           onChange={(newValue: any) => handlePathParamChange(row.uid, 'value', newValue)}
+          onRun={handleRun}
+          collection={collection}
+          item={item}
+        />
+      )
+    },
+    {
+      key: 'description',
+      name: 'Description',
+      placeholder: 'Description',
+      render: ({
+        row,
+        value
+      }: any) => (
+        <MultiLineEditor
+          value={value || ''}
+          theme={storedTheme}
+          onSave={onSave}
+          onChange={(newValue: any) => handlePathParamChange(row.uid, 'description', newValue)}
           onRun={handleRun}
           collection={collection}
           item={item}
@@ -161,7 +201,7 @@ const QueryParams = ({
           onReorder={handleQueryParamDrag}
         />
         <div className="flex justify-end mt-2">
-          <button className="btn-action text-link select-none" onClick={toggleBulkEditMode}>
+          <button className="btn-action text-link select-none" data-testid="bulk-edit-toggle" onClick={toggleBulkEditMode}>
             Bulk Edit
           </button>
         </div>
