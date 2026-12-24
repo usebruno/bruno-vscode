@@ -83,6 +83,10 @@ export const saveCookies = (url: string, headers: ResponseHeaders): void => {
 };
 
 export const getDomainsWithCookies = brunoCookies.getDomainsWithCookies;
+export const addCookieForDomain = brunoCookies.addCookieForDomain;
+export const modifyCookieForDomain = brunoCookies.modifyCookieForDomain;
+export const deleteCookie = brunoCookies.deleteCookie;
+export const deleteCookiesForDomain = brunoCookies.deleteCookiesForDomain;
 
 export const cookies = {
   cookieJar,

@@ -1,0 +1,175 @@
+import { isIP } from 'node:net';
+import { getPublicSuffix } from 'tough-cookie';
+import type { Cookie } from 'tough-cookie';
+
+import { cookiesStore } from '../store/cookies';
+import {
+  addCookieForDomain,
+  deleteCookie,
+  deleteCookiesForDomain,
+  getDomainsWithCookies,
+  modifyCookieForDomain
+} from './cookies';
+
+/** What identifies a cookie in the jar. */
+export interface CookieId {
+  domain: string;
+  path: string;
+  key: string;
+}
+
+export interface CookieFields extends CookieId {
+  value: string;
+  /** ISO 8601, or null for a session cookie. */
+  expires: string | null;
+  secure: boolean;
+  httpOnly: boolean;
+  /** True when the cookie is sent to `domain` only, not to its subdomains. */
+  hostOnly: boolean;
+  sameSite?: 'strict' | 'lax' | 'none';
+}
+
+// Control characters and `;` would change the meaning of the Cookie header
+const UNSAFE_VALUE = /[\x00-\x1f\x7f;]/;
+const UNSAFE_NAME = /[\x00-\x1f\x7f;=]/;
+
+/** The host name of what was typed: a domain, `host:port` or a whole URL. */
+const toHostname = (domain: string): string => {
+  const input = domain.trim().replace(/^\./, '');
+
+  try {
+    const { hostname } = new URL(input.includes('://') ? input : `http://${input}`);
+
+    return hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    throw new Error('Enter a valid domain');
+  }
+};
+
+const allowsSubdomains = (hostname: string): boolean => {
+  if (isIP(hostname)) {
+    return false;
+  }
+
+  try {
+    // Null for a public suffix such as `co.uk`, throws for names such as `localhost`
+    return Boolean(getPublicSuffix(hostname));
+  } catch {
+    return false;
+  }
+};
+
+/** Checks a cookie received from a webview. Error messages never include its value. */
+const validateCookie = (input: unknown): CookieFields => {
+  if (typeof input !== 'object' || input === null) {
+    throw new Error('Invalid cookie');
+  }
+
+  const { key, value, domain, path, expires, secure, httpOnly, hostOnly, sameSite } = input as Record<string, unknown>;
+
+  if (typeof key !== 'string' || !key.trim() || UNSAFE_NAME.test(key)) {
+    throw new Error('Enter a name without ";", "=" or control characters');
+  }
+
+  if (typeof value !== 'string' || UNSAFE_VALUE.test(value)) {
+    throw new Error('Enter a value without ";" or control characters');
+  }
+
+  if (typeof domain !== 'string' || !domain.trim()) {
+    throw new Error('Enter a domain');
+  }
+
+  if (typeof path !== 'string' || !path.startsWith('/') || UNSAFE_VALUE.test(path)) {
+    throw new Error('Enter a path that starts with "/"');
+  }
+
+  if (typeof secure !== 'boolean' || typeof httpOnly !== 'boolean' || typeof hostOnly !== 'boolean') {
+    throw new Error('Invalid cookie flags');
+  }
+
+  if (expires !== null && (typeof expires !== 'string' || !(Date.parse(expires) > Date.now()))) {
+    throw new Error('Enter an expiration date in the future');
+  }
+
+  if (sameSite !== undefined && sameSite !== 'strict' && sameSite !== 'lax' && sameSite !== 'none') {
+    throw new Error('SameSite must be Strict, Lax or None');
+  }
+
+  const name = key.trim();
+  const hostname = toHostname(domain);
+
+  if (!hostOnly && !allowsSubdomains(hostname)) {
+    throw new Error(`Cookies for ${hostname} cannot include subdomains`);
+  }
+
+  if (sameSite === 'none' && !secure) {
+    throw new Error('SameSite None requires Secure');
+  }
+
+  if (name.startsWith('__Secure-') && !secure) {
+    throw new Error('A __Secure- cookie requires Secure');
+  }
+
+  if (name.startsWith('__Host-') && !(secure && hostOnly && path === '/')) {
+    throw new Error('A __Host- cookie requires Secure, path "/" and no subdomains');
+  }
+
+  return {
+    key: name,
+    value,
+    domain: hostname,
+    path,
+    expires,
+    secure,
+    httpOnly,
+    hostOnly,
+    ...(sameSite && { sameSite })
+  };
+};
+
+export const listCookies = (): Promise<Array<{ domain: string; cookies: Cookie[] }>> => {
+  return getDomainsWithCookies();
+};
+
+const findCookie = async ({ domain, path, key }: CookieId): Promise<Cookie | undefined> => {
+  const domains = await listCookies();
+
+  return domains
+    .flatMap(({ cookies }) => cookies)
+    .find((cookie) => cookie.domain === domain && cookie.path === path && cookie.key === key);
+};
+
+export const addCookie = async (input: unknown): Promise<void> => {
+  const cookie = validateCookie(input);
+
+  if (await findCookie(cookie)) {
+    throw new Error(`A cookie named "${cookie.key}" already exists for this domain and path`);
+  }
+
+  await addCookieForDomain(cookie.domain, cookie);
+  cookiesStore.saveCookieJar(true);
+};
+
+/** Changes a cookie's value and attributes. Its name, domain and path stay as they are. */
+export const updateCookie = async (id: CookieId, input: unknown): Promise<void> => {
+  const existing = await findCookie(id);
+
+  if (!existing) {
+    throw new Error('This cookie no longer exists');
+  }
+
+  const cookie = validateCookie({ ...(input as object), domain: id.domain, path: id.path, key: id.key });
+
+  await modifyCookieForDomain(cookie.domain, existing, cookie);
+  cookiesStore.saveCookieJar(true);
+};
+
+export const removeCookie = async ({ domain, path, key }: CookieId): Promise<void> => {
+  await deleteCookie(domain, path, key);
+  cookiesStore.saveCookieJar(true);
+};
+
+export const clearDomainCookies = async (domain: string): Promise<void> => {
+  await deleteCookiesForDomain(domain);
+  cookiesStore.saveCookieJar(true);
+};

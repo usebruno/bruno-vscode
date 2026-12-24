@@ -1,0 +1,109 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { addCookie, clearDomainCookies, listCookies, removeCookie, updateCookie } from './cookie-operations';
+import { cookieJar, getCookieStringForUrl } from './cookies';
+import { setExtensionContext } from '../store/cookies';
+
+const state: Record<string, unknown> = {};
+
+setExtensionContext({
+  globalState: {
+    get: <T>(key: string, defaultValue?: T) => (key in state ? (state[key] as T) : defaultValue),
+    update: (key: string, value: unknown) => {
+      state[key] = value;
+
+      return Promise.resolve();
+    }
+  }
+} as never);
+
+const cookie = {
+  key: 'session',
+  value: 'abc',
+  domain: 'example.com',
+  path: '/',
+  expires: null,
+  secure: false,
+  httpOnly: false,
+  hostOnly: true
+};
+
+describe('cookie operations', () => {
+  beforeEach(() => {
+    cookieJar.removeAllCookiesSync();
+    delete state['cookies.data'];
+  });
+
+  it('adds a host-only cookie that subdomains do not receive', async () => {
+    await addCookie(cookie);
+
+    expect(getCookieStringForUrl('http://example.com/')).toBe('session=abc');
+    expect(getCookieStringForUrl('http://api.example.com/')).toBe('');
+    expect(state['cookies.data']).toHaveProperty(['example.com']);
+  });
+
+  it('sends a cookie that includes subdomains to them', async () => {
+    await addCookie({ ...cookie, hostOnly: false });
+
+    expect(getCookieStringForUrl('http://api.example.com/')).toBe('session=abc');
+  });
+
+  it('shares localhost cookies across ports', async () => {
+    await addCookie({ ...cookie, domain: 'localhost:3000' });
+
+    expect(getCookieStringForUrl('http://localhost:4000/')).toBe('session=abc');
+  });
+
+  it('matches the path and the Secure flag', async () => {
+    await addCookie({ ...cookie, path: '/api', secure: true });
+
+    expect(getCookieStringForUrl('https://example.com/api/users')).toBe('session=abc');
+    expect(getCookieStringForUrl('https://example.com/')).toBe('');
+    expect(getCookieStringForUrl('http://example.com/api')).toBe('');
+  });
+
+  it('keeps SameSite', async () => {
+    await addCookie({ ...cookie, sameSite: 'strict' });
+
+    const [{ cookies }] = await listCookies();
+
+    expect(cookies[0].sameSite).toBe('strict');
+  });
+
+  it('refuses a duplicate', async () => {
+    await addCookie(cookie);
+
+    await expect(addCookie({ ...cookie, value: 'other' })).rejects.toThrow('already exists');
+    expect(getCookieStringForUrl('http://example.com/')).toBe('session=abc');
+  });
+
+  it('updates a value without renaming the cookie', async () => {
+    await addCookie(cookie);
+    await updateCookie(cookie, { ...cookie, key: 'renamed', value: 'new' });
+
+    expect(getCookieStringForUrl('http://example.com/')).toBe('session=new');
+  });
+
+  it('removes one cookie, then clears the domain', async () => {
+    await addCookie(cookie);
+    await addCookie({ ...cookie, key: 'theme', value: 'dark' });
+    await addCookie({ ...cookie, key: 'lang', value: 'pt' });
+    await removeCookie(cookie);
+
+    expect(getCookieStringForUrl('http://example.com/')).not.toContain('session');
+
+    await clearDomainCookies('example.com');
+
+    expect(await listCookies()).toEqual([]);
+  });
+
+  it.each([
+    ['a header injection', { value: 'a; admin=1' }],
+    ['a past expiration', { expires: '2000-01-01T00:00:00.000Z' }],
+    ['a public suffix shared by many sites', { domain: 'co.uk', hostOnly: false }],
+    ['SameSite None without Secure', { sameSite: 'none' }],
+    ['a __Host- cookie without Secure', { key: '__Host-id' }]
+  ])('refuses %s', async (_name, change) => {
+    await expect(addCookie({ ...cookie, ...change })).rejects.toThrow();
+    expect(await listCookies()).toEqual([]);
+  });
+});
