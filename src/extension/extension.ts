@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import path from 'path';
+import path from 'node:path';
 
 import {
   setMessageSender,
@@ -31,10 +31,16 @@ import { setMessageSender as setCollectionsMessageSender, setEventEmitter as set
 
 import { stateManager } from './webview/state-manager';
 import { BrunoEditorProvider, registerScriptErrorSourceHandler } from './editors/bruno-editor-provider';
-import { NativeSidebarViewProvider } from './views/NativeSidebarViewProvider';
+import { Entity, NativeSidebarViewProvider } from './views/NativeSidebarViewProvider';
 import { SidebarDragAndDropController } from './views/SidebarDragAndDropController';
 import { registerSidebarCommands } from './commands/sidebar-commands';
 import { OpenedCollections } from './store/opened-collections';
+import { registerMcp } from './mcp/setup';
+import { registerSendRequestTool } from './chat/tools/send-request';
+import { registerOpenRequestTool } from './chat/tools/open-request';
+import { registerEnvironmentsTool } from './chat/tools/environments';
+import { registerShowCollectionTool } from './chat/tools/show-collection';
+import { registerAskCopilot } from './chat/ask-copilot';
 import { WorkspaceCollectionsProvider } from './views/WorkspaceCollectionsProvider';
 import { LogsViewProvider } from './views/LogsViewProvider';
 import logsStore from './store/logs';
@@ -216,6 +222,8 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(nativeSidebarView, nativeSidebarProvider, openedCollections);
   registerSidebarCommands(context, nativeSidebarProvider, nativeSidebarView, openedCollections);
   carryOverLegacyOpenedCollections(context, openedCollections);
+
+  setupChatAndMCP(context, { provider: nativeSidebarProvider, view: nativeSidebarView }, openedCollections);
 }
 
 /**
@@ -262,6 +270,22 @@ function setupGlobalEnvironments() {
   globalEnvironments.show();
 
   return globalEnvironments;
+}
+
+function setupChatAndMCP(
+  context: vscode.ExtensionContext,
+  sidebar: {
+    provider: NativeSidebarViewProvider;
+    view: vscode.TreeView<Entity>;
+  },
+  openedCollections: OpenedCollections
+): void {
+  registerMcp(context, sidebar.provider);
+  registerSendRequestTool(context, sidebar.provider);
+  registerOpenRequestTool(context, sidebar.provider);
+  registerEnvironmentsTool(context, sidebar.provider);
+  registerShowCollectionTool(context, sidebar.provider, sidebar.view, openedCollections);
+  registerAskCopilot(context, sidebar.provider);
 }
 
 export function deactivate(): void {

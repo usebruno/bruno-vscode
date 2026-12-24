@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
-import * as path from 'path';
-import * as fs from 'fs';
+import * as path from 'node:path';
+import * as fs from 'node:fs';
 import { WebviewHelper } from '../webview/helper';
+import { abandonRequestedSend, requestSend, runInvoke, triggerRequestedSend } from '../webview/host-requested-sends';
 import { stateManager } from '../webview/state-manager';
 import { findCollectionRoot } from '../utils/path';
 import { generateUidBasedOnHash } from '../utils/common';
@@ -111,10 +112,36 @@ export function registerScriptErrorSourceHandler(): void {
   });
 }
 
+export function sendRequestFromEditor(
+  uri: vscode.Uri,
+  environment: string | undefined,
+  token: vscode.CancellationToken
+): Promise<Record<string, unknown>> {
+  const itemUid = generateUidBasedOnHash(uri.fsPath);
+
+  return requestSend(itemUid, environment, token, async () => {
+    await vscode.commands.executeCommand('vscode.openWith', uri, BrunoEditorProvider.viewType);
+
+    // An editor that already has its view sends now; one still loading sends once it is given its view.
+    const webview = webviewByFilePath.get(path.normalize(uri.fsPath));
+    const viewData = webview && viewDataByWebview.get(webview);
+    if (webview && viewData) {
+      triggerRequestedSend(
+        webview,
+        {
+          collectionUid: String(viewData.collectionUid),
+          collectionPath: String(viewData.collectionPath),
+          itemUid
+        }
+      );
+    }
+  });
+}
+
 export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'bruno.requestEditor';
 
-  constructor(private readonly context: vscode.ExtensionContext) {}
+  constructor(private readonly context: vscode.ExtensionContext) { }
 
   public async resolveCustomTextEditor(
     document: vscode.TextDocument,
@@ -165,11 +192,14 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
       }
     });
 
+    const { webview } = webviewPanel;
+
     webviewPanel.onDidDispose(() => {
       titleSubscription?.dispose();
-      stateManager.removeWebview(webviewPanel.webview);
+      stateManager.removeWebview(webview);
       unregisterDocument(document.uri.fsPath);
-      viewDataByWebview.delete(webviewPanel.webview);
+      abandonRequestedSend(generateUidBasedOnHash(document.uri.fsPath));
+      viewDataByWebview.delete(webview);
       webviewByFilePath.delete(path.normalize(document.uri.fsPath));
     });
 
@@ -312,6 +342,17 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
           focusScriptError ? { ...viewData, focusScriptError } : viewData
         );
 
+        if (viewData.viewType === 'request' && viewData.itemUid) {
+          triggerRequestedSend(
+            webviewPanel.webview,
+            {
+              collectionUid,
+              collectionPath: effectiveRoot,
+              itemUid: viewData.itemUid
+            }
+          );
+        }
+
         const runtimeVariables = getRuntimeVariables(collectionUid);
         if (Object.keys(runtimeVariables).length > 0) {
           stateManager.sendTo(webviewPanel.webview, 'main:runtime-variables-update', {
@@ -351,7 +392,7 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
         let result: unknown;
 
         if (hasHandler(channel)) {
-          result = await handleInvoke(channel, args || []);
+          result = await runInvoke(channel, args || [], () => handleInvoke(channel, args || []));
         } else {
           result = await this._handleLocalInvoke(channel, args || [], document);
         }

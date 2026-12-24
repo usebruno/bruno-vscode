@@ -198,6 +198,12 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "bruno.askCopilot",
+        "title": "Ask Copilot",
+        "category": "Bruno",
+        "icon": "$(sparkle)"
+      },
+      {
         "command": "bruno.runCollection",
         "title": "Open in Bruno Runner",
         "category": "Bruno",
@@ -329,6 +335,11 @@
         "title": "Open Preferences",
         "category": "Bruno",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "bruno.setupMcp",
+        "title": "Set Up Bruno MCP",
+        "category": "Bruno"
       },
       {
         "command": "bruno.openEnvironmentSettings",
@@ -489,6 +500,11 @@
         {
           "command": "bruno.switchToTextEditor",
           "when": "(resourceExtname == .bru || resourceExtname == .yml) && activeCustomEditorId == bruno.requestEditor",
+          "group": "navigation"
+        },
+        {
+          "command": "bruno.askCopilot",
+          "when": "(resourceExtname == .bru || resourceExtname == .yml) && activeCustomEditorId == bruno.requestEditor && !chatSetupHidden && !chatSetupDisabledInWorkspace",
           "group": "navigation"
         }
       ],
@@ -678,6 +694,11 @@
           "group": "5_misc@1"
         },
         {
+          "command": "bruno.askCopilot",
+          "when": "view == bruno.nativeSidebarView && viewItem =~ /^request:/ && !chatSetupHidden && !chatSetupDisabledInWorkspace",
+          "group": "6_chat@1"
+        },
+        {
           "command": "bruno.sidebar.delete",
           "when": "view == bruno.nativeSidebarView && viewItem =~ /^(folder|request:)/",
           "group": "9_danger@1"
@@ -711,6 +732,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "bruno.askCopilot",
+          "when": "activeCustomEditorId == bruno.requestEditor && !chatSetupHidden && !chatSetupDisabledInWorkspace"
+        },
         {
           "command": "bruno.saveGlobalEnvironment",
           "when": "activeWebviewPanelId == 'bruno.globalEnvironments'"
@@ -817,6 +842,114 @@
         }
       ]
     },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "bruno.mcpServer",
+        "label": "Bruno"
+      }
+    ],
+    "languageModelTools": [
+      {
+        "name": "bruno_send_request",
+        "displayName": "Send Request in Bruno",
+        "toolReferenceName": "brunoSendRequest",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(send)",
+        "userDescription": "Send a one-off or a saved request in Bruno and read the response",
+        "modelDescription": "Sends an HTTP or GraphQL request with the Bruno API client, where the user sees it, and returns the response (status, headers, body, duration) as JSON. Two ways. Pass `curl` for a one-off request: it opens as an unsaved request in the Bruno editor, where the user can edit, resend or save it, and nothing is written to a collection; use it to try an endpoint or to check what an API returns. Or pass `request` with `collection` to send a request that is saved in that collection: it opens in its Bruno editor and is sent from there as its Send button would, including edits the user has not saved; prefer this to the Bruno MCP's execute_request when the user should see the request and its response in Bruno. With `collection`, the request gets that collection's auth, headers and scripts, and {{variables}} are filled in from the collection's environment. The user's active global environment fills in {{variables}} for every request, with or without a collection. The result says which collection and environments applied. The values of the user's secret variables and of the collection's .env file are kept from you: where the response holds one, the result reads [secret: name] in its place. To compare against a variable in a script or test, read it there with bru.interpolate(\"{{name}}\"): {{name}} written inside a script is not filled in, and neither the mask nor a secret's value belongs in a file.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "curl": {
+              "type": "string",
+              "description": "A one-off request as one cURL command with method, URL, headers and body, for example: curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{\"name\":\"Ada\"}'. Not with `request`."
+            },
+            "request": {
+              "type": "string",
+              "description": "A saved request: the path of its file inside the collection folder (the Bruno MCP's requestPath), for example users/get-user.bru. Needs `collection`. Not with `curl`."
+            },
+            "collection": {
+              "type": "string",
+              "description": "Name of a collection in the Bruno sidebar, or its folder path. Omit to send a one-off request outside any collection."
+            },
+            "environment": {
+              "type": "string",
+              "description": "Name of an environment of that collection to send with. Omit to use the one selected for the collection in Bruno, if any. The stored selection is not changed."
+            }
+          }
+        }
+      },
+      {
+        "name": "bruno_open_request",
+        "displayName": "Open Request in Bruno",
+        "toolReferenceName": "brunoOpenRequest",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(go-to-file)",
+        "userDescription": "Open requests of a collection in Bruno's request editor",
+        "modelDescription": "Opens saved requests of one of the user's Bruno collections in the Bruno extension's request editor, each in a tab, where the user can read, edit and send them. Call it once you have created or changed request files, for example with the Bruno MCP's write_request, add_test_script or move_request, so the user can look at the result; with several requests changed, pass them all in one call, the one the user will want first at the front (it is the tab left in front), up to 10. The user is asked once in the chat whether to open them, so do not ask them yourself. Either all of them open or, when one cannot be found, none. Nothing is sent and no file is written.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "collection": {
+              "type": "string",
+              "description": "Name of a collection in the Bruno sidebar, or its folder path (the Bruno MCP's collectionPath)."
+            },
+            "requests": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 10,
+              "description": "Paths of the request files inside the collection folder (the Bruno MCP's requestPath), for example [\"users/get-user.bru\"]"
+            }
+          },
+          "required": [
+            "collection",
+            "requests"
+          ]
+        }
+      },
+      {
+        "name": "bruno_get_environments",
+        "displayName": "Environments Selected in Bruno",
+        "toolReferenceName": "brunoEnvironments",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(symbol-variable)",
+        "userDescription": "See which environments are selected in Bruno (names only, no values)",
+        "modelDescription": "Reports, as JSON, the environment the user has selected in the Bruno extension for each collection in the Bruno sidebar, the environments each collection has, and the user's active global environment with the names of its variables. Names only, never a value. Call it before you run a request or a collection with the Bruno MCP (execute_request, run_collection) and pass the collection's `selectedEnvironment` as the MCP's `environment`, so the run uses the variables the user gets when they send it from Bruno; the Bruno MCP uses no environment unless one is named. The Bruno MCP cannot read the global environment: a request that needs one of its variables is sent with bruno_send_request instead.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "collection": {
+              "type": "string",
+              "description": "Name of a collection in the Bruno sidebar, or its folder path (the Bruno MCP's collectionPath). Leave it out to get every collection in the sidebar."
+            }
+          }
+        }
+      },
+      {
+        "name": "bruno_show_collection",
+        "displayName": "Show Collection in Bruno",
+        "toolReferenceName": "brunoShowCollection",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(list-tree)",
+        "userDescription": "Show a collection in the Bruno sidebar, adding it when it is not there",
+        "modelDescription": "Shows a Bruno collection in the Bruno extension's sidebar and selects it there, adding it first when the sidebar does not list it. Call it right after you create a collection, for example with the Bruno MCP's create_collection: the sidebar finds by itself only the collections inside the workspace folders, so one created anywhere else stays invisible to the user until this is called. Prefer creating collections inside a workspace folder when one is open. The user is asked in the chat before a collection is added, so do not ask them yourself. Once it is in the sidebar, the requests you write into it appear there by themselves. No request is sent and no file is written.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "collection": {
+              "type": "string",
+              "description": "Absolute path of the collection's folder, the one holding opencollection.yml or bruno.json (the Bruno MCP's collectionPath). The name of a collection already in the sidebar also works."
+            }
+          },
+          "required": [
+            "collection"
+          ]
+        }
+      }
+    ],
     "customEditors": [
       {
         "viewType": "bruno.requestEditor",

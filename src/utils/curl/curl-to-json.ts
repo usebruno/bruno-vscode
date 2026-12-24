@@ -132,10 +132,11 @@ const curlToJson = (curlCommand: any) => {
 
   // curl automatically prepends 'http' if the scheme is missing, but python fails and returns an error
   // we tack it on here to mimic curl
-  if (!request.url.match(/https?:/)) {
+  // a URL that opens with a {{variable}} gets its scheme from the variable
+  if (!request.url.match(/https?:/) && !request.url.startsWith('{{')) {
     request.url = 'http://' + request.url;
   }
-  if (!request.urlWithoutQuery.match(/https?:/)) {
+  if (!request.urlWithoutQuery.match(/https?:/) && !request.urlWithoutQuery.startsWith('{{')) {
     request.urlWithoutQuery = 'http://' + request.urlWithoutQuery;
   }
 

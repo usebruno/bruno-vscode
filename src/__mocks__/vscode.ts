@@ -23,11 +23,19 @@ export const Uri = {
     query: '',
     fragment: '',
     fsPath: path,
-    with: () => Uri.file(path),
+    with: (change: { path?: string } = {}) => Uri.file(change.path ?? path),
     toString: () => `file://${path}`
   }),
-  joinPath: (uri: { path: string }, ...segments: string[]) => Uri.file(posix.join(uri.path, ...segments))
+  joinPath: (uri: { path: string }, ...segments: string[]) => Uri.file(posix.join(uri.path, ...segments)),
+  from: ({ scheme, path }: { scheme: string; path: string }) => ({ ...Uri.file(path), scheme, toString: () => `${scheme}:${path}` })
 };
+
+export enum FileType {
+  Unknown = 0,
+  File = 1,
+  Directory = 2,
+  SymbolicLink = 64
+}
 
 export enum UIKind {
   Desktop = 1,
@@ -42,6 +50,7 @@ export const env = {
 };
 
 export const window = {
+  tabGroups: { all: [] as unknown[] },
   registerUriHandler: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   onDidChangeWindowState: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   showInformationMessage: vi.fn().mockResolvedValue(undefined),
@@ -79,6 +88,28 @@ export class EventEmitter<T> {
 
   dispose(): void {
     this.listeners.clear();
+  }
+}
+
+export class CancellationError extends Error {}
+
+export class TabInputCustom {
+  constructor(readonly uri: { toString(): string }, readonly viewType: string) {}
+}
+
+export class MarkdownString {
+  value = '';
+
+  appendCodeblock(code: string, language = ''): this {
+    this.value += `\n\`\`\`${language}\n${code}\n\`\`\`\n`;
+
+    return this;
+  }
+
+  appendText(text: string): this {
+    this.value += text;
+
+    return this;
   }
 }
 
@@ -138,6 +169,7 @@ export const workspace = {
   },
   applyEdit: vi.fn().mockResolvedValue(true),
   openTextDocument: vi.fn(),
+  registerTextDocumentContentProvider: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   onDidChangeTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   onDidCloseTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   onDidSaveTextDocument: vi.fn().mockReturnValue({ dispose: vi.fn() }),
@@ -159,13 +191,17 @@ export enum ConfigurationTarget {
 
 export default {
   Uri,
+  FileType,
   UIKind,
   env,
   window,
   workspace,
   commands,
   ConfigurationTarget,
+  CancellationError,
+  TabInputCustom,
   EventEmitter,
+  MarkdownString,
   Position,
   Range,
   TextEdit,

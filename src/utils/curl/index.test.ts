@@ -19,6 +19,13 @@ describe('getRequestFromCurlCommand', () => {
     expect(getRequestFromCurlCommand('curl localhost/api?a=1')?.url).toBe('https://localhost/api?a=1');
   });
 
+  it('leaves a URL that opens with a variable without a scheme of its own', () => {
+    expect(getRequestFromCurlCommand('curl \'{{baseUrl}}/users?team={{team}}\'')?.url).toBe('{{baseUrl}}/users?team={{team}}');
+    expect(getRequestFromCurlCommand('curl {{baseUrl}}/health')?.url).toBe('{{baseUrl}}/health');
+    expect(getRequestFromCurlCommand('curl -X DELETE \'{{baseUrl}}\'')?.url).toBe('{{baseUrl}}');
+    expect(getRequestFromCurlCommand('curl https://{{host}}/users')?.url).toBe('https://{{host}}/users');
+  });
+
   it('does not take a bare word for a URL', () => {
     expect(getRequestFromCurlCommand('curl -X POST')).toBeNull();
     expect(getRequestFromCurlCommand('curl foo:bar')).toBeNull();

@@ -95,6 +95,7 @@ const TITLE_MENU = ['Refresh Collections', 'Collapse All Collections'];
 const ROW_ACTIONS = ['Run', 'New Request'];
 const COLLECTION_MENU = ['New Request', 'New Folder', SEPARATOR, 'Run', 'Settings', SEPARATOR, 'Clone', 'Export', 'Rename', SEPARATOR, REVEAL, SEPARATOR, 'Remove'];
 const FOLDER_MENU = ['New Request', 'New Folder', SEPARATOR, 'Run', 'Settings', SEPARATOR, 'Clone', 'Copy', 'Rename', SEPARATOR, 'Move Up', 'Move Down', SEPARATOR, REVEAL, SEPARATOR, 'Delete'];
+// Without Ask Copilot: the shared window runs with VS Code's AI features off (tests/e2e/sidebar/ask-copilot.spec.ts turns them on).
 const REQUEST_MENU = ['Clone', 'Copy', 'Rename', SEPARATOR, 'Move Up', 'Move Down', SEPARATOR, REVEAL, SEPARATOR, 'Delete'];
 
 /** One collection the setup created: its format, from the context, and what the workspace put in it. */

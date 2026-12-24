@@ -1,4 +1,4 @@
-import * as path from 'path';
+import * as path from 'node:path';
 import { Frame, Locator, Page, expect } from '@playwright/test';
 import { buildCommonLocators } from '../locators';
 import { answerFileDialog, answerInputBox, pickQuickItem } from '../prompts';
@@ -21,7 +21,7 @@ export type CollectionAction =
 /** Entries of a request or folder row's context menu. */
 export type ItemAction =
   | 'new-request' | 'new-folder' | 'run' | 'settings' | 'clone' | 'copy' | 'paste' | 'rename' | 'delete'
-  | 'move-up' | 'move-down';
+  | 'move-up' | 'move-down' | 'ask-copilot';
 
 export interface NewRequestOptions {
   name: string;
@@ -86,7 +86,8 @@ const MENU_TITLES: Record<CollectionAction | ItemAction, string> = {
   delete: 'Delete',
   remove: 'Remove',
   'move-up': 'Move Up',
-  'move-down': 'Move Down'
+  'move-down': 'Move Down',
+  'ask-copilot': 'Ask Copilot'
 };
 
 /** Labels of the quick pick that asks for the collection file format. */
@@ -342,7 +343,7 @@ export class NativeSidebar {
   /** Run an entry of a request or folder row's context menu. */
   async itemAction(name: string, action: ItemAction): Promise<void> {
     const row = this.itemRow(name);
-    const confirmed = action === 'new-request' || action === 'new-folder' || action === 'rename' || action === 'clone' ? () => this.expectQuickInput()
+    const confirmed = action === 'new-request' || action === 'new-folder' || action === 'rename' || action === 'clone' || action === 'ask-copilot' ? () => this.expectQuickInput()
       : action === 'delete' ? () => expect(this.page.locator('.monaco-dialog-box')).toBeVisible({ timeout: 3_000 })
         : undefined;
 
@@ -807,13 +808,20 @@ export class NativeSidebar {
     const folderRow = this.itemRow(folderName).or(this.collectionRow(folderName));
     await itemRow.waitFor({ state: 'visible', timeout: 15_000 });
     await folderRow.waitFor({ state: 'visible', timeout: 15_000 });
-    const folderLevel = Number(await folderRow.getAttribute('aria-level'));
+    const folderLabel = await folderRow.getAttribute('aria-label');
 
     await itemRow.dragTo(folderRow, { steps: 15 });
 
     // A drop does not open a collapsed target, and only rows in view are in the DOM.
     await this.setExpanded(folderRow, true);
-    await expect(itemRow.and(this.tree.locator(`[aria-level="${folderLevel + 1}"]`))).toHaveCount(1, { timeout: 15_000 });
+    // Among the target's own rows, not merely at their depth: an item moved between two folders of the same depth is at it before and after.
+    await expect.poll(async () => {
+      const rows = await this.rows();
+      const folder = rows.findIndex(({ label }) => label === folderLabel);
+      const item = getRowIndex(rows, itemName);
+
+      return folder !== -1 && item > folder && item < getBlockEndIndex(rows, folder) && rows[item].level === rows[folder].level + 1;
+    }, { timeout: 15_000 }).toBe(true);
     await expect(itemRow).toHaveCount(1, { timeout: 15_000 });
   }
 

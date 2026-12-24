@@ -20,6 +20,8 @@ src/
     store/              preferences, cookies, oauth2, env-secrets, collection-security, opened/last-opened ...
     views/              NativeSidebarViewProvider.ts (+ drag and drop), WorkspaceCollectionsProvider.ts, LogsViewProvider.ts
     webview/            helper.ts (HTML for a webview), state-manager.ts (live webviews, broadcast)
+    chat/               the tools the editor's chat calls: send an unsaved request and read the response, open a saved request, report the selected environments; and the Ask Copilot command
+    mcp/                the Bruno MCP server (usebruno/bruno-mcp): which AI clients have it, providing it to the editor's chat, the setup prompt
     migration/          one-off migrations of old globalState keys
     utils/              file.ts (URI helpers), filesystem.ts (Node), collection.ts, parse.ts, import*.ts, reorder.ts ...
   webview/              the React app (bundled by rsbuild into dist/webview/)
@@ -54,6 +56,12 @@ the IPC handlers (`registerIpcHandlers`), the OAuth2 URI handler, then the surfa
 | Panels | `WebviewPanel`s: runner, environment settings, export, preferences, transient request | `panels/*.ts` |
 | Light screens | `WebviewPanel`s that are not retained and are rebuilt from host state: global environments | `panels/global-environments-panel.ts`, `src/webview/screens/` |
 | Status bar | preferences and global environments items | `extension.ts` (`setupPreferences`, `setupGlobalEnvironments`) |
+| MCP server | `@usebruno/mcp` provided to the editor's chat (`mcpServerDefinitionProviders`), scoped to the sidebar's collections; `Bruno: Set Up Bruno MCP` | `mcp/setup.ts`, `mcp/server-provider.ts`, `mcp/clients.ts` |
+| Chat tool | `bruno_send_request` (`languageModelTools`): a cURL command opens as an unsaved request, in a sidebar collection or in Scratch, and a saved request opens in its editor; the webview sends it (`main:trigger-send`, with the environment to use) and the response goes back to the model with secret values masked | `chat/tools/send-request.ts`, `chat/utils/secrets.ts`, `webview/host-requested-sends.ts`, `panels/transient-request-panel.ts` (`sendTransientRequest`), `editors/bruno-editor-provider.ts` (`sendRequestFromEditor`) |
+| Chat tool | `bruno_open_request` (`languageModelTools`): after the user agrees in the chat, one or several requests of a sidebar collection open in the request editor | `chat/tools/open-request.ts` |
+| Chat tool | `bruno_get_environments` (`languageModelTools`): the environment selected for each sidebar collection and the active global environment, names only, so an MCP run can name the same one | `chat/tools/environments.ts`, `chat/utils/environments.ts` |
+| Chat tool | `bruno_show_collection` (`languageModelTools`): selects a collection in the sidebar, first adding one an agent created outside the workspace folders (after the user agrees in the chat) | `chat/tools/show-collection.ts` |
+| Ask Copilot | `bruno.askCopilot` on a sidebar request row, the request editor's title and the palette: a quick pick of questions, then the editor's chat opens (`workbench.action.chat.open`) with the request file attached and the question left in the input | `chat/ask-copilot.ts` |
 
 All the commands, menus (`editor/title`, `explorer/context`, `view/title`, `view/item/context`,
 `commandPalette`) and keybindings are declared in `package.json`; read it for the live set.

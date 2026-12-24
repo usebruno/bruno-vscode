@@ -4,19 +4,16 @@ import type {
   HttpItemSettings,
   HttpRequest,
   HttpRequestBody,
-  HttpRequestParam,
   ItemType,
-  KeyValue,
   WebSocketRequest
 } from '@bruno-types';
 import { stringifyCollection, stringifyFolder, stringifyRequest } from '@usebruno/filestore';
 
 import { getRequestFromCurlCommand, isCurlCommand, normalizeCurlCommand } from '../../utils/curl';
 import { DEFAULT_GITIGNORE } from '../utils/constants';
-import type { CollectionFormat, NewTransientRequest, RequestKind } from '../../utils/collection';
+import type { CollectionFormat, RequestKind } from '../../utils/collection';
 import { defaultBrunoConfig, defaultCollectionRoot } from '../../utils/collection';
 import { sanitizeName, validateName } from '../../utils/regex';
-import { parseParamsFromUrl } from '../../utils/url';
 
 import collectionWatcher from '../app/collection-watcher';
 import { BrunoEditorProvider } from '../editors/bruno-editor-provider';
@@ -31,7 +28,7 @@ import type { OpenedCollections } from '../store/opened-collections';
 
 import { writeCollectionConfig } from '../utils/collection-v2';
 import { stringifyJson } from '../utils/common';
-import { uuid } from '../../utils/uuid';
+import { getRequestFromCurl } from '../utils/curl';
 import { showFeedback } from '../utils/feedback';
 import { closeBrunoEditorsUnder, closeTabsUnder, moveWithEditors, writeThroughEditor } from '../utils/editor';
 import { basename, moveToTrash, dirname, doesItExist, getNextSequenceNumber, isInside, isSameDir, readText, writeText } from '../utils/file';
@@ -231,48 +228,6 @@ function getNewRequestTemplate(type: Exclude<NewRequestType, 'curl'>, name: stri
         settings: { encodeUrl: true }
       };
   }
-}
-
-type CurlRequest = NewTransientRequest & {
-  type: 'http' | 'graphql';
-  request: {
-    url: string;
-    method: string;
-    headers: KeyValue[];
-    params: HttpRequestParam[];
-    body: unknown;
-    auth?: unknown
-  };
-};
-
-/**
- * An HTTP or GraphQL request carrying what the curl command says: URL, method,
- * headers, body and basic auth, with the URL's query and path params. It is GraphQL when the URL ends in /graphql or the
- * content type says so, the rule the webview's New Request form applies.
- */
-function getRequestFromCurl(command: string): CurlRequest | undefined {
-  const probe = getRequestFromCurlCommand(command);
-  const contentType = probe?.headers?.find((header) => header.name.toLowerCase() === 'content-type')?.value;
-  const isGraphql = probe?.url.endsWith('/graphql') || (typeof contentType === 'string' && contentType.includes('application/graphql'));
-  const parsed = isGraphql ? getRequestFromCurlCommand(command, 'graphql-request') : probe;
-
-  if (!parsed) {
-    return undefined;
-  }
-
-  return {
-    type: isGraphql ? 'graphql' : 'http',
-    // A curl URL is already encoded; encoding it again would double-encode it.
-    settings: { encodeUrl: false },
-    request: {
-      url: parsed.url,
-      method: parsed.method.toUpperCase(),
-      headers: (parsed.headers ?? []).map((header) => ({ uid: uuid(), ...header })),
-      params: parseParamsFromUrl(parsed.url).map((param) => ({ uid: uuid(), ...param })),
-      body: parsed.body,
-      ...(parsed.auth ? { auth: parsed.auth } : {})
-    }
-  };
 }
 
 function getRequestTemplateFromCurl(command: string, name: string, seq: number): HttpRequestTemplate {

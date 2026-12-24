@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
-import * as fs from 'fs';
-import * as path from 'path';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { registerHandler } from '../ipc/handlers';
 import { stateManager } from '../webview/state-manager';
 import { setUnsavedRoot, clearUnsavedRootForFile } from '../store/unsaved-roots';
 import { DIRTY_MARKER, dirtyMarkerOffsets, stripDirtyMarker } from '../utils/dirty-marker';
+import { basename, readText } from '../utils/file';
 import { hasRequestExtension } from '../utils/filesystem';
 import type { FolderRoot } from '@bruno-types';
 
@@ -42,6 +43,26 @@ const draftClearWaiters = new Map<string, () => void>();
 // How long to wait for Bruno's own save to clear the draft
 const DRAFT_CLEAR_TIMEOUT_MS = 5000;
 
+/** The scheme of the read-only documents that show a file as its editor opened it and as it is on disk now. */
+const DISK_CHANGE_SCHEME = 'bruno-disk-change';
+
+// By URI: the text of each such document.
+const diskChangeTexts = new Map<string, string>();
+const diskChangeTextsChanged = new vscode.EventEmitter<vscode.Uri>();
+
+// The disk text each open editor's user was last told about, so one change raises one notice,
+// and the number of the notice still up for each editor. A toast that times out stays up
+// unanswered, so a notice is forgotten once the change it is about is settled.
+const noticedDiskChanges = new Map<string, string>();
+const openDiskChangeNotices = new Map<string, number>();
+let lastDiskChangeNotice = 0;
+
+// Saves of a file that changed on disk under unsaved edits, waiting on the user's answer.
+// A second save of the same file shares the answer instead of asking again or going ahead.
+const diskChangeAnswers = new Map<string, Promise<boolean>>();
+
+const hasSameText = (a: string, b: string): boolean => a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
+
 function normalizePath(filePath: string): string {
   // Use path.normalize and convert to lowercase on case-insensitive systems
   const normalized = path.normalize(filePath);
@@ -65,6 +86,8 @@ export function unregisterDocument(filePath: string): void {
   registeredDocuments.delete(normalizedPath);
   registeredWebviews.delete(normalizedPath);
   dirtyDocuments.delete(normalizedPath);
+  noticedDiskChanges.delete(normalizedPath);
+  openDiskChangeNotices.delete(normalizedPath);
   clearUnsavedRootForFile(filePath);
 }
 
@@ -194,10 +217,9 @@ export async function writeFileViaVSCode(
   const pendingSave = pendingVSCodeSaves.get(normalizedPath);
   if (pendingSave) {
     const draft = stripDirtyMarker(content);
-    const sameText = (text: string) => text.replace(/\r\n/g, '\n') === draft.replace(/\r\n/g, '\n');
     let listener: vscode.Disposable | undefined;
     const saved = await waitWithTimeout<boolean>(DRAFT_CLEAR_TIMEOUT_MS, (done) => {
-      listener = vscode.workspace.onDidSaveTextDocument((doc) => normalizePath(doc.uri.fsPath) === normalizedPath && done(sameText(doc.getText())));
+      listener = vscode.workspace.onDidSaveTextDocument((doc) => normalizePath(doc.uri.fsPath) === normalizedPath && done(hasSameText(doc.getText(), draft)));
       pendingSave(draft);
     });
     listener?.dispose();
@@ -206,6 +228,11 @@ export async function writeFileViaVSCode(
     }
 
     return;
+  }
+
+  const openDocument = registeredDocuments.get(normalizedPath);
+  if (openDocument && !(await mayOverwriteDisk(openDocument, normalizedPath))) {
+    throw new Error(`Not saved: "${basename(openDocument.uri)}" changed on disk`);
   }
 
   // Prevent re-entrant writes
@@ -253,6 +280,153 @@ export async function writeFileViaVSCode(
   } finally {
     filesBeingWritten.delete(normalizedPath);
   }
+}
+
+function mayOverwriteDisk(document: vscode.TextDocument, normalizedPath: string): Promise<boolean> {
+  let answer = diskChangeAnswers.get(normalizedPath);
+  if (!answer) {
+    answer = resolveDiskChange(document, normalizedPath).finally(() => diskChangeAnswers.delete(normalizedPath));
+    diskChangeAnswers.set(normalizedPath, answer);
+  }
+
+  return answer;
+}
+
+/**
+ * False when the file changed on disk while the document held unsaved edits and the user keeps
+ * the disk's version. When they overwrite it, the document is first reverted to the disk's
+ * version: VS Code refuses to save a document that is older than its file.
+ */
+async function resolveDiskChange(document: vscode.TextDocument, normalizedPath: string): Promise<boolean> {
+  const OVERWRITE = 'Overwrite';
+
+  if ((await readDiskChange(document)) === undefined) {
+    return true;
+  }
+
+  const choice = await vscode.window.showWarningMessage(
+    `"${basename(document.uri)}" changed on disk after you started editing it.`,
+    { modal: true, detail: 'Saving overwrites that change with your edits.' },
+    OVERWRITE
+  );
+  // The prompt outlives the editor: nothing is written for one closed meanwhile.
+  if (choice !== OVERWRITE || registeredDocuments.get(normalizedPath) !== document) {
+    return false;
+  }
+
+  // Revert acts on the active editor, so the request's own editor is brought to the front first.
+  await showRequestEditor(document.uri);
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+
+  return true;
+}
+
+/** Brings the file's Bruno editor to the front, opening it when it is closed. */
+async function showRequestEditor(uri: vscode.Uri): Promise<void> {
+  // Without the column of the group that has it, VS Code opens a second editor in the active group.
+  const group = vscode.window.tabGroups.all.find(({ tabs }) =>
+    tabs.some(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString())
+  );
+
+  await vscode.commands.executeCommand('vscode.openWith', uri, 'bruno.requestEditor', group?.viewColumn);
+}
+
+/** The file's text when it changed on disk under the document's unsaved edits; undefined when it did not. */
+async function readDiskChange(document: vscode.TextDocument): Promise<string | undefined> {
+  // A document without unsaved edits follows the disk by itself, so only a dirty one can be behind it.
+  if (!document.isDirty) {
+    return undefined;
+  }
+
+  // The dirty marker is the document's only unsaved edit, so without it the text is the file as last read.
+  const diskText = await readText(document.uri).catch(() => undefined);
+
+  return diskText === undefined || hasSameText(diskText, stripDirtyMarker(document.getText()))
+    ? undefined
+    : diskText;
+}
+
+/**
+ * Called when a file changed on disk. When its Bruno editor holds unsaved edits, the editor keeps
+ * showing them, so the user is told, and can look at what changed or drop their edits for it.
+ */
+export async function noticeDiskChange(filePath: string): Promise<void> {
+  const normalizedPath = normalizePath(filePath);
+  const document = registeredDocuments.get(normalizedPath);
+  const diskChange = document && registeredWebviews.has(normalizedPath)
+    ? await readDiskChange(document)
+    : undefined;
+
+  if (!document || diskChange === undefined) {
+    noticedDiskChanges.delete(normalizedPath);
+    openDiskChangeNotices.delete(normalizedPath);
+
+    return;
+  }
+
+  const isAlreadyNoticed = noticedDiskChanges.get(normalizedPath) === diskChange;
+  // Recorded even when no notice follows so that a change while a notice is open is not missed
+  noticedDiskChanges.set(normalizedPath, diskChange);
+  if (isAlreadyNoticed || openDiskChangeNotices.has(normalizedPath)) {
+    return;
+  }
+
+  const notice = ++lastDiskChangeNotice;
+  openDiskChangeNotices.set(normalizedPath, notice);
+  try {
+    await askAboutDiskChange(document, normalizedPath, notice);
+  } finally {
+    if (openDiskChangeNotices.get(normalizedPath) === notice) {
+      openDiskChangeNotices.delete(normalizedPath);
+    }
+  }
+}
+
+/** Shows the notice. Dismissing it keeps the edits; after a look at the changes it comes back, so they can still be dropped. */
+async function askAboutDiskChange(document: vscode.TextDocument, normalizedPath: string, notice: number): Promise<void> {
+  const DISCARD_EDITS = 'Discard My Edits';
+
+  const choice = await vscode.window.showWarningMessage(
+    `"${basename(document.uri)}" changed on disk while it has unsaved edits in Bruno. Saving will ask before it overwrites that change.`,
+    'Show Changes',
+    DISCARD_EDITS
+  );
+
+  // A notice forgotten meanwhile is about a change already settled: its buttons do nothing.
+  const diskText = choice && openDiskChangeNotices.get(normalizedPath) === notice && registeredDocuments.get(normalizedPath) === document
+    ? await readDiskChange(document)
+    : undefined;
+
+  if (diskText === undefined) {
+    return;
+  }
+
+  if (choice === DISCARD_EDITS) {
+    // The edits live in the editor's webview, so the editor goes with them and is opened again on the disk's version. 
+    await showRequestEditor(document.uri);
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    await showRequestEditor(document.uri);
+
+    return;
+  }
+
+  await showDiskChanges(document, diskText);
+  // The notice is shown again after the user closes the diff, so they can still discard their edits.
+  await askAboutDiskChange(document, normalizedPath, notice);
+}
+
+/** Opens a diff of the file as its editor opened it against the file on disk now. The edits themselves are in the editor. */
+async function showDiskChanges(document: vscode.TextDocument, diskText: string): Promise<void> {
+  // A path of their own keeps these documents apart from the file's, which the handlers here go by.
+  const opened = vscode.Uri.from({ scheme: DISK_CHANGE_SCHEME, path: `/opened${document.uri.path}` });
+  const onDisk = vscode.Uri.from({ scheme: DISK_CHANGE_SCHEME, path: `/disk${document.uri.path}` });
+
+  diskChangeTexts.set(opened.toString(), stripDirtyMarker(document.getText()));
+  diskChangeTexts.set(onDisk.toString(), diskText);
+  diskChangeTextsChanged.fire(opened);
+  diskChangeTextsChanged.fire(onDisk);
+
+  await vscode.commands.executeCommand('vscode.diff', opened, onDisk, `${basename(document.uri)}: as opened ↔ on disk`);
 }
 
 /**
@@ -446,10 +620,22 @@ async function draftSaveEdits(
 
 /**
  * Keeps our registered document references current, and strips the dirty marker from any save
- * VS Code starts on its own. Bruno's own save already writes marker free content, but auto-save,
- * Save All and the close-tab prompt go straight to disk and would persist it.
+ * VS Code starts on its own.
  */
 export function registerSaveHandler(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(
+    diskChangeTextsChanged,
+    vscode.workspace.registerTextDocumentContentProvider(DISK_CHANGE_SCHEME, {
+      onDidChange: diskChangeTextsChanged.event,
+      provideTextDocumentContent: (uri) => diskChangeTexts.get(uri.toString()) ?? ''
+    }),
+    vscode.workspace.onDidCloseTextDocument(({ uri }) => {
+      if (uri.scheme === DISK_CHANGE_SCHEME) {
+        diskChangeTexts.delete(uri.toString());
+      }
+    })
+  );
+
   // Drop a document once VS Code closes it
   context.subscriptions.push(
     vscode.workspace.onDidCloseTextDocument((document) => {
