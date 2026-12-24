@@ -131,6 +131,9 @@ const buildLocators = (frame: FrameLike) => ({
   workbench: {
     sidebarTitle: () => frame.locator('.part.sidebar .composite.title h2'),
     editorTab: (title: string) => frame.locator('.tabs-container .tab').filter({ hasText: title }),
+    // The two sides of a diff editor: the text before, and the text after.
+    diffOriginal: () => frame.locator('.monaco-diff-editor .editor.original .view-lines'),
+    diffModified: () => frame.locator('.monaco-diff-editor .editor.modified .view-lines'),
     editorTabClose: (title: string) =>
       frame.locator('.tabs-container .tab').filter({ hasText: title }).locator('.tab-actions .action-label'),
     editorTitleAction: (label: string) => frame.locator('.editor-actions').getByLabel(label),
@@ -154,7 +157,10 @@ const buildLocators = (frame: FrameLike) => ({
     getNotificationToastByText: (text: string, exact = false) =>
       frame.locator('.notifications-toasts .notification-toast').filter({ has: frame.getByText(text, { exact }) }),
     notificationToastAction: (text: string, actionLabel: string | RegExp) =>
-      frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }).getByRole('button', { name: actionLabel })
+      frame.locator('.notifications-toasts .notification-toast').filter({ hasText: text }).getByRole('button', { name: actionLabel }),
+    // VS Code's chat view: what is typed into it, and a file attached to it.
+    chatInput: () => frame.locator('.interactive-input-part .view-lines'),
+    chatAttachment: (fileName: string) => frame.locator('.chat-attached-context-attachment').filter({ hasText: fileName })
   },
   // New Request panel form.
   newRequest: {

@@ -8,7 +8,7 @@
  */
 
 import * as vscode from 'vscode';
-import * as path from 'path';
+import * as path from 'node:path';
 import { WebviewHelper } from '../webview/helper';
 import { writeCollectionConfig } from '../utils/collection-v2';
 import { generateUidBasedOnHash } from '../utils/common';
@@ -20,6 +20,7 @@ import { parseRequest } from '../utils/parse';
 import { hydrateRequestWithUuid } from '../utils/collection';
 import type { NewTransientRequest } from '../../utils/collection';
 import { findCollectionConfig, type CollectionRoot } from '../views/NativeSidebarViewProvider';
+import { abandonRequestedSend, requestSend, runInvoke, triggerRequestedSend } from '../webview/host-requested-sends';
 import { stateManager } from '../webview/state-manager';
 import {
   broadcastToAllWebviews,
@@ -175,6 +176,40 @@ export async function openScratchRequest(context: vscode.ExtensionContext, creat
   );
 }
 
+/** A collection to send an unsaved request in, in place of Scratch. */
+export interface SendCollection {
+  uid: string;
+  path: string;
+  /** The environment of it to send with; the one selected there is left as it is. */
+  environment?: string;
+}
+
+export async function sendTransientRequest(
+  context: vscode.ExtensionContext,
+  create: NewTransientRequest,
+  token: vscode.CancellationToken,
+  collection?: SendCollection
+): Promise<Record<string, unknown>> {
+  const target = collection ?? await ensureScratchCollection(context);
+  const itemUid = uuid();
+
+  return requestSend(
+    itemUid,
+    collection?.environment,
+    token,
+    () => {
+      return openTransientRequestPanel(
+        context,
+        itemUid,
+        nextTransientName(target.uid),
+        target.uid,
+        target.path,
+        create
+      );
+    }
+  );
+}
+
 export async function openTransientRequestPanel(
   context: vscode.ExtensionContext,
   itemUid: string,
@@ -305,6 +340,7 @@ function setupTransientPanel(
     stateManager.removeWebview(webview);
     transientPanels.delete(itemUid);
     removeTransient(itemUid);
+    abandonRequestedSend(itemUid);
 
     if (savedPanels.has(itemUid)) {
       savedPanels.delete(itemUid);
@@ -344,6 +380,16 @@ function setupTransientPanel(
   };
 
   let collectionLoaded = false;
+
+  // A request the host asks the webview to send goes out once it is built and its whole collection is in the webview's
+  // store, so that it is sent with the collection's environments, auth, headers and scripts.
+  let isItemReady = false;
+  let isCollectionStreamed = false;
+  const sendIfRequested = () => {
+    if (isItemReady && isCollectionStreamed) {
+      triggerRequestedSend(webview, { collectionUid, collectionPath, itemUid });
+    }
+  };
 
   // Render the transient request as soon as the webview is ready. We send the
   // collection metadata + the transient item + the view type in a single
@@ -401,6 +447,9 @@ function setupTransientPanel(
     } catch (error) {
       console.error('TransientRequestPanel: Error loading collection:', error);
     }
+
+    isCollectionStreamed = true;
+    sendIfRequested();
   };
 
   webview.onDidReceiveMessage(async (message: IpcMessage) => {
@@ -413,7 +462,7 @@ function setupTransientPanel(
         let result: unknown;
 
         if (hasHandler(channel)) {
-          result = await handleInvoke(channel, args || []);
+          result = await runInvoke(channel, args || [], () => handleInvoke(channel, args || []));
         } else {
           result = null;
         }
@@ -491,6 +540,9 @@ function setupTransientPanel(
               collectionUid: readyCollUid,
               itemUid: readyItemUid
             });
+
+            isItemReady = true;
+            sendIfRequested();
           }
         }
       } finally {

@@ -13,6 +13,15 @@ export interface NewTransientRequest {
   settings?: Record<string, unknown>;
 }
 
+/** What the extension host asks a webview to send for the user, as its Send button would: a request in its store. */
+export interface TriggerSend {
+  collectionUid: string;
+  collectionPath: string;
+  itemUid: string;
+  /** The environment of the collection to send it with, whichever is selected in that webview; null for none. */
+  environment: string | null;
+}
+
 /** The contents of bruno.json for BRU, or the config half of opencollection.yml for YAML. */
 export type BrunoConfig = {
   /** BRU collections carry a config version. */

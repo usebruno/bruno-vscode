@@ -1,6 +1,6 @@
 import * as _ from 'lodash';
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import {
   hasRequestExtension,
@@ -21,6 +21,7 @@ import { setDotEnvVars, clearDotEnvVars, getProcessEnvVars } from '../store/proc
 import { setBrunoConfig } from '../store/bruno-config';
 import EnvironmentSecretsStore from '../store/env-secrets';
 import UiStateSnapshot from '../store/ui-state-snapshot';
+import { noticeDiskChange } from '../editors/dirty-state-manager';
 import { parseFileMeta, hydrateRequestWithUuid } from '../utils/collection';
 import {
   parseLargeRequestWithRedaction,
@@ -966,6 +967,8 @@ class CollectionWatcher {
     collectionUid: string,
     collectionPath: string
   ): Promise<void> {
+    void noticeDiskChange(pathname);
+
     if (isBrunoConfigFile(pathname, collectionPath)) {
       await this.handleBrunoConfigChange(pathname, collectionUid, collectionPath);
       return;

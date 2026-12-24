@@ -31,7 +31,8 @@ import {
   hydrateCollectionWithUiStateSnapshot,
   mergeAndPersistEnvironment,
   collectionVariablesUpdateEvent,
-  hydrateCollectionSecurityConfig
+  hydrateCollectionSecurityConfig,
+  sendRequest
 } from 'providers/ReduxStore/slices/collections/actions';
 import { workspaceOpenedEvent, workspaceConfigUpdatedEvent } from 'providers/ReduxStore/slices/workspaces/actions';
 import toast from 'react-hot-toast';
@@ -50,7 +51,14 @@ import {
 } from 'providers/ReduxStore/slices/collections/index';
 import { addLog, type LogType } from 'providers/ReduxStore/slices/logs';
 import { addTab } from 'providers/ReduxStore/slices/tabs';
-import { findItemInCollectionByPathname, findCollectionByUid, getDefaultRequestPaneTab } from 'utils/collections';
+import {
+  findItemInCollectionByPathname,
+  findCollectionByUid,
+  findEnvironmentInCollectionByName,
+  findItemInCollection,
+  getDefaultRequestPaneTab
+} from 'utils/collections';
+import type { TriggerSend } from '@bruno-utils/collection';
 import { uuid } from '@bruno-utils/uuid';
 import transientManager from 'utils/transient-manager';
 import type { Preferences } from '@bruno-types';
@@ -155,24 +163,34 @@ const useIpcEvents = () => {
       return collections.some((c) => c.uid === collectionUid);
     };
 
-    /** Runs `run` once the collection is in the store, trying for up to 80 * 50ms = 4 seconds. */
-    const whenCollectionLoads = (collectionUid: string, what: string, run: () => void) => {
+    /** Runs `run` with what `find` returns once it returns something, trying for up to 80 * 50ms = 4 seconds. */
+    const whenFound = <T>(find: () => T | undefined, what: string, run: (found: T) => void) => {
       const MAX_RETRIES = 80;
       const RETRY_DELAY_MS = 50;
       let retryCount = 0;
 
       const attempt = () => {
         retryCount++;
-        if (collectionExists(collectionUid)) {
-          run();
+        const found = find();
+        if (found !== undefined) {
+          run(found);
         } else if (retryCount < MAX_RETRIES) {
           setTimeout(attempt, RETRY_DELAY_MS);
         } else {
-          console.error(`[Bruno] Collection not found for ${what} after max retries:`, collectionUid);
+          console.error(`[Bruno] Not found after max retries: ${what}`);
         }
       };
 
       attempt();
+    };
+
+    /** Runs `run` once the collection is in the store. */
+    const whenCollectionLoads = (collectionUid: string, what: string, run: () => void) => {
+      whenFound(
+        () => collectionExists(collectionUid) || undefined,
+        `collection ${collectionUid} for ${what}`,
+        run
+      );
     };
 
     // Process pending events that were queued because their collection didn't exist
@@ -461,6 +479,48 @@ const useIpcEvents = () => {
       });
     });
 
+    // The extension host sends a request for the user, as the Send button would. A request it has
+    // just opened, and the environment it names, may still be on their way into the store.
+    const removeTriggerSendListener = ipcRenderer.on('main:trigger-send', (val: unknown) => {
+      const { collectionUid, collectionPath, itemUid, environment } = val as TriggerSend;
+      const findCollection = () => findCollectionByUid(
+        (store.getState() as RootState).collections.collections,
+        collectionUid
+      );
+
+      const findItemToSend = () => {
+        const collection = findCollection();
+        const item = collection && findItemInCollection(collection, itemUid);
+        const isEnvironmentLoaded = environment === null || (collection && findEnvironmentInCollectionByName(collection, environment));
+
+        return item && isEnvironmentLoaded ? item : undefined;
+      };
+
+      // Selects in this webview only: the selection stored for the collection is not written.
+      const selectEnvironment = (selectedEnvironment: string | null) =>
+        dispatch(hydrateCollectionWithUiStateSnapshot({
+          pathname: collectionPath,
+          selectedEnvironment
+        }));
+
+      whenFound(findItemToSend, `request ${itemUid} to send`, async (item) => {
+        const collection = findCollection();
+        const selectedBefore = collection?.environments?.find(({ uid }) => uid === collection.activeEnvironmentUid)?.name ?? null;
+
+        try {
+          await selectEnvironment(environment);
+          await dispatch(sendRequest(item, collectionUid));
+        } catch (error) {
+          toast.error((error as Error).message);
+        } finally {
+          // A saved request's editor is the user's, so it goes back to the environment they previously had
+          if (!item.isTransient) {
+            await selectEnvironment(selectedBefore);
+          }
+        }
+      });
+    });
+
     const removeGlobalEnvironmentsUpdatesListener = ipcRenderer.on('main:load-global-environments', (val: unknown) => {
       dispatch(updateGlobalEnvironments(val));
     });
@@ -708,6 +768,7 @@ const useIpcEvents = () => {
       removeSystemProxyEnvUpdatesListener();
       removeReopenTransientRequestListener();
       removeNewTransientRequestListener();
+      removeTriggerSendListener();
       removeGlobalEnvironmentsUpdatesListener();
       removeSnapshotHydrationListener();
       removeSecurityConfigUpdatedListener();

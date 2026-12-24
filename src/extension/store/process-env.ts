@@ -26,6 +26,9 @@ export const getProcessEnvVars = (collectionUid: string): EnvVars => {
   };
 };
 
+/** The variables of the collection's `.env` file alone */
+export const getDotEnvVars = (collectionUid: string): EnvVars => dotEnvVars[collectionUid] ?? {};
+
 export const setDotEnvVars = (collectionUid: string, envVars: EnvVars): void => {
   dotEnvVars[collectionUid] = envVars;
 };

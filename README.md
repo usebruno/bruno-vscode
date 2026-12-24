@@ -33,6 +33,7 @@ The extension provides a comprehensive set of features for API development and t
 - **Collection runner** - Run entire collections or folders with configurable iterations
 - **Code generation** - Generate code snippets for your requests in various languages
 - **File uploads** - Handle multipart form data and file uploads in requests
+- **AI agents (Bruno MCP)** - Let GitHub Copilot and other agents read, edit and run your collections through [Bruno MCP](https://github.com/usebruno/bruno-mcp); run `Bruno: Set Up Bruno MCP`. In VS Code chat, agents can also send a one-off or a saved request in Bruno, where you see it, and read the response (with the values of your secret variables masked), offer to open the requests they changed, add a collection they created outside the workspace to the sidebar, and see which environment you have selected (names only). **Ask Copilot** on a request (its sidebar menu or the editor title) opens the chat with the request attached
 
 ## Getting Started
 

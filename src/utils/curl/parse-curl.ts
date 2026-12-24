@@ -281,6 +281,11 @@ const isURL = (arg: any) => {
     return true;
   }
 
+  // A {{variable}} holding the scheme and host, e.g. "{{baseUrl}}/users".
+  if (/^\{\{[^{}\s]+\}\}(?:[/?#]|$)/.test(arg)) {
+    return true;
+  }
+
   // localhost on its own
   if (/^localhost(?:[/?#]|$)/i.test(arg)) {
     return true;
@@ -320,7 +325,8 @@ const setURL = (request: any, url: any) => {
   if (!urlString) return;
 
   let processedUrl = urlString;
-  if (!request.url && !urlString.match(/^[a-zA-Z]+:\/\//)) {
+  // A URL that opens with a {{variable}} gets its scheme from the variable.
+  if (!request.url && !urlString.match(/^[a-zA-Z]+:\/\//) && !urlString.startsWith('{{')) {
     processedUrl = 'https://' + urlString;
   }
 
