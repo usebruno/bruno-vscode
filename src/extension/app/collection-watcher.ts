@@ -30,6 +30,7 @@ import {
   parseEnvironment
 } from '../utils/parse';
 import { transformBrunoConfigAfterRead } from '../utils/transformBrunoConfig';
+import { isDocumentRegistered } from '../editors/dirty-state-manager';
 
 // Message sender type - will be set by the extension (variadic args)
 type MessageSender = (channel: string, ...args: unknown[]) => void;
@@ -957,7 +958,16 @@ class CollectionWatcher {
 
     const format = getCollectionFormat(collectionPath);
     if (hasRequestExtension(pathname, format)) {
-      await this.handleRequestFile(pathname, collectionUid, collectionPath);
+      const added = await this.handleRequestFile(pathname, collectionUid, collectionPath);
+      // A create event also fires when an existing file is replaced (atomic saves, git checkout).
+      // handleRequestFile sends metadata only, which a request already parsed in an open tab keeps
+      // ignoring, so files open in an editor also get the full content: the change handler updates
+      // them and keeps any draft. Other files stay metadata-only, so a git pull stays cheap. Only
+      // files added as requests get it: an empty replacement would unlink the item and drop its
+      // draft, and a nested collection's root file keeps the marker handleRequestFile sent.
+      if (added && isDocumentRegistered(pathname)) {
+        await this.handleRequestFileChange(pathname, collectionUid, collectionPath);
+      }
     }
   }
 
@@ -1206,11 +1216,15 @@ class CollectionWatcher {
     }
   }
 
+  /**
+   * Returns true when the file was added to the tree as a request; false for empty files,
+   * nested collection root files and files that fail to parse.
+   */
   private async handleRequestFile(
     pathname: string,
     collectionUid: string,
     collectionPath: string
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.addFileToProcessing(collectionUid, pathname);
 
     const file: FileData = {
@@ -1229,7 +1243,7 @@ class CollectionWatcher {
       if (!content.trim()) {
         console.log('[Watcher] Skipping empty file:', pathname);
         this.markFileAsProcessed(collectionUid, pathname);
-        return;
+        return false;
       }
 
       if (isNestedCollectionRootFile(pathname, collectionPath)) {
@@ -1237,7 +1251,7 @@ class CollectionWatcher {
         if (messageSender) {
           messageSender('main:collection-tree-updated', 'addFile', file);
         }
-        return;
+        return false;
       }
 
       const format = getCollectionFormat(collectionPath);
@@ -1262,6 +1276,7 @@ class CollectionWatcher {
       if (messageSender) {
         messageSender('main:collection-tree-updated', 'addFile', file);
       }
+      return true;
     } catch (error) {
       const err = error as Error;
       console.error('[Watcher] Error parsing file:', pathname, err.message);
@@ -1274,6 +1289,7 @@ class CollectionWatcher {
       if (messageSender) {
         messageSender('main:collection-tree-updated', 'addFile', file);
       }
+      return false;
     } finally {
       this.markFileAsProcessed(collectionUid, pathname);
     }
