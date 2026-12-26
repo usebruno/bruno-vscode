@@ -3,7 +3,7 @@ import { Cookie } from 'tough-cookie';
 import crypto from 'crypto';
 import { encryptString, decryptString } from '../utils/encryption';
 // Use the shared cookieJar from utils/cookies to ensure cookies are shared across the system
-import { cookieJar, createCookieString, CookieInput } from '../utils/cookies';
+import { cookieJar } from '../utils/cookies';
 
 const DEBOUNCE_MS = 5000;
 
@@ -22,6 +22,11 @@ interface CookiesByDomain {
 
 interface SerializedCookieJar {
   cookies: StoredCookie[];
+}
+
+/** The jar's store, which the tough-cookie types here do not declare */
+interface CookieJarWithStore {
+  store: { putCookie: (cookie: Cookie, callback: (err: Error | null) => void) => void };
 }
 
 // VS Code extension context - must be set during activation
@@ -47,12 +52,12 @@ class CookiesStore {
     return extensionContext.globalState.get<T>(key, defaultValue);
   }
 
-  private setInStorage<T>(key: string, value: T): void {
+  private setInStorage<T>(key: string, value: T): Thenable<void> {
     if (!extensionContext) {
       console.error('Extension context not set, cannot save to storage');
-      return;
+      return Promise.reject(new Error('Cookie storage is not available'));
     }
-    extensionContext.globalState.update(key, value);
+    return extensionContext.globalState.update(key, value);
   }
 
   initializeEncryption(): void {
@@ -67,7 +72,9 @@ class CookiesStore {
           this.passkey = null;
           return;
         }
-        this.setInStorage('cookies.encryptedPasskey', encryptedPasskey);
+        this.setInStorage('cookies.encryptedPasskey', encryptedPasskey).then(undefined, () => {
+          console.warn('Failed to store the cookie passkey');
+        });
       }
 
       this.passkey = decryptString(encryptedPasskey);
@@ -107,33 +114,29 @@ class CookiesStore {
     return decryptedCookies;
   }
 
-  setCookies(cookies: SerializedCookieJar): void {
-    try {
-      const cookiesByDomain: CookiesByDomain = {};
+  setCookies(cookies: SerializedCookieJar): Thenable<void> {
+    const cookiesByDomain: CookiesByDomain = {};
 
-      cookies.cookies.forEach((cookie) => {
-        try {
-          if (!cookiesByDomain[cookie.domain]) {
-            cookiesByDomain[cookie.domain] = [];
-          }
-
-          cookiesByDomain[cookie.domain].push({
-            ...cookie,
-            value: encryptString(cookie.value, this.passkey)
-          });
-        } catch (err) {
-          console.warn('Failed to process cookie for storage:', cookie?.key, err);
-          if (!cookiesByDomain[cookie.domain]) {
-            cookiesByDomain[cookie.domain] = [];
-          }
-          cookiesByDomain[cookie.domain].push(cookie);
+    cookies.cookies.forEach((cookie) => {
+      try {
+        if (!cookiesByDomain[cookie.domain]) {
+          cookiesByDomain[cookie.domain] = [];
         }
-      });
 
-      this.setInStorage('cookies.data', cookiesByDomain);
-    } catch (err) {
-      console.warn('Failed to set cookies:', err);
-    }
+        cookiesByDomain[cookie.domain].push({
+          ...cookie,
+          value: encryptString(cookie.value, this.passkey)
+        });
+      } catch (err) {
+        console.warn('Failed to process cookie for storage:', cookie?.key, err);
+        if (!cookiesByDomain[cookie.domain]) {
+          cookiesByDomain[cookie.domain] = [];
+        }
+        cookiesByDomain[cookie.domain].push(cookie);
+      }
+    });
+
+    return this.setInStorage('cookies.data', cookiesByDomain);
   }
 
   initializeCookies(): void {
@@ -159,34 +162,44 @@ class CookiesStore {
         return;
       }
 
-      const protocol = cookie.secure ? 'https' : 'http';
-      const domain = cookie.domain.startsWith('.') ? cookie.domain.slice(1) : cookie.domain;
-      const url = `${protocol}://${domain}${cookie.path || '/'}`;
-      const setCookieHeader = createCookieString(cookie as unknown as CookieInput);
+      // Expired cookies are not brought back
+      if (cookie.TTL() <= 0) {
+        return;
+      }
 
-      cookieJar.setCookieSync(setCookieHeader, url, { ignoreError: true });
+      // Put back as saved. Rebuilding a Set-Cookie header loses the host-only flag and SameSite.
+      cookie.domain = cookie.canonicalizedDomain();
+      cookie.path = cookie.path || '/';
+      (cookieJar as unknown as CookieJarWithStore).store.putCookie(cookie, (err) => {
+        if (err) {
+          console.warn('Failed to load cookie:', rawCookie?.key, err.message);
+        }
+      });
     } catch (err) {
       console.warn('Failed to load cookie:', rawCookie?.key, (err as Error)?.message);
     }
   }
 
   writeCookieJar(): void {
-    try {
-      const serialized = cookieJar.serializeSync() as SerializedCookieJar;
-      this.setCookies(serialized);
-    } catch (err) {
-      console.warn('Failed to save cookie jar:', err);
-    } finally {
-      this.debounceStart = null;
+    this.persist().then(undefined, (err) => {
+      console.warn('Failed to save cookie jar:', (err as Error)?.message);
+    });
+  }
+
+  /** Writes the jar now and resolves once VS Code has stored it. */
+  async persist(): Promise<void> {
+    if (this.saveTimerId) {
+      clearTimeout(this.saveTimerId);
+      this.saveTimerId = null;
     }
+    this.debounceStart = null;
+
+    const serialized = cookieJar.serializeSync() as SerializedCookieJar;
+    await this.setCookies(serialized);
   }
 
   saveCookieJar(immediate = false): void {
     if (immediate) {
-      if (this.saveTimerId) {
-        clearTimeout(this.saveTimerId);
-        this.saveTimerId = null;
-      }
       this.writeCookieJar();
       return;
     }

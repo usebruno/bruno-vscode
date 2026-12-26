@@ -37,4 +37,21 @@ describe('cookie jar persistence', () => {
 
     expect(getCookieStringForUrl('https://catfact.ninja/breeds')).toContain('XSRF-TOKEN=first-token');
   });
+
+  it('keeps the host-only flag and SameSite across sessions', () => {
+    const context = createContext();
+
+    setExtensionContext(context as never);
+    const firstSession = new CookiesStore();
+    firstSession.initializeCookies();
+    addCookieToJar('own=1; Path=/; SameSite=None; Secure', 'https://example.com/');
+    firstSession.saveCookieJar(true);
+
+    cookieJar.removeAllCookies();
+    new CookiesStore().initializeCookies();
+
+    expect(getCookieStringForUrl('https://example.com/')).toBe('own=1');
+    expect(getCookieStringForUrl('https://api.example.com/')).toBe('');
+    expect((cookieJar.serializeSync() as { cookies: unknown[] }).cookies[0]).toMatchObject({ hostOnly: true, sameSite: 'none' });
+  });
 });

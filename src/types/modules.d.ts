@@ -437,6 +437,8 @@ declare module 'tough-cookie' {
     path?: string;
     expires?: Date | string;
     creation?: Date | string;
+    TTL(now?: number): number;
+    canonicalizedDomain(): string;
     httpOnly?: boolean;
     secure?: boolean;
     sameSite?: string;
