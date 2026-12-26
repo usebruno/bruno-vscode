@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addCookie, clearDomainCookies, listCookies, removeCookie, updateCookie } from './cookie-operations';
+import { addCookie, clearDomainCookies, listCookies, listCookiesForUrl, removeCookie, updateCookie } from './cookie-operations';
 import { cookieJar, getCookieStringForUrl } from './cookies';
 import { setExtensionContext } from '../store/cookies';
 
@@ -76,11 +76,29 @@ describe('cookie operations', () => {
     expect(getCookieStringForUrl('http://example.com/')).toBe('session=abc');
   });
 
-  it('updates a value without renaming the cookie', async () => {
+  it('updates a value', async () => {
     await addCookie(cookie);
-    await updateCookie(cookie, { ...cookie, key: 'renamed', value: 'new' });
+    await updateCookie(cookie, { ...cookie, value: 'new' });
 
     expect(getCookieStringForUrl('http://example.com/')).toBe('session=new');
+  });
+
+  it('renames a cookie without leaving the old one', async () => {
+    await addCookie(cookie);
+    await updateCookie(cookie, { ...cookie, key: 'renamed' });
+
+    expect(getCookieStringForUrl('http://example.com/')).toBe('renamed=abc');
+  });
+
+  it('refuses to rename over another cookie', async () => {
+    await addCookie(cookie);
+    await addCookie({ ...cookie, key: 'theme', value: 'dark' });
+
+    await expect(updateCookie(cookie, { ...cookie, key: 'theme' })).rejects.toThrow('already exists');
+
+    const { cookies } = await listCookiesForUrl('http://example.com/');
+
+    expect(cookies.map(({ key, value }) => `${key}=${value}`)).toEqual(['session=abc', 'theme=dark']);
   });
 
   it('removes one cookie, then clears the domain', async () => {
@@ -94,6 +112,27 @@ describe('cookie operations', () => {
     await clearDomainCookies('example.com');
 
     expect(await listCookies()).toEqual([]);
+  });
+
+  it('lists the cookies a URL host can receive', async () => {
+    await addCookie({ ...cookie, key: 'own', domain: 'api.example.com' });
+    await addCookie({ ...cookie, key: 'shared', hostOnly: false });
+    await addCookie({ ...cookie, key: 'parent-only' });
+    await addCookie({ ...cookie, key: 'unrelated', domain: 'other.com' });
+
+    const { host, cookies } = await listCookiesForUrl('https://api.example.com:8080/users?a=1');
+
+    expect(host).toBe('api.example.com');
+    expect(cookies.map(({ key }) => key)).toEqual(['own', 'shared']);
+  });
+
+  it('edits a cookie of an IPv6 host', async () => {
+    await addCookie({ ...cookie, domain: '[::1]:3000' });
+
+    const { cookies } = await listCookiesForUrl('http://[::1]:3000/');
+    await updateCookie(cookies[0]!, { ...cookies[0], value: 'new' });
+
+    expect(getCookieStringForUrl('http://[::1]:4000/')).toBe('session=new');
   });
 
   it.each([

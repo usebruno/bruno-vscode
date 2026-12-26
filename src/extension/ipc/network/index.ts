@@ -577,6 +577,11 @@ const executeRequest = async (
     // If we have a response (4xx, 5xx), return it as a valid response
     // This matches bruno-electron behavior - error responses are shown as data, not as errors
     if (axiosError.response) {
+      // Persist any cookies the interceptor stored from this error response
+      if (!options.disableCookies && preferencesUtil.shouldStoreCookies() && axiosError.response.headers['set-cookie']) {
+        cookiesStore.saveCookieJar();
+      }
+
       const responseHeaders: Record<string, string> = {};
       Object.entries(axiosError.response.headers).forEach(([key, value]) => {
         if (typeof value === 'string') {

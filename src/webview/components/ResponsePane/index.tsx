@@ -6,6 +6,7 @@ import QueryResult from './QueryResult';
 import Overlay from './Overlay';
 import Placeholder from './Placeholder';
 import ResponseHeaders from './ResponseHeaders';
+import ResponseCookies from './ResponseCookies';
 import StatusCode from './StatusCode';
 import ResponseTime from './ResponseTime';
 import ResponseSize from './ResponseSize';
@@ -125,6 +126,11 @@ const ResponsePane = ({
         indicator: responseHeadersCount > 0 ? <sup className="ml-1 font-medium">{responseHeadersCount}</sup> : null
       },
       {
+        key: 'cookies',
+        label: 'Cookies',
+        indicator: null
+      },
+      {
         key: 'timeline',
         label: 'Timeline',
         indicator: timelineCount > 0 ? <sup className="ml-1 font-medium">{timelineCount}</sup> : null
@@ -167,6 +173,9 @@ const ResponsePane = ({
       }
       case 'headers': {
         return <ResponseHeaders headers={response.headers} />;
+      }
+      case 'cookies': {
+        return <ResponseCookies key={item.uid} item={item} collection={collection} />;
       }
       case 'timeline': {
         return <Timeline item={item} collection={collection} />;

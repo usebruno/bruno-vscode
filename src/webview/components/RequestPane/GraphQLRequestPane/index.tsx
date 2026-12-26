@@ -19,6 +19,7 @@ import Documentation from 'components/Documentation/index';
 import GraphQLSchemaActions from '../GraphQLSchemaActions/index';
 import HeightBoundContainer from 'ui/HeightBoundContainer';
 import Settings from 'components/RequestPane/Settings';
+import RequestCookies from 'components/RequestPane/RequestCookies';
 import ResponsiveTabs from 'ui/ResponsiveTabs';
 import AuthMode from '../Auth/AuthMode/index';
 import StatusDot from 'components/StatusDot';
@@ -29,6 +30,7 @@ const TAB_CONFIG = [
   { key: 'variables', label: 'Variables' },
   { key: 'headers', label: 'Headers' },
   { key: 'auth', label: 'Auth' },
+  { key: 'cookies', label: 'Cookies' },
   { key: 'vars', label: 'Vars' },
   { key: 'script', label: 'Script' },
   { key: 'assert', label: 'Assert' },
@@ -137,6 +139,8 @@ const GraphQLRequestPane = ({
         return <RequestHeaders item={item} collection={collection} />;
       case 'auth':
         return <Auth item={item} collection={collection} />;
+      case 'cookies':
+        return <RequestCookies key={item.uid} item={item} collection={collection} />;
       case 'vars':
         return <Vars item={item} collection={collection} />;
       case 'assert':

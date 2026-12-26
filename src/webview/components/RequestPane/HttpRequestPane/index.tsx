@@ -13,6 +13,7 @@ import Assertions from 'components/RequestPane/Assertions';
 import Script from 'components/RequestPane/Script';
 import Tests from 'components/RequestPane/Tests';
 import Settings from 'components/RequestPane/Settings';
+import RequestCookies from 'components/RequestPane/RequestCookies';
 import Documentation from 'components/Documentation/index';
 import AppUnsupported from 'components/RequestTabPanel/AppUnsupported';
 import StatusDot from 'components/StatusDot';
@@ -26,6 +27,7 @@ const TAB_CONFIG = [
   { key: 'body', label: 'Body' },
   { key: 'headers', label: 'Headers' },
   { key: 'auth', label: 'Auth' },
+  { key: 'cookies', label: 'Cookies' },
   { key: 'vars', label: 'Vars' },
   { key: 'script', label: 'Script' },
   { key: 'assert', label: 'Assert' },
@@ -40,6 +42,7 @@ const TAB_PANELS: Record<string, React.ComponentType<any>> = {
   body: RequestBody,
   headers: RequestHeaders,
   auth: Auth,
+  cookies: RequestCookies,
   vars: Vars,
   assert: Assertions,
   script: Script,

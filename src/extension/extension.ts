@@ -25,6 +25,7 @@ import registerNetworkIpc from './ipc/network/index';
 import registerWorkspaceIpc from './ipc/workspace';
 import registerSimplePanelIpc from './ipc/simple-panel';
 import { registerCoreHandlers } from './ipc/handlers';
+import { registerCookieHandlers } from './ipc/cookies';
 
 import collectionWatcher, { setMessageSender as setWatcherMessageSender } from './app/collection-watcher';
 import { setMessageSender as setCollectionsMessageSender, setEventEmitter as setCollectionsEventEmitter } from './app/collections';
@@ -63,6 +64,7 @@ function initializeStores(context: vscode.ExtensionContext): void {
 
 function registerIpcHandlers(): void {
   registerCoreHandlers();
+  registerCookieHandlers();
   registerPreferencesIpc();
   registerCollectionIpc(collectionWatcher);
   registerFilesystemIpc();

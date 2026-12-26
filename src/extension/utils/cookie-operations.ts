@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { getPublicSuffix } from 'tough-cookie';
 import type { Cookie } from 'tough-cookie';
+import type { CookieFields, CookieId, UrlCookies } from '@bruno-types';
 
 import { cookiesStore } from '../store/cookies';
 import {
@@ -11,23 +12,7 @@ import {
   modifyCookieForDomain
 } from './cookies';
 
-/** What identifies a cookie in the jar. */
-export interface CookieId {
-  domain: string;
-  path: string;
-  key: string;
-}
-
-export interface CookieFields extends CookieId {
-  value: string;
-  /** ISO 8601, or null for a session cookie. */
-  expires: string | null;
-  secure: boolean;
-  httpOnly: boolean;
-  /** True when the cookie is sent to `domain` only, not to its subdomains. */
-  hostOnly: boolean;
-  sameSite?: 'strict' | 'lax' | 'none';
-}
+export type { CookieFields, CookieId };
 
 // Control characters and `;` would change the meaning of the Cookie header
 const UNSAFE_VALUE = /[\x00-\x1f\x7f;]/;
@@ -36,6 +21,11 @@ const UNSAFE_NAME = /[\x00-\x1f\x7f;=]/;
 /** The host name of what was typed: a domain, `host:port` or a whole URL. */
 const toHostname = (domain: string): string => {
   const input = domain.trim().replace(/^\./, '');
+
+  // An IPv6 address as the jar stores it, without brackets
+  if (isIP(input)) {
+    return input;
+  }
 
   try {
     const { hostname } = new URL(input.includes('://') ? input : `http://${input}`);
@@ -131,6 +121,37 @@ export const listCookies = (): Promise<Array<{ domain: string; cookies: Cookie[]
   return getDomainsWithCookies();
 };
 
+const toFields = (cookie: Cookie): CookieFields => {
+  const { key, value, domain, path, expires, secure, httpOnly, sameSite } = cookie;
+  const { hostOnly } = cookie as Cookie & { hostOnly?: boolean };
+  const isSession = !expires || String(expires) === 'Infinity';
+
+  return {
+    key,
+    value,
+    domain: domain as string,
+    path: path ?? '/',
+    expires: isSession ? null : new Date(expires).toISOString(),
+    secure: Boolean(secure),
+    httpOnly: Boolean(httpOnly),
+    hostOnly: Boolean(hostOnly),
+    ...((sameSite === 'strict' || sameSite === 'lax' || sameSite === 'none') && { sameSite })
+  };
+};
+
+/** The cookies a host can receive, on any path and whether or not they require HTTPS. */
+export const listCookiesForUrl = async (url: string): Promise<UrlCookies> => {
+  const host = toHostname(url);
+  const domains = await listCookies();
+  const cookies = domains
+    .flatMap((entry) => entry.cookies)
+    .map(toFields)
+    .filter(({ domain, hostOnly }) => domain === host || (!hostOnly && host.endsWith(`.${domain}`)))
+    .sort((a, b) => a.key.localeCompare(b.key) || a.path.localeCompare(b.path));
+
+  return { host, cookies };
+};
+
 const findCookie = async ({ domain, path, key }: CookieId): Promise<Cookie | undefined> => {
   const domains = await listCookies();
 
@@ -150,7 +171,7 @@ export const addCookie = async (input: unknown): Promise<void> => {
   cookiesStore.saveCookieJar(true);
 };
 
-/** Changes a cookie's value and attributes. Its name, domain and path stay as they are. */
+/** Changes a cookie's name, value and attributes. Its domain and path stay as they are. */
 export const updateCookie = async (id: CookieId, input: unknown): Promise<void> => {
   const existing = await findCookie(id);
 
@@ -158,9 +179,20 @@ export const updateCookie = async (id: CookieId, input: unknown): Promise<void> 
     throw new Error('This cookie no longer exists');
   }
 
-  const cookie = validateCookie({ ...(input as object), domain: id.domain, path: id.path, key: id.key });
+  const cookie = validateCookie({ ...(input as object), domain: id.domain, path: id.path });
 
-  await modifyCookieForDomain(cookie.domain, existing, cookie);
+  if (cookie.key === id.key) {
+    await modifyCookieForDomain(cookie.domain, existing, cookie);
+  } else {
+    if (await findCookie(cookie)) {
+      throw new Error(`A cookie named "${cookie.key}" already exists for this domain and path`);
+    }
+
+    // The jar identifies a cookie by name, so renaming is adding one and removing the other
+    await addCookieForDomain(cookie.domain, { ...cookie, creation: existing.creation as Date });
+    await deleteCookie(id.domain, id.path, id.key);
+  }
+
   cookiesStore.saveCookieJar(true);
 };
 
