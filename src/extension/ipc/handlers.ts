@@ -11,6 +11,7 @@ type MessageSender = (channel: string, ...args: unknown[]) => void;
 type WebviewSender = (webview: vscode.Webview, channel: string, ...args: unknown[]) => void;
 
 const handlers: Map<string, IpcHandler> = new Map();
+const restrictedChannels: Set<string> = new Set();
 const eventListeners: Map<string, Set<IpcEventListener>> = new Map();
 
 let messageSender: MessageSender | null = null;
@@ -71,6 +72,12 @@ export function registerHandler(channel: string, handler: IpcHandler): void {
   handlers.set(channel, handler);
 }
 
+/** A channel that only the panels which ask for it can invoke. */
+export function registerRestrictedHandler(channel: string, handler: IpcHandler): void {
+  registerHandler(channel, handler);
+  restrictedChannels.add(channel);
+}
+
 export function registerEventListener(channel: string, listener: IpcEventListener): void {
   if (!eventListeners.has(channel)) {
     eventListeners.set(channel, new Set());
@@ -96,7 +103,11 @@ export function emit(channel: string, ...args: unknown[]): void {
   }
 }
 
-export async function handleInvoke(channel: string, args: unknown[]): Promise<unknown> {
+export async function handleInvoke(channel: string, args: unknown[], allowRestricted = false): Promise<unknown> {
+  if (restrictedChannels.has(channel) && !allowRestricted) {
+    throw new Error(`Channel ${channel} is not available in this panel`);
+  }
+
   const handler = handlers.get(channel);
   if (handler) {
     try {
@@ -121,6 +132,7 @@ export function getRegisteredChannels(): string[] {
 
 export function clearHandlers(): void {
   handlers.clear();
+  restrictedChannels.clear();
   eventListeners.clear();
   messageSender = null;
 }

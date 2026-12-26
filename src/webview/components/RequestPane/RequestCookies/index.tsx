@@ -55,12 +55,13 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
     setIsSaving(true);
     try {
       await ipcRenderer.invoke('renderer:add-cookie', cookie);
-      dispatch(cookiesChanged());
       setFields((current) => ({ ...current, key: '', value: '' }));
       setSavedDomain(domain);
     } catch (err) {
       setError((err as Error).message);
     } finally {
+      // Also after an error, as the cookie may have been added without being stored
+      dispatch(cookiesChanged());
       setIsSaving(false);
     }
   };
@@ -103,7 +104,7 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
         </label>
         {textField('Path', 'path')}
         <label className="field">
-          <span>Expires (empty for a session cookie)</span>
+          <span>Expires (empty for no expiry date)</span>
           <input type="datetime-local" readOnly={isSaving} value={fields.expires} onChange={(e) => set('expires', e.target.value)} />
         </label>
         <label className="field">
@@ -139,18 +140,18 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
 
 const RequestCookies = ({ item, collection }: any) => {
   const { url, isResolved } = useRequestCookieUrl(item, collection);
-  const [host, setHost] = useState('');
+  const [lookup, setLookup] = useState({ url: '', host: '' });
+  // The host of an earlier URL is never offered
+  const host = lookup.url === url ? lookup.host : '';
 
   useEffect(() => {
     let isCurrent = true;
-    setHost('');
-
     if (isResolved) {
       ipcRenderer.invoke<string>('renderer:get-cookie-host', url)
         .then((next) => {
           // An answer for a previous URL is ignored
           if (isCurrent) {
-            setHost(next);
+            setLookup({ url, host: next });
           }
         })
         // Without a host the Domain field just starts empty

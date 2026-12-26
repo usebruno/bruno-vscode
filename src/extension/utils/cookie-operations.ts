@@ -164,6 +164,8 @@ const persist = async (): Promise<void> => {
   try {
     await cookiesStore.persist();
   } catch {
+    // Tries again later
+    cookiesStore.saveCookieJar();
     throw new Error('The change applies now, but it could not be saved and may be undone on restart');
   }
 };
@@ -171,6 +173,13 @@ const persist = async (): Promise<void> => {
 export const getCookieHost = (url: string): string => toHostname(url);
 
 const EDITABLE_FIELDS = ['value', 'expires', 'secure', 'httpOnly', 'hostOnly', 'sameSite'] as const;
+
+/** Whether the stored cookie still is what the user saw. */
+const isUnchanged = (stored: Cookie, seen: CookieFields): boolean => {
+  const current = toFields(stored);
+
+  return EDITABLE_FIELDS.every((field) => current[field] === seen[field]);
+};
 
 export const addCookie = async (input: unknown): Promise<void> => {
   const cookie = validateCookie(input);
@@ -195,10 +204,8 @@ export const updateCookie = async (original: CookieFields, input: unknown): Prom
     throw new Error('This cookie no longer exists');
   }
 
-  const current = toFields(existing);
-
   // A response or a script may have replaced it since
-  if (EDITABLE_FIELDS.some((field) => current[field] !== original[field])) {
+  if (!isUnchanged(existing, original)) {
     throw new Error('This cookie changed while you were editing. Cancel and edit it again');
   }
 
@@ -224,8 +231,15 @@ export const updateCookie = async (original: CookieFields, input: unknown): Prom
   await persist();
 };
 
-export const removeCookie = async ({ domain, path, key }: CookieId): Promise<void> => {
-  await deleteCookie(domain, path, key);
+/** `original` is the cookie as it was listed. */
+export const removeCookie = async (original: CookieFields): Promise<void> => {
+  const existing = await findCookie(original);
+
+  if (existing && !isUnchanged(existing, original)) {
+    throw new Error('This cookie changed since it was listed. Check it and delete it again');
+  }
+
+  await deleteCookie(original.domain, original.path, original.key);
   await persist();
 };
 

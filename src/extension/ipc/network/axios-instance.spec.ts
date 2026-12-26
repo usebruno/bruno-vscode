@@ -6,7 +6,7 @@ import type { Readable } from 'stream';
 import type { NetworkLogEntry } from '@bruno-types';
 import { createAxiosInstance } from './axios-instance';
 import { setExtensionContext as setPreferencesContext } from '../../store/preferences';
-import { addCookieToJar, cookieJar, getCookieStringForUrl } from '../../utils/cookies';
+import { addCookieToJar, cookieJar } from '../../utils/cookies';
 
 interface StubResponse {
   status?: number;
@@ -360,23 +360,6 @@ describe('axios-instance cookies', () => {
     const configs = await followRedirectWithCookie();
 
     expect(configs[1].headers['cookie']).toBeUndefined();
-  });
-});
-
-describe('axios-instance cookies from error responses', () => {
-  const requestAnswering = async (status: number) => {
-    cookieJar.removeAllCookies();
-    const stub = createStubAdapter([{ status, statusText: 'Error', headers: { 'set-cookie': 'seen=1; Path=/' } }]);
-
-    await createAxiosInstance({})
-      .request({ url: 'http://api.example.com/fail', method: 'get', adapter: stub })
-      .catch(() => undefined);
-
-    return getCookieStringForUrl('http://api.example.com/fail');
-  };
-
-  it.each([401, 500])('stores the cookies of a %i response', async (status) => {
-    expect(await requestAnswering(status)).toBe('seen=1');
   });
 });
 

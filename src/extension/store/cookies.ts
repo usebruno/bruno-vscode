@@ -188,18 +188,17 @@ class CookiesStore {
 
   /** Writes the jar now and resolves once VS Code has stored it. */
   async persist(): Promise<void> {
-    if (this.saveTimerId) {
-      clearTimeout(this.saveTimerId);
-      this.saveTimerId = null;
-    }
-    this.debounceStart = null;
-
     const serialized = cookieJar.serializeSync() as SerializedCookieJar;
     await this.setCookies(serialized);
   }
 
   saveCookieJar(immediate = false): void {
     if (immediate) {
+      if (this.saveTimerId) {
+        clearTimeout(this.saveTimerId);
+        this.saveTimerId = null;
+      }
+      this.debounceStart = null;
       this.writeCookieJar();
       return;
     }

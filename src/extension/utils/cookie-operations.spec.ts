@@ -111,6 +111,14 @@ describe('cookie operations', () => {
     expect(getCookieStringForUrl('http://example.com/')).toBe('session=from-server');
   });
 
+  it('refuses to delete a cookie that changed since it was listed', async () => {
+    await addCookie(cookie);
+    await updateCookie(cookie, { ...cookie, value: 'from-server' });
+
+    await expect(removeCookie(cookie)).rejects.toThrow('changed since it was listed');
+    expect(getCookieStringForUrl('http://example.com/')).toBe('session=from-server');
+  });
+
   it('reports a change that could not be stored', async () => {
     const { update } = context.globalState;
     context.globalState.update = () => Promise.reject(new Error('disk full'));

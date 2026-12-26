@@ -146,8 +146,8 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
             type="datetime-local"
             readOnly={isSaving}
             className="cell-input"
-            aria-label="Expires (empty for a session cookie)"
-            title="Expires (empty for a session cookie)"
+            aria-label="Expires (empty for no expiry date)"
+            title="Expires (empty for no expiry date)"
             value={fields.expires}
             onChange={(e) => set('expires', e.target.value)}
           />
@@ -187,7 +187,7 @@ const CookieRow = ({ cookie, isEditing, onEdit, onCancel, onSave, onDelete }: Co
       <td title={cookie.value}><div className="clamp">{cookie.value}</div></td>
       <td className="muted">
         <div>{location(cookie)}</div>
-        <div>{cookie.expires ? `Expires ${new Date(cookie.expires).toLocaleString()}` : 'Session'}</div>
+        <div>{cookie.expires ? `Expires ${new Date(cookie.expires).toLocaleString()}` : 'No expiry date'}</div>
         {flags(cookie) && <div>{flags(cookie)}</div>}
       </td>
       <td>

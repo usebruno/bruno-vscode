@@ -19,7 +19,8 @@ const ResponseCookies = ({ item, collection }: any) => {
   const latestLoad = useRef(0);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
+  // Several rows can be open, so opening one never discards another's unsaved input
+  const [editing, setEditing] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     if (!isResolved) {
@@ -48,6 +49,8 @@ const ResponseCookies = ({ item, collection }: any) => {
     load();
   }, [load, item.response, cookiesVersion]);
 
+  const closeRow = (id: string) => setEditing((current) => current.filter((open) => open !== id));
+
   // Adding happens in the request pane
   const openAddForm = () => {
     dispatch(updateRequestPaneTab({ uid: item.uid, requestPaneTab: 'cookies' }));
@@ -63,8 +66,7 @@ const ResponseCookies = ({ item, collection }: any) => {
       setError(`Could not save "${cookie.key}": ${(err as Error).message}`);
       throw err;
     }
-    // Another row may have been opened while this one was saving
-    setEditing((current) => (current === cookieId(cookie) ? null : current));
+    closeRow(cookieId(cookie));
     await load();
   };
 
@@ -83,8 +85,9 @@ const ResponseCookies = ({ item, collection }: any) => {
   }
 
   const query = search.trim().toLowerCase();
-  const cookies = result?.cookies.filter(({ key, domain, path }) =>
-    [key, domain, path].some((text) => text.toLowerCase().includes(query))) ?? [];
+  // A row being edited stays, whatever the search says
+  const cookies = result?.cookies.filter((cookie) => editing.includes(cookieId(cookie))
+    || [cookie.key, cookie.domain, cookie.path].some((text) => text.toLowerCase().includes(query))) ?? [];
 
   return (
     <StyledWrapper className="pb-4 w-full">
@@ -123,10 +126,10 @@ const ResponseCookies = ({ item, collection }: any) => {
                 <CookieRow
                   key={cookieId(cookie)}
                   cookie={cookie}
-                  isEditing={editing === cookieId(cookie)}
-                  onEdit={() => setEditing(cookieId(cookie))}
+                  isEditing={editing.includes(cookieId(cookie))}
+                  onEdit={() => setEditing((current) => [...current, cookieId(cookie)])}
                   onCancel={() => {
-                    setEditing(null);
+                    closeRow(cookieId(cookie));
                     setError('');
                   }}
                   onSave={saveCookie}

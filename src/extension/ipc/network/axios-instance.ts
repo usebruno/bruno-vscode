@@ -253,11 +253,6 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
 
       log('error', 'there was an error executing the request!');
 
-      // Any response can set cookies: redirects, but also 4xx and 5xx
-      if (error.response && originalRequest?.url && shouldStoreCookies()) {
-        saveCookies(originalRequest.url, error.response.headers as Record<string, string | string[]>);
-      }
-
       if (error.response) {
         const httpVersion = getHttpVersion(error.response);
         log('response', `HTTP/${httpVersion || '1.1'} ${error.response.status} ${error.response.statusText}`);
@@ -279,6 +274,10 @@ const createAxiosInstance = (options: AxiosInstanceOptions = {}): AxiosInstance 
 
       if (error.response && redirectResponseCodes.includes(error.response.status)) {
         log('info', `Request completed in ${elapsedMs} ms`);
+
+        if (originalRequest.url && shouldStoreCookies()) {
+          saveCookies(originalRequest.url, error.response.headers as Record<string, string | string[]>);
+        }
 
         if (redirectCount >= requestMaxRedirects) {
           redirectCount = 0;
