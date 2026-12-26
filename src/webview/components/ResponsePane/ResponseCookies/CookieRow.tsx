@@ -109,7 +109,7 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
 
   const checkbox = (label: string, name: 'secure' | 'httpOnly' | 'includeSubdomains') => (
     <label className="flex items-center gap-2 cursor-pointer">
-      <Checkbox checked={fields[name]} disabled={isSaving} onChange={(e: any) => set(name, e.target.checked)} dataTestId={`cookie-edit-${name}`} />
+      <Checkbox checked={fields[name]} disabled={isSaving} onChange={(e: any) => set(name, e.target.checked)} dataTestId={`cookie-edit-${name}-${cookie.domain}${cookie.path}-${cookie.key}`} />
       <span>{label}</span>
     </label>
   );
@@ -151,7 +151,7 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
             value={fields.expires}
             onChange={(e) => set('expires', e.target.value)}
           />
-          <select className="cell-input" disabled={isSaving} aria-label="SameSite" value={fields.sameSite} onChange={(e) => set('sameSite', e.target.value)}>
+          <select className="cell-input" disabled={isSaving} aria-label="SameSite" title="Saved with the cookie. Bruno does not apply it when sending." value={fields.sameSite} onChange={(e) => set('sameSite', e.target.value)}>
             <option value="">SameSite not set</option>
             <option value="strict">SameSite=strict</option>
             <option value="lax">SameSite=lax</option>

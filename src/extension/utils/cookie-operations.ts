@@ -121,17 +121,24 @@ export const listCookies = (): Promise<Array<{ domain: string; cookies: Cookie[]
   return getDomainsWithCookies();
 };
 
+/** The deadline as a date, whether the cookie was set with Expires or with Max-Age. */
+const toExpiry = (cookie: Cookie): string | null => {
+  const time = cookie.expiryTime();
+
+  // Infinity means no deadline, and a date cannot hold more than 8.64e15
+  return time !== undefined && Math.abs(time) <= 8.64e15 ? new Date(time).toISOString() : null;
+};
+
 const toFields = (cookie: Cookie): CookieFields => {
-  const { key, value, domain, path, expires, secure, httpOnly, sameSite } = cookie;
+  const { key, value, domain, path, secure, httpOnly, sameSite } = cookie;
   const { hostOnly } = cookie as Cookie & { hostOnly?: boolean };
-  const isSession = !expires || String(expires) === 'Infinity';
 
   return {
     key,
     value,
     domain: domain as string,
     path: path ?? '/',
-    expires: isSession ? null : new Date(expires).toISOString(),
+    expires: toExpiry(cookie),
     secure: Boolean(secure),
     httpOnly: Boolean(httpOnly),
     hostOnly: Boolean(hostOnly),

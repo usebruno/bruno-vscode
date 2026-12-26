@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
 import Button from 'ui/Button';
 import useRequestCookieUrl from 'hooks/useRequestCookieUrl';
-import { updateRequestPaneTab } from 'providers/ReduxStore/slices/tabs';
 import { ipcRenderer } from 'utils/ipc';
 import type { CookieFields, UrlCookies } from '@bruno-types';
 import CookieRow, { type CookieChanges } from './CookieRow';
@@ -10,9 +8,7 @@ import StyledWrapper from './StyledWrapper';
 
 const cookieId = ({ domain, path, key }: CookieFields): string => JSON.stringify([domain, path, key]);
 
-const ResponseCookies = ({ item, collection }: any) => {
-  const dispatch = useDispatch();
-  const cookiesVersion = useSelector((state) => state.app.cookiesVersion);
+const ResponseCookies = ({ item, collection, onAddCookie }: any) => {
   const { url, isResolved } = useRequestCookieUrl(item, collection);
 
   const [loaded, setLoaded] = useState<(UrlCookies & { url: string }) | null>(null);
@@ -32,6 +28,9 @@ const ResponseCookies = ({ item, collection }: any) => {
       const next = await ipcRenderer.invoke<UrlCookies>('renderer:list-cookies-for-url', url);
       if (request === latestLoad.current) {
         setLoaded({ ...next, url });
+        // Forgets open rows of cookies that are gone, such as after a rename
+        const listed = new Set(next.cookies.map(cookieId));
+        setEditing((current) => current.filter((id) => listed.has(id)));
         setError('');
       }
     } catch (err) {
@@ -44,17 +43,19 @@ const ResponseCookies = ({ item, collection }: any) => {
   // Never shows the cookies of a previous URL while the new ones load
   const result = loaded?.url === url ? loaded : null;
 
-  // Also reloads after each response, which may have set cookies, and after an edit
+  // Also reloads after each response, which may have set cookies
   useEffect(() => {
     load();
-  }, [load, item.response, cookiesVersion]);
+  }, [load, item.response]);
+
+  // Always the latest, so a slow save never reloads a URL the request has left
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  // Sent by the extension after any add, edit or delete
+  useEffect(() => ipcRenderer.on('main:cookies-changed', () => loadRef.current()), []);
 
   const closeRow = (id: string) => setEditing((current) => current.filter((open) => open !== id));
-
-  // Adding happens in the request pane
-  const openAddForm = () => {
-    dispatch(updateRequestPaneTab({ uid: item.uid, requestPaneTab: 'cookies' }));
-  };
 
   // The error is shown here, as the row may already be gone when a blur save fails
   const saveCookie = async (cookie: CookieFields, changes: CookieChanges) => {
@@ -62,20 +63,18 @@ const ResponseCookies = ({ item, collection }: any) => {
       await ipcRenderer.invoke('renderer:update-cookie', cookie, { ...cookie, ...changes });
     } catch (err) {
       // Shows what the jar holds now, then why the save failed
-      await load();
+      await loadRef.current();
       setError(`Could not save "${cookie.key}": ${(err as Error).message}`);
       throw err;
     }
     closeRow(cookieId(cookie));
-    await load();
   };
 
   const deleteCookie = async (cookie: CookieFields) => {
     try {
       await ipcRenderer.invoke('renderer:delete-cookie', cookie);
-      await load();
     } catch (err) {
-      await load();
+      await loadRef.current();
       setError((err as Error).message);
     }
   };
@@ -101,7 +100,7 @@ const ResponseCookies = ({ item, collection }: any) => {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button size="sm" onClick={openAddForm}>Add Cookie</Button>
+        <Button size="sm" onClick={onAddCookie}>Add Cookie</Button>
       </div>
 
       {error && <div className="error-message mb-2" role="alert">{error}</div>}

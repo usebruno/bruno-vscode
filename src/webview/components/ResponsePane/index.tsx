@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import find from 'lodash/find';
 import { useDispatch, useSelector } from 'react-redux';
-import { updateResponsePaneTab, updateResponseFormat, updateResponseViewTab } from 'providers/ReduxStore/slices/tabs';
+import { updateRequestPaneTab, updateResponsePaneTab, updateResponseFormat, updateResponseViewTab } from 'providers/ReduxStore/slices/tabs';
 import QueryResult from './QueryResult';
 import Overlay from './Overlay';
 import Placeholder from './Placeholder';
@@ -175,7 +175,14 @@ const ResponsePane = ({
         return <ResponseHeaders headers={response.headers} />;
       }
       case 'cookies': {
-        return <ResponseCookies key={item.uid} item={item} collection={collection} />;
+        return (
+          <ResponseCookies
+            key={item.uid}
+            item={item}
+            collection={collection}
+            onAddCookie={() => dispatch(updateRequestPaneTab({ uid: item.uid, requestPaneTab: 'cookies' }))}
+          />
+        );
       }
       case 'timeline': {
         return <Timeline item={item} collection={collection} />;

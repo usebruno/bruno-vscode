@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useDispatch } from 'react-redux';
 import Button from 'ui/Button';
 import Checkbox from 'components/Checkbox';
 import useRequestCookieUrl from 'hooks/useRequestCookieUrl';
-import { cookiesChanged } from 'providers/ReduxStore/slices/app';
 import { ipcRenderer } from 'utils/ipc';
 import StyledWrapper from './StyledWrapper';
 
@@ -13,7 +11,6 @@ interface CookieFormProps {
 }
 
 const CookieForm = ({ item, host }: CookieFormProps) => {
-  const dispatch = useDispatch();
   const [fields, setFields] = useState({
     key: '',
     value: '',
@@ -60,8 +57,6 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      // Also after an error, as the cookie may have been added without being stored
-      dispatch(cookiesChanged());
       setIsSaving(false);
     }
   };
@@ -115,6 +110,7 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
             <option value="lax">Lax</option>
             <option value="none">None</option>
           </select>
+          <span>Saved with the cookie. Bruno does not apply it when sending.</span>
         </label>
         <div className="flex flex-wrap gap-4">
           {checkbox('Secure', 'secure')}

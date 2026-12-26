@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addCookie, clearDomainCookies, listCookies, listCookiesForUrl, removeCookie, updateCookie } from './cookie-operations';
-import { cookieJar, getCookieStringForUrl } from './cookies';
+import { addCookieToJar, cookieJar, getCookieStringForUrl } from './cookies';
 import { setExtensionContext } from '../store/cookies';
 
 const state: Record<string, unknown> = {};
@@ -117,6 +117,20 @@ describe('cookie operations', () => {
 
     await expect(removeCookie(cookie)).rejects.toThrow('changed since it was listed');
     expect(getCookieStringForUrl('http://example.com/')).toBe('session=from-server');
+  });
+
+  it('keeps a Max-Age deadline through an edit', async () => {
+    addCookieToJar('session=abc; Path=/; Max-Age=3600', 'https://example.com/');
+
+    const [listed] = (await listCookiesForUrl('https://example.com/')).cookies;
+
+    expect(listed!.expires).not.toBeNull();
+
+    await updateCookie(listed!, { ...listed, value: 'new' });
+
+    const [updated] = (await listCookiesForUrl('https://example.com/')).cookies;
+
+    expect(updated).toMatchObject({ value: 'new', expires: listed!.expires });
   });
 
   it('reports a change that could not be stored', async () => {

@@ -102,8 +102,6 @@ interface AppState {
   preferences: Preferences;
   generateCode: GenerateCodeSettings;
   cookies: Cookie[];
-  /** Bumped after a cookie is saved, so open cookie lists reload */
-  cookiesVersion: number;
   taskQueue: Task[];
   systemProxyEnvVariables: Record<string, string>;
   clipboard: ClipboardState;
@@ -152,7 +150,6 @@ const initialState: AppState = {
     shouldInterpolate: true
   },
   cookies: [],
-  cookiesVersion: 0,
   taskQueue: [],
   systemProxyEnvVariables: {},
   clipboard: {
@@ -179,9 +176,6 @@ export const appSlice = createSlice({
     },
     updateCookies: (state: AppState, action: PayloadAction<Cookie[]>) => {
       state.cookies = action.payload;
-    },
-    cookiesChanged: (state: AppState) => {
-      state.cookiesVersion += 1;
     },
     insertTaskIntoQueue: (state: AppState, action: PayloadAction<Task>) => {
       state.taskQueue.push(action.payload);
@@ -233,7 +227,6 @@ export const {
   refreshScreenWidth,
   updatePreferences,
   updateCookies,
-  cookiesChanged,
   insertTaskIntoQueue,
   removeTaskFromQueue,
   removeAllTasksFromQueue,
