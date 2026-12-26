@@ -6,7 +6,8 @@ import { CollectionWatcher, setMessageSender } from './collection-watcher';
 import { registerDocument, unregisterDocument } from '../editors/dirty-state-manager';
 import collectionsReducer, {
   collectionAddFileEvent,
-  collectionChangeFileEvent
+  collectionChangeFileEvent,
+  collectionUnlinkFileEvent
 } from 'providers/ReduxStore/slices/collections';
 
 type Listener = (uri: { fsPath: string }) => Promise<void>;
@@ -77,9 +78,9 @@ const createCollection = ({ openInEditor }: { openInEditor: boolean }): void => 
 
 // Replaces the request file the way an atomic save does (new content renamed over the old file),
 // then fires the create event VS Code reports for it.
-const replaceRequestFile = async (marker: string): Promise<void> => {
+const replaceRequestFile = async (content: string): Promise<void> => {
   const tempPath = `${requestPath}.tmp`;
-  fs.writeFileSync(tempPath, request(marker));
+  fs.writeFileSync(tempPath, content);
   fs.renameSync(tempPath, requestPath);
   await createListeners.get('**/*.bru')!({ fsPath: requestPath });
 };
@@ -102,6 +103,9 @@ const applyTreeUpdates = (calls: unknown[][]): CollectionsState => {
       }
       if (type === 'change') {
         return collectionsReducer(state, collectionChangeFileEvent(payload as never));
+      }
+      if (type === 'unlink') {
+        return collectionsReducer(state, collectionUnlinkFileEvent(payload as never));
       }
       return state;
     }, initialState);
@@ -131,9 +135,23 @@ describe('CollectionWatcher create events for request files', () => {
     watcher.setupWatchersOnly(collectionPath, COLLECTION_UID);
     expect(postResponseScript(sent.mock.calls)).toContain("console.log('v1')");
 
-    await replaceRequestFile('v2');
+    await replaceRequestFile(request('v2'));
 
     expect(postResponseScript(sent.mock.calls)).toContain("console.log('v2')");
+  });
+
+  test('keep a request open in an editor when its file is replaced by an empty one', async () => {
+    createCollection({ openInEditor: true });
+    const sent = vi.fn();
+    setMessageSender(sent);
+    const watcher = new CollectionWatcher();
+    await watcher.loadSingleRequest(requestPath, COLLECTION_UID, collectionPath, sent);
+    watcher.setupWatchersOnly(collectionPath, COLLECTION_UID);
+
+    await replaceRequestFile('');
+
+    // An unlink would remove the item, and its draft with it.
+    expect(postResponseScript(sent.mock.calls)).toContain("console.log('v1')");
   });
 
   test('send only the metadata when the replaced file is not open', async () => {
@@ -142,7 +160,7 @@ describe('CollectionWatcher create events for request files', () => {
     setMessageSender(sent);
     new CollectionWatcher().setupWatchersOnly(collectionPath, COLLECTION_UID);
 
-    await replaceRequestFile('v2');
+    await replaceRequestFile(request('v2'));
 
     expect(sent.mock.calls).toEqual([metadataOnlyAdd]);
   });
