@@ -5,7 +5,7 @@ import { setExtensionContext } from '../store/cookies';
 
 const state: Record<string, unknown> = {};
 
-setExtensionContext({
+const context = {
   globalState: {
     get: <T>(key: string, defaultValue?: T) => (key in state ? (state[key] as T) : defaultValue),
     update: (key: string, value: unknown) => {
@@ -14,7 +14,9 @@ setExtensionContext({
       return Promise.resolve();
     }
   }
-} as never);
+};
+
+setExtensionContext(context as never);
 
 const cookie = {
   key: 'session',
@@ -99,6 +101,23 @@ describe('cookie operations', () => {
     const { cookies } = await listCookiesForUrl('http://example.com/');
 
     expect(cookies.map(({ key, value }) => `${key}=${value}`)).toEqual(['session=abc', 'theme=dark']);
+  });
+
+  it('refuses to overwrite a cookie that changed since it was opened', async () => {
+    await addCookie(cookie);
+    await updateCookie(cookie, { ...cookie, value: 'from-server' });
+
+    await expect(updateCookie(cookie, { ...cookie, value: 'stale' })).rejects.toThrow('changed while you were editing');
+    expect(getCookieStringForUrl('http://example.com/')).toBe('session=from-server');
+  });
+
+  it('reports a change that could not be stored', async () => {
+    const { update } = context.globalState;
+    context.globalState.update = () => Promise.reject(new Error('disk full'));
+
+    await expect(addCookie(cookie)).rejects.toThrow('could not be saved');
+
+    context.globalState.update = update;
   });
 
   it('removes one cookie, then clears the domain', async () => {

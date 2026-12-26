@@ -13,7 +13,7 @@ interface CookieRowProps {
   isEditing: boolean;
   onEdit: () => void;
   onCancel: () => void;
-  onSave: (changes: CookieChanges) => Promise<void>;
+  onSave: (original: CookieFields, changes: CookieChanges) => Promise<void>;
   onDelete: () => void;
 }
 
@@ -25,6 +25,9 @@ const flags = ({ secure, httpOnly, sameSite }: CookieFields): string =>
   [secure && 'Secure', httpOnly && 'HttpOnly', sameSite && `SameSite=${sameSite}`].filter(Boolean).join(' · ');
 
 const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' | 'onCancel' | 'onSave'>) => {
+  // As it was when editing began, even if the list reloads meanwhile
+  const [original] = useState(cookie);
+  const [isSaving, setIsSaving] = useState(false);
   const [initial] = useState(() => ({
     key: cookie.key,
     value: cookie.value,
@@ -43,6 +46,9 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
   };
 
   const cancel = () => {
+    if (isSaving) {
+      return;
+    }
     isClosing.current = true;
     onCancel();
   };
@@ -60,8 +66,9 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
 
     const { key, value, expires, sameSite, secure, httpOnly, includeSubdomains } = fields;
     isClosing.current = true;
+    setIsSaving(true);
     try {
-      await onSave({
+      await onSave(original, {
         key,
         value,
         secure,
@@ -69,7 +76,7 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
         hostOnly: !includeSubdomains,
         // The input drops seconds, so an untouched date is sent back as it was
         expires: expires === initial.expires
-          ? cookie.expires
+          ? original.expires
           : expires ? new Date(expires).toISOString() : null,
         // An empty string clears it
         sameSite: (sameSite || undefined) as CookieFields['sameSite']
@@ -77,6 +84,7 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
     } catch {
       // The list shows why. The row stays open to fix it.
       isClosing.current = false;
+      setIsSaving(false);
     }
   };
 
@@ -101,7 +109,7 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
 
   const checkbox = (label: string, name: 'secure' | 'httpOnly' | 'includeSubdomains') => (
     <label className="flex items-center gap-2 cursor-pointer">
-      <Checkbox checked={fields[name]} onChange={(e: any) => set(name, e.target.checked)} dataTestId={`cookie-edit-${name}`} />
+      <Checkbox checked={fields[name]} disabled={isSaving} onChange={(e: any) => set(name, e.target.checked)} dataTestId={`cookie-edit-${name}`} />
       <span>{label}</span>
     </label>
   );
@@ -113,6 +121,7 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
           type="text"
           className="cell-input"
           aria-label="Name"
+          readOnly={isSaving}
           spellCheck={false}
           value={fields.key}
           onChange={(e) => set('key', e.target.value)}
@@ -123,6 +132,7 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
           type="text"
           className="cell-input"
           aria-label="Value"
+          readOnly={isSaving}
           spellCheck={false}
           autoFocus
           value={fields.value}
@@ -134,13 +144,14 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
           <div className="muted">{location(cookie)}</div>
           <input
             type="datetime-local"
+            readOnly={isSaving}
             className="cell-input"
             aria-label="Expires (empty for a session cookie)"
             title="Expires (empty for a session cookie)"
             value={fields.expires}
             onChange={(e) => set('expires', e.target.value)}
           />
-          <select className="cell-input" aria-label="SameSite" value={fields.sameSite} onChange={(e) => set('sameSite', e.target.value)}>
+          <select className="cell-input" disabled={isSaving} aria-label="SameSite" value={fields.sameSite} onChange={(e) => set('sameSite', e.target.value)}>
             <option value="">SameSite not set</option>
             <option value="strict">SameSite=strict</option>
             <option value="lax">SameSite=lax</option>
@@ -153,10 +164,10 @@ const EditingRow = ({ cookie, onCancel, onSave }: Pick<CookieRowProps, 'cookie' 
       </td>
       <td>
         <div className="flex justify-center gap-1">
-          <ActionIcon size="sm" label="Save" onClick={save}>
+          <ActionIcon size="sm" label="Save" disabled={isSaving} onClick={save}>
             <IconCheck size={14} strokeWidth={1.5} />
           </ActionIcon>
-          <ActionIcon size="sm" label="Cancel" onClick={cancel}>
+          <ActionIcon size="sm" label="Cancel" disabled={isSaving} onClick={cancel}>
             <IconX size={14} strokeWidth={1.5} />
           </ActionIcon>
         </div>

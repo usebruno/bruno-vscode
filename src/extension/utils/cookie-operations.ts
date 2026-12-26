@@ -160,6 +160,18 @@ const findCookie = async ({ domain, path, key }: CookieId): Promise<Cookie | und
     .find((cookie) => cookie.domain === domain && cookie.path === path && cookie.key === key);
 };
 
+const persist = async (): Promise<void> => {
+  try {
+    await cookiesStore.persist();
+  } catch {
+    throw new Error('The change applies now, but it could not be saved and may be undone on restart');
+  }
+};
+
+export const getCookieHost = (url: string): string => toHostname(url);
+
+const EDITABLE_FIELDS = ['value', 'expires', 'secure', 'httpOnly', 'hostOnly', 'sameSite'] as const;
+
 export const addCookie = async (input: unknown): Promise<void> => {
   const cookie = validateCookie(input);
 
@@ -168,15 +180,26 @@ export const addCookie = async (input: unknown): Promise<void> => {
   }
 
   await addCookieForDomain(cookie.domain, cookie);
-  cookiesStore.saveCookieJar(true);
+  await persist();
 };
 
-/** Changes a cookie's name, value and attributes. Its domain and path stay as they are. */
-export const updateCookie = async (id: CookieId, input: unknown): Promise<void> => {
+/** Changes a cookie's name, value and attributes. Its domain and path stay as they are.
+ *
+ * `original` is the cookie as the user saw it when editing began.
+ */
+export const updateCookie = async (original: CookieFields, input: unknown): Promise<void> => {
+  const id: CookieId = original;
   const existing = await findCookie(id);
 
   if (!existing) {
     throw new Error('This cookie no longer exists');
+  }
+
+  const current = toFields(existing);
+
+  // A response or a script may have replaced it since
+  if (EDITABLE_FIELDS.some((field) => current[field] !== original[field])) {
+    throw new Error('This cookie changed while you were editing. Cancel and edit it again');
   }
 
   const cookie = validateCookie({ ...(input as object), domain: id.domain, path: id.path });
@@ -190,18 +213,23 @@ export const updateCookie = async (id: CookieId, input: unknown): Promise<void> 
 
     // The jar identifies a cookie by name, so renaming is adding one and removing the other
     await addCookieForDomain(cookie.domain, { ...cookie, creation: existing.creation as Date });
-    await deleteCookie(id.domain, id.path, id.key);
+    try {
+      await deleteCookie(id.domain, id.path, id.key);
+    } catch (err) {
+      await deleteCookie(cookie.domain, cookie.path, cookie.key);
+      throw err;
+    }
   }
 
-  cookiesStore.saveCookieJar(true);
+  await persist();
 };
 
 export const removeCookie = async ({ domain, path, key }: CookieId): Promise<void> => {
   await deleteCookie(domain, path, key);
-  cookiesStore.saveCookieJar(true);
+  await persist();
 };
 
 export const clearDomainCookies = async (domain: string): Promise<void> => {
   await deleteCookiesForDomain(domain);
-  cookiesStore.saveCookieJar(true);
+  await persist();
 };

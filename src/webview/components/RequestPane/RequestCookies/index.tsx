@@ -5,7 +5,6 @@ import Checkbox from 'components/Checkbox';
 import useRequestCookieUrl from 'hooks/useRequestCookieUrl';
 import { cookiesChanged } from 'providers/ReduxStore/slices/app';
 import { ipcRenderer } from 'utils/ipc';
-import type { UrlCookies } from '@bruno-types';
 import StyledWrapper from './StyledWrapper';
 
 interface CookieFormProps {
@@ -29,6 +28,7 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
   });
   const [error, setError] = useState('');
   const [savedDomain, setSavedDomain] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const domain = fields.domain ?? host;
 
   const set = (name: keyof typeof fields, value: string | boolean) => {
@@ -39,6 +39,9 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (isSaving) {
+      return;
+    }
 
     const { includeSubdomains, sameSite, expires, ...rest } = fields;
     const cookie = {
@@ -49,6 +52,7 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
       ...(sameSite && { sameSite })
     };
 
+    setIsSaving(true);
     try {
       await ipcRenderer.invoke('renderer:add-cookie', cookie);
       dispatch(cookiesChanged());
@@ -56,6 +60,8 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
       setSavedDomain(domain);
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -65,6 +71,7 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
       <input
         type="text"
         value={fields[name]}
+        readOnly={isSaving}
         spellCheck={false}
         onChange={(e) => set(name, e.target.value)}
       />
@@ -73,7 +80,7 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
 
   const checkbox = (label: string, name: 'secure' | 'httpOnly' | 'includeSubdomains') => (
     <label className="flex items-center gap-2 cursor-pointer">
-      <Checkbox checked={fields[name]} onChange={(e: any) => set(name, e.target.checked)} dataTestId={`cookie-${name}`} />
+      <Checkbox checked={fields[name]} disabled={isSaving} onChange={(e: any) => set(name, e.target.checked)} dataTestId={`cookie-${name}`} />
       <span>{label}</span>
     </label>
   );
@@ -89,6 +96,7 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
           <input
             type="text"
             value={domain}
+            readOnly={isSaving}
             spellCheck={false}
             onChange={(e) => set('domain', e.target.value)}
           />
@@ -96,11 +104,11 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
         {textField('Path', 'path')}
         <label className="field">
           <span>Expires (empty for a session cookie)</span>
-          <input type="datetime-local" value={fields.expires} onChange={(e) => set('expires', e.target.value)} />
+          <input type="datetime-local" readOnly={isSaving} value={fields.expires} onChange={(e) => set('expires', e.target.value)} />
         </label>
         <label className="field">
           <span>SameSite</span>
-          <select value={fields.sameSite} onChange={(e) => set('sameSite', e.target.value)}>
+          <select disabled={isSaving} value={fields.sameSite} onChange={(e) => set('sameSite', e.target.value)}>
             <option value="">Not set</option>
             <option value="strict">Strict</option>
             <option value="lax">Lax</option>
@@ -122,7 +130,7 @@ const CookieForm = ({ item, host }: CookieFormProps) => {
         )}
 
         <div className="flex gap-2">
-          <Button size="sm" type="submit">Add Cookie</Button>
+          <Button size="sm" type="submit" disabled={isSaving}>Add Cookie</Button>
         </div>
       </form>
     </StyledWrapper>
@@ -134,14 +142,24 @@ const RequestCookies = ({ item, collection }: any) => {
   const [host, setHost] = useState('');
 
   useEffect(() => {
+    let isCurrent = true;
     setHost('');
-    if (!isResolved) {
-      return;
+
+    if (isResolved) {
+      ipcRenderer.invoke<string>('renderer:get-cookie-host', url)
+        .then((next) => {
+          // An answer for a previous URL is ignored
+          if (isCurrent) {
+            setHost(next);
+          }
+        })
+        // Without a host the Domain field just starts empty
+        .catch(() => {});
     }
-    // Without a host the Domain field just starts empty
-    ipcRenderer.invoke<UrlCookies>('renderer:list-cookies-for-url', url)
-      .then((result) => setHost(result.host))
-      .catch(() => {});
+
+    return () => {
+      isCurrent = false;
+    };
   }, [url, isResolved]);
 
   return <CookieForm key={item.uid} item={item} host={host} />;

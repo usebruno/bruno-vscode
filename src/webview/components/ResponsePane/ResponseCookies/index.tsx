@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import Button from 'ui/Button';
 import useRequestCookieUrl from 'hooks/useRequestCookieUrl';
@@ -15,7 +15,8 @@ const ResponseCookies = ({ item, collection }: any) => {
   const cookiesVersion = useSelector((state) => state.app.cookiesVersion);
   const { url, isResolved } = useRequestCookieUrl(item, collection);
 
-  const [result, setResult] = useState<UrlCookies | null>(null);
+  const [loaded, setLoaded] = useState<(UrlCookies & { url: string }) | null>(null);
+  const latestLoad = useRef(0);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -24,13 +25,23 @@ const ResponseCookies = ({ item, collection }: any) => {
     if (!isResolved) {
       return;
     }
+    // Only the newest lookup may update the list, as an older one can answer last
+    const request = ++latestLoad.current;
     try {
-      setResult(await ipcRenderer.invoke<UrlCookies>('renderer:list-cookies-for-url', url));
-      setError('');
+      const next = await ipcRenderer.invoke<UrlCookies>('renderer:list-cookies-for-url', url);
+      if (request === latestLoad.current) {
+        setLoaded({ ...next, url });
+        setError('');
+      }
     } catch (err) {
-      setError((err as Error).message);
+      if (request === latestLoad.current) {
+        setError((err as Error).message);
+      }
     }
   }, [url, isResolved]);
+
+  // Never shows the cookies of a previous URL while the new ones load
+  const result = loaded?.url === url ? loaded : null;
 
   // Also reloads after each response, which may have set cookies, and after an edit
   useEffect(() => {
@@ -47,6 +58,8 @@ const ResponseCookies = ({ item, collection }: any) => {
     try {
       await ipcRenderer.invoke('renderer:update-cookie', cookie, { ...cookie, ...changes });
     } catch (err) {
+      // Shows what the jar holds now, then why the save failed
+      await load();
       setError(`Could not save "${cookie.key}": ${(err as Error).message}`);
       throw err;
     }
@@ -60,6 +73,7 @@ const ResponseCookies = ({ item, collection }: any) => {
       await ipcRenderer.invoke('renderer:delete-cookie', cookie);
       await load();
     } catch (err) {
+      await load();
       setError((err as Error).message);
     }
   };
@@ -115,7 +129,7 @@ const ResponseCookies = ({ item, collection }: any) => {
                     setEditing(null);
                     setError('');
                   }}
-                  onSave={(changes) => saveCookie(cookie, changes)}
+                  onSave={saveCookie}
                   onDelete={() => deleteCookie(cookie)}
                 />
               ))}
