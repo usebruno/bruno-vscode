@@ -21,7 +21,9 @@ import {
   updateHeaders,
   updateVars
 } from '../utils/page/actions';
+import { sendRequestAndVerify } from '../utils/page/assertions';
 import { buildCommonLocators } from '../utils/page/locators';
+import { TEST_SERVER_LOCAL_URL } from '../utils/urls';
 import { parseCollection } from '@usebruno/filestore';
 
 const COLLECTION = 'collection-1';
@@ -45,7 +47,7 @@ const updatedSettings = {
   headers: { 'x-lifecycle': 'header-updated' },
 };
 
-test('Collection lifecycle: settings, vars, headers, run request, clone, delete, move, run collection, export', async ({ page, tmpDir }) => {
+test('Collection lifecycle: settings, vars, headers, run request, PDF preview, clone, delete, move, run collection, export', async ({ page, tmpDir }) => {
   const { sidebar, ctx } = await createSetup({
     collections: [
       {
@@ -71,6 +73,12 @@ test('Collection lifecycle: settings, vars, headers, run request, clone, delete,
             payload: GRAPHQL_QUERY,
             run: true,
             env: 'prod',
+          },
+          {
+            name: 'get-pdf',
+            url: `${TEST_SERVER_LOCAL_URL}/pdf`,
+            type: 'HTTP',
+            method: 'GET',
           }
         ],
       }
@@ -88,9 +96,15 @@ test('Collection lifecycle: settings, vars, headers, run request, clone, delete,
   }, page, tmpDir)
 
   // What should be left after the clone, delete and move below.
-  const remainingPaths = ['folder-1/request-1', 'request-1 copy', 'graphql-1'];
+  const remainingPaths = ['folder-1/request-1', 'request-1 copy', 'graphql-1', 'get-pdf'];
 
   const sidebarElements = buildCommonLocators(sidebar).sidebar;
+
+  await test.step("Verify a PDF response renders in the preview", async () => {
+    // The page's text comes from pdf.js, so it shows only once the document was parsed and rendered.
+    await sendRequestAndVerify(page, 'get-pdf', 200);
+    await expect(editorLocators(page).response.previewContainer()).toContainText('Hello from a PDF');
+  });
 
   await test.step('Clone request-1', async () => {
     await cloneRequest(sidebar, COLLECTION, 'request-1')
