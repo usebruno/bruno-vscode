@@ -5,7 +5,7 @@ import AdmZip from 'adm-zip';
 import { expect, type Page, type Frame, type FrameLocator, type Locator, type TestType, type PlaywrightTestOptions, type PlaywrightTestArgs, type PlaywrightWorkerArgs, type PlaywrightWorkerOptions } from '@playwright/test';
 import { buildCommonLocators } from './locators';
 import { activeEditor, getWebviewFrame, getWebviewByTitle, mockBrowseFiles } from './webviews';
-import type { FileFormat, ImportReview, NewRequestOptions, RequestKind, SaveRequestOptions, Sidebar, TransientRequestKind } from './sidebar';
+import type { FileFormat, ImportReview, NewRequestOptions, RemoveAnswer, RequestKind, SaveRequestOptions, Sidebar, TransientRequestKind } from './sidebar';
 import { openBrunoSidebar } from './sidebar';
 import { GRPC_SERVER_URL } from '../urls';
 import type { Context } from '../../context';
@@ -192,9 +192,9 @@ export async function openCollectionSettings(sidebar: Sidebar, collectionName: s
   return sidebar.openCollectionSettings(collectionName);
 }
 
-/** Remove an opened collection from the sidebar and wait for its row to go. */
-export async function removeCollection(sidebar: Sidebar, collectionName: string): Promise<void> {
-  await sidebar.removeCollection(collectionName);
+/** Remove an opened collection from the sidebar and wait for its row to go, or back out of it with `Cancel`. */
+export async function removeCollection(sidebar: Sidebar, collectionName: string, answer?: RemoveAnswer): Promise<void> {
+  await sidebar.removeCollection(collectionName, answer);
 }
 
 /** Rename a collection from its menu; the row with the new name is there when this resolves. */

@@ -409,7 +409,7 @@ export function registerSidebarCommands(
   });
 
   register('bruno.sidebar.closeCollection', async (item) => {
-    await handleCloseCollection(item, getTarget, openedCollections);
+    await handleCloseCollection(item, getTarget, openedCollections, setCopy, getCopy);
   });
 
   register('bruno.sidebar.newRequest', async (item) => {
@@ -1092,16 +1092,53 @@ async function handleOpenCollection(
   }
 }
 
-async function handleCloseCollection(item: Entity | undefined, getTarget: GetTargetFn, openedCollections: OpenedCollections): Promise<void> {
+/** Take an opened collection out of Bruno, and move its folder to the trash when the user asks for that. */
+async function handleCloseCollection(
+  item: Entity | undefined,
+  getTarget: GetTargetFn,
+  openedCollections: OpenedCollections,
+  setCopy: SetCopyFn,
+  getCopy: GetCopyFn
+): Promise<void> {
   const entity = getTarget(item, 'collection');
   // Workspace collections come from the folders VS Code has open; closing those is the Explorer's job.
   if (!entity || entity.collection.source !== 'opened') {
     return;
   }
 
-  // Only the collection's Bruno editors close.
+  const REMOVE = 'Remove from Bruno';
+  const TRASH = 'Move to Trash';
+  // A folder that cannot be read right now cannot be deleted either.
+  const canDelete = entity.collection.available;
+  const answer = await vscode.window.showWarningMessage(
+    `Remove "${entity.label}"?`,
+    {
+      modal: true,
+      detail: canDelete
+        ? `"${REMOVE}" keeps the files on disk. "${TRASH}" moves the folder and everything inside it to the trash:\n${entity.uri.fsPath}`
+        : 'The files on disk are kept.'
+    },
+    ...(canDelete ? [REMOVE, TRASH] : [REMOVE])
+  );
+
+  // The collection can have been removed from another window while the question was open.
+  if (!answer || !openedCollections.has(entity.uri)) {
+    return;
+  }
+
+  // Only the collection's Bruno editors close, unless its files go too.
   if (!(await closeBrunoEditorsUnder(entity.uri))) {
     return;
+  }
+
+  if (answer === TRASH) {
+    await closeTabsUnder(entity.uri);
+
+    if (!(await moveToTrash(entity.uri, entity.label))) {
+      return;
+    }
+
+    await forgetCopiedUnder(entity.uri, setCopy, getCopy);
   }
 
   await openedCollections.remove(entity.uri);
@@ -1605,9 +1642,13 @@ async function handleDelete(item: Entity | undefined, getTarget: GetTargetFn, se
     return;
   }
 
-  // Make sure anything deleted isn't persisted as being copied
+  await forgetCopiedUnder(entity.uri, setCopy, getCopy);
+}
+
+/** Make sure anything deleted isn't persisted as being copied. */
+async function forgetCopiedUnder(uri: vscode.Uri, setCopy: SetCopyFn, getCopy: GetCopyFn): Promise<void> {
   const copied = getCopy();
-  if (copied && (copied.uri.toString() === entity.uri.toString() || isInside(copied.uri, entity.uri))) {
+  if (copied && (copied.uri.toString() === uri.toString() || isInside(copied.uri, uri))) {
     setCopy(undefined);
     await vscode.commands.executeCommand('setContext', HAS_COPIED_ITEM_KEY, false);
   }
