@@ -17,19 +17,26 @@ export interface OpenBrunoEditor {
   isActive: boolean;
 }
 
-/** Close editors showing `uri` or anything under it, before it is deleted or moved. */
-export async function closeTabsUnder(uri: vscode.Uri): Promise<void> {
+/**
+ * Close editors showing `uri` or anything under it, before it is deleted or moved.
+ * Resolves false at the first one that stays open, because the user cancelled its save prompt.
+ */
+export async function closeTabsUnder(uri: vscode.Uri): Promise<boolean> {
   for (const group of vscode.window.tabGroups.all) {
     for (const tab of group.tabs) {
       const input = tab.input;
       if (input && typeof input === 'object' && 'uri' in input) {
         const tabUri = (input as { uri: vscode.Uri }).uri;
         if (tabUri.toString() === uri.toString() || isInside(tabUri, uri)) {
-          await vscode.window.tabGroups.close(tab);
+          if (!(await vscode.window.tabGroups.close(tab))) {
+            return false;
+          }
         }
       }
     }
   }
+
+  return true;
 }
 
 /**

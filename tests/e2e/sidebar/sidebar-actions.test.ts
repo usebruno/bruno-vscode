@@ -27,6 +27,7 @@ import {
   newTransientRequest,
   openBrunoSidebar,
   openCollectionFromDisk,
+  openFile,
   openRequestEditor,
   openRequestTab,
   pasteIntoCollection,
@@ -518,9 +519,27 @@ async function verifyCollectionFunctionalities(page: Page, setup: Setup) {
         await expect(cloneRow).toBeHidden();
         expect(fs.existsSync(cloneDir)).toBe(true);
 
-        await openCollectionFromDisk(sidebar, `${ctx.getCollection(name).location}/${cloneName}`);
+        await openCollectionFromDisk(sidebar, cloneDir);
         await expect(cloneRow).toBeVisible();
 
+        // Cancelling the save prompt of a file in the collection stops the removal: its edits would be lost.
+        const { workbench } = buildCommonLocators(page);
+        const notes = path.join(cloneDir, 'notes.txt');
+        fs.writeFileSync(notes, '');
+        await openFile(page, notes);
+        await workbench.textEditor().click();
+        await page.keyboard.type('unsaved');
+
+        await sidebar.collectionAction(cloneName, 'remove');
+        await workbench.dialogButton('Move to Trash').click();
+        await expect(workbench.dialog()).toContainText('Do you want to save');
+        await workbench.dialogButton('Cancel').click();
+        await expect(workbench.dialog()).toBeHidden();
+        await expect(workbench.editorTab('notes.txt')).toBeVisible();
+        await expect(cloneRow).toBeVisible();
+        expect(fs.existsSync(notes)).toBe(true);
+
+        await closeAllEditors(page);
         await removeCollection(sidebar, cloneName, 'Move to Trash');
         await expect(cloneRow).toBeHidden();
         expect(fs.existsSync(cloneDir)).toBe(false);

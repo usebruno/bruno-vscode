@@ -6,6 +6,7 @@ import { expect, type Page, type Frame, type FrameLocator, type Locator, type Te
 import { buildCommonLocators } from './locators';
 import { activeEditor, getWebviewFrame, getWebviewByTitle, mockBrowseFiles } from './webviews';
 import type { FileFormat, ImportReview, NewRequestOptions, RemoveAnswer, RequestKind, SaveRequestOptions, Sidebar, TransientRequestKind } from './sidebar';
+import { answerFileDialog } from './prompts';
 import { openBrunoSidebar } from './sidebar';
 import { GRPC_SERVER_URL } from '../urls';
 import type { Context } from '../../context';
@@ -968,6 +969,13 @@ export async function selectResponsePaneTab(page: Page, tabName: string): Promis
 
 export async function selectRequestPaneTab(page: Page, tabName: string): Promise<void> {
   await selectPaneTab(page, '.request-pane', tabName);
+}
+
+/** Open a file in VS Code's own editor and wait for its tab. */
+export async function openFile(page: Page, file: string): Promise<void> {
+  await runCommand(page, 'File: Open File...');
+  await answerFileDialog(page, file, 'file');
+  await buildCommonLocators(page).workbench.editorTab(path.basename(file)).waitFor({ timeout: 15_000 });
 }
 
 export async function saveFileByKeyboard(page: Page): Promise<void> {

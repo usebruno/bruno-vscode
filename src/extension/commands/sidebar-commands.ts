@@ -1132,9 +1132,8 @@ async function handleCloseCollection(
   }
 
   if (answer === TRASH) {
-    await closeTabsUnder(entity.uri);
-
-    if (!(await moveToTrash(entity.uri, entity.label))) {
+    // A cancelled save prompt keeps the files: they hold edits that would be lost.
+    if (!(await closeTabsUnder(entity.uri)) || !(await moveToTrash(entity.uri, entity.label))) {
       return;
     }
 
@@ -1636,9 +1635,8 @@ async function handleDelete(item: Entity | undefined, getTarget: GetTargetFn, se
     return;
   }
 
-  await closeTabsUnder(entity.uri);
-
-  if (!await moveToTrash(entity.uri, entity.label)) {
+  // A cancelled save prompt keeps the files: they hold edits that would be lost.
+  if (!(await closeTabsUnder(entity.uri)) || !(await moveToTrash(entity.uri, entity.label))) {
     return;
   }
 
