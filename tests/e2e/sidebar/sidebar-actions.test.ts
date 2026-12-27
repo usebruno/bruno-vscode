@@ -474,6 +474,28 @@ async function verifyCollectionFunctionalities(page: Page, setup: Setup) {
         await expect(sidebar.locators.folder(`${name}-new-folder`)).toHaveAttribute('aria-level', '2');
       })
 
+      await test.step("Verify a new folder inherits auth", async () => {
+        // A folder starts on the collection's auth, both when Bruno makes it and when its settings are opened for the first time.
+        const collectionDir = path.join(ctx.getCollection(name).location, name);
+        const readFolderFile = (folder: string) => {
+          const file = path.join(collectionDir, folder, `folder.${collection.format}`);
+
+          return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+        };
+        const inheritsAuth = collection.format === 'yml' ? /auth: inherit/ : /auth \{\s+mode: inherit\s+\}/;
+
+        await expect.poll(() => readFolderFile(`${name}-new-folder`)).toMatch(inheritsAuth);
+
+        const plainFolder = `${name}-plain-folder`;
+        fs.mkdirSync(path.join(collectionDir, plainFolder));
+        await sidebar.itemAction(plainFolder, 'settings');
+        await expect(folderSettings(page)).toBeVisible();
+        await expect.poll(() => readFolderFile(plainFolder)).toMatch(inheritsAuth);
+
+        // Cleanup
+        await deleteItem(sidebar, plainFolder);
+      })
+
       await test.step("Verify collection runner", async () => {
         // Run opens the runner for the collection.
         await sidebar.collectionAction(name, 'run');

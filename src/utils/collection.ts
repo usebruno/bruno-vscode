@@ -41,6 +41,11 @@ export function defaultCollectionRoot(name: string): { meta: { name: string } } 
   return { meta: { name } };
 }
 
+/** The settings a new folder starts with. Without a stated auth mode a folder.yml reads as `none`, which cuts its requests off from the collection's auth. */
+export function defaultFolderRoot(name: string): { meta: { name: string; seq?: number }; request: { auth: { mode: 'inherit' } } } {
+  return { meta: { name }, request: { auth: { mode: 'inherit' } } };
+}
+
 export const POSTMAN_SCHEMAS = [
   'https://schema.getpostman.com/json/collection/v2.0.0/collection.json',
   'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',

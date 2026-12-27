@@ -45,7 +45,7 @@ import { prepareWorkspaceConfigForClient } from './workspace';
 import { parseBruFileMeta, hydrateRequestWithUuid } from '../utils/collection';
 import collectionWatcher, { type CollectionWatcher } from '../app/collection-watcher';
 import { transformBrunoConfigBeforeSave } from '../utils/transformBrunoConfig';
-import { defaultBrunoConfig, defaultCollectionRoot } from '../../utils/collection';
+import { defaultBrunoConfig, defaultCollectionRoot, defaultFolderRoot } from '../../utils/collection';
 import { DEFAULT_GITIGNORE } from '../utils/constants';
 import { parseRequest, parseRequestViaWorker, parseCollection, parseFolder } from '../utils/parse';
 
@@ -410,13 +410,8 @@ const registerCollectionIpc = (watcher: CollectionWatcher): void => {
       fs.mkdirSync(resolvedPathname);
 
       const format = getCollectionFormat(collectionPath);
-      const folderData = {
-        meta: {
-          name: resolvedFolderName
-        }
-      };
       const folderFilePath = path.join(resolvedPathname, `folder.${format}`);
-      const content = await stringifyFolder(folderData, { format });
+      const content = await stringifyFolder(defaultFolderRoot(resolvedFolderName), { format });
       await writeFile(folderFilePath, content);
 
       return { success: true };
@@ -884,8 +879,7 @@ const registerCollectionIpc = (watcher: CollectionWatcher): void => {
           const folderContent = await stringifyFolder(sourceItem.root, { format });
           await writeFile(path.join(destPath, `folder.${format}`), folderContent);
         } else {
-          const folderData = { meta: { name: sourceItem.name || path.basename(destPath) } };
-          const folderContent = await stringifyFolder(folderData, { format });
+          const folderContent = await stringifyFolder(defaultFolderRoot(sourceItem.name || path.basename(destPath)), { format });
           await writeFile(path.join(destPath, `folder.${format}`), folderContent);
         }
 
@@ -1004,8 +998,8 @@ const registerCollectionIpc = (watcher: CollectionWatcher): void => {
           }
           // A folder keeps its order in its own folder.bru / folder.yml
           const folderFilePath = path.join(item.pathname, `folder.${format}`);
-          const folderJson = fs.existsSync(folderFilePath) ? await parseFolder(fs.readFileSync(folderFilePath, 'utf8'), { format }) : {};
-          // meta is missing when there is no folder file, or when a .bru folder file has no meta block
+          const folderJson = fs.existsSync(folderFilePath) ? await parseFolder(fs.readFileSync(folderFilePath, 'utf8'), { format }) : defaultFolderRoot(path.basename(item.pathname));
+          // meta is missing when a .bru folder file has no meta block
           if (!folderJson.meta) {
             folderJson.meta = { name: path.basename(item.pathname) };
           }
