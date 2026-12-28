@@ -4,7 +4,7 @@ import { editorLocators, setAuth } from '../../utils/page/actions';
 import { verifyRequestPane, sendRequestAndVerify, verifyResponsePane } from '../../utils/page/assertions';
 import { TEST_SERVER_REMOTE_URL } from '../../utils/urls';
 
-export const desc = 'Inherit resolves every auth type, goes to the nearest parent, stops at a No Auth folder, and is sent';
+export const desc = 'A new folder inherits, Inherit resolves every auth type, goes to the nearest parent, stops at a No Auth folder, and is sent';
 
 const authTypes = [
   ['basic', 'Basic Auth'],
@@ -63,6 +63,13 @@ export const workspace: Workspace = {
     },
   ],
 };
+
+// A new folder starts on Inherit, so its requests use the collection's auth without the folder's settings being touched
+async function verifyNewFolderInheritsAuth(page: Page) {
+  await setAuth(page, 'collection-1', 'basic');
+  await verifyRequestPane(page, 'folder-1', 'Auth', { contains: ['Auth inherited from Collection:', 'Basic Auth'] });
+  await verifyRequestPane(page, 'request-1', 'Auth', { contains: ['Auth inherited from Collection:', 'Basic Auth'] });
+}
 
 // Request set to Inherit: it resolves each auth type from its folder
 async function verifyAuthInheritanceFromFolder(page: Page) {
@@ -141,6 +148,7 @@ async function verifyAuthModifiedIndicator(page: Page) {
 }
 
 export async function run(page: Page) {
+  await verifyNewFolderInheritsAuth(page);
   await verifyAuthInheritanceFromFolder(page);
   await verifyAuthInheritanceFromCollection(page);
   await verifyAuthInheritanceChain(page);
