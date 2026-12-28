@@ -9,6 +9,7 @@
  *   GET  /cookies/last                            - Read back the last recorded Cookie header
  *   POST /raw-body                                - Record the raw request body as received
  *   GET  /get-raw-body                            - Read back the last recorded raw body
+ *   GET  /pdf                                     - One-page PDF
  *   POST /api/echo/json                           - Echo JSON body
  *   *    /api/echo/query                           - Echo query params as a flat object
  *   *    /api/echo/header                          - Echo the `x-prompt-header` header value
@@ -36,6 +37,7 @@ import * as http from 'http';
 import { WebSocketServer } from 'ws';
 import { oauth2Router } from './auth/oauth2';
 import { digestRouter } from './auth/digest';
+import { buildPdf } from './pdf';
 import { startGrpcServer } from './grpc';
 import { startMtlsServer, startMtlsGrpcServer, startUntrustedHttpsServer, startUntrustedGrpcServer } from '../ssl/client-certificate/server';
 import { MTLS_PORT, MTLS_GRPC_PORT, UNTRUSTED_HTTPS_PORT, UNTRUSTED_GRPC_PORT } from '../ssl/client-certificate/server/mtls-certs';
@@ -113,6 +115,11 @@ app.get('/htmlpage', (_req, res) => {
 app.get('/htmlpage-autofocus', (_req, res) => {
   res.setHeader('Content-Type', 'text/html');
   res.send('<html><head><title>t</title></head><body><input id="focustrap" autofocus /></body></html>');
+});
+
+// A PDF to exercise the response preview.
+app.get('/pdf', (_req, res) => {
+  res.type('application/pdf').send(buildPdf('Hello from a PDF'));
 });
 
 app.post('/api/echo/json', (req, res) => {
