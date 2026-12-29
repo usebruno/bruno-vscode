@@ -180,7 +180,9 @@ async function writeRequestSequence(uri: vscode.Uri, seq: number, format: Collec
 
 async function writeFolderSequence(uri: vscode.Uri, seq: number, format: CollectionFormat): Promise<void> {
   const folderFile = vscode.Uri.joinPath(uri, `folder.${format}`);
-  const folder = await doesItExist(folderFile) ? parseFolder(await readText(folderFile), { format }) : defaultFolderRoot(basename(uri));
+  const folder = await doesItExist(folderFile)
+    ? parseFolder(await readText(folderFile), { format })
+    : defaultFolderRoot(basename(uri));
   // A .bru folder file can lack a meta block.
   if (!folder.meta) {
     folder.meta = { name: basename(uri) };

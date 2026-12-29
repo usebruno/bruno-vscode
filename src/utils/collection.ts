@@ -41,8 +41,20 @@ export function defaultCollectionRoot(name: string): { meta: { name: string } } 
   return { meta: { name } };
 }
 
+type FolderRoot = {
+  meta: {
+    name: string;
+    seq?: number;
+  };
+  request: {
+    auth: {
+      mode: 'inherit';
+    };
+  };
+};
+
 /** The settings a new folder starts with. Without a stated auth mode a folder.yml reads as `none`, which cuts its requests off from the collection's auth. */
-export function defaultFolderRoot(name: string): { meta: { name: string; seq?: number }; request: { auth: { mode: 'inherit' } } } {
+export function defaultFolderRoot(name: string): FolderRoot {
   return { meta: { name }, request: { auth: { mode: 'inherit' } } };
 }
 

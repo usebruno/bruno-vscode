@@ -998,7 +998,9 @@ const registerCollectionIpc = (watcher: CollectionWatcher): void => {
           }
           // A folder keeps its order in its own folder.bru / folder.yml
           const folderFilePath = path.join(item.pathname, `folder.${format}`);
-          const folderJson = fs.existsSync(folderFilePath) ? await parseFolder(fs.readFileSync(folderFilePath, 'utf8'), { format }) : defaultFolderRoot(path.basename(item.pathname));
+          const folderJson = fs.existsSync(folderFilePath)
+            ? await parseFolder(fs.readFileSync(folderFilePath, 'utf8'), { format })
+            : defaultFolderRoot(path.basename(item.pathname));
           // meta is missing when a .bru folder file has no meta block
           if (!folderJson.meta) {
             folderJson.meta = { name: path.basename(item.pathname) };
