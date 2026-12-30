@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { stringifyFolder, stringifyRequest } from '@usebruno/filestore';
 
-import type { CollectionFormat } from '../../utils/collection';
+import { defaultFolderRoot, type CollectionFormat } from '../../utils/collection';
 import type { ChildEntry, CollectionRoot, Entity, NativeSidebarViewProvider } from '../views/NativeSidebarViewProvider';
 
 import { assertNoUnsavedChanges, closeTabsUnder, moveWithEditors, writeThroughEditor } from './editor';
@@ -180,8 +180,10 @@ async function writeRequestSequence(uri: vscode.Uri, seq: number, format: Collec
 
 async function writeFolderSequence(uri: vscode.Uri, seq: number, format: CollectionFormat): Promise<void> {
   const folderFile = vscode.Uri.joinPath(uri, `folder.${format}`);
-  const folder = await doesItExist(folderFile) ? parseFolder(await readText(folderFile), { format }) : {};
-  // No folder file yet, or a .bru one without a meta block.
+  const folder = await doesItExist(folderFile)
+    ? parseFolder(await readText(folderFile), { format })
+    : defaultFolderRoot(basename(uri));
+  // A .bru folder file can lack a meta block.
   if (!folder.meta) {
     folder.meta = { name: basename(uri) };
   }

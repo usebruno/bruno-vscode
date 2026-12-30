@@ -14,7 +14,7 @@ import { stringifyCollection, stringifyFolder, stringifyRequest } from '@usebrun
 import { getRequestFromCurlCommand, isCurlCommand, normalizeCurlCommand } from '../../utils/curl';
 import { DEFAULT_GITIGNORE } from '../utils/constants';
 import type { CollectionFormat, NewTransientRequest, RequestKind } from '../../utils/collection';
-import { defaultBrunoConfig, defaultCollectionRoot } from '../../utils/collection';
+import { defaultBrunoConfig, defaultCollectionRoot, defaultFolderRoot } from '../../utils/collection';
 import { sanitizeName, validateName } from '../../utils/regex';
 import { parseParamsFromUrl } from '../../utils/url';
 
@@ -1223,7 +1223,7 @@ async function handleNewFolder(item: Entity | undefined, getTarget: GetTargetFn)
   await vscode.workspace.fs.createDirectory(uri);
   await writeText(
     vscode.Uri.joinPath(uri, `folder.${format}`),
-    await stringifyFolder({ meta: { name: name.trim() } }, { format })
+    await stringifyFolder(defaultFolderRoot(name.trim()), { format })
   );
   showFeedback('Folder created');
 }
@@ -1298,7 +1298,7 @@ async function openSettingsFile(entity: Entity): Promise<void> {
     file = vscode.Uri.joinPath(entity.uri, `folder.${format}`);
 
     if (!(await doesItExist(file))) {
-      await writeText(file, await stringifyFolder({ meta: { name: entity.label } }, { format }));
+      await writeText(file, await stringifyFolder(defaultFolderRoot(entity.label), { format }));
     }
   }
 
