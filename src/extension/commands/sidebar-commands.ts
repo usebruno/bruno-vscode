@@ -1085,12 +1085,12 @@ async function handleOpenCollection(
     lastOpened = uri;
   }
 
-  if (lastOpened) {
-    await revealCollection(provider, treeView, lastOpened);
-  }
-
   if (addedCount) {
     showFeedback(addedCount > 1 ? 'Collections added' : 'Collection added');
+  }
+
+  if (lastOpened) {
+    await revealCollection(provider, treeView, lastOpened);
   }
 
   if (notCollections.length) {
