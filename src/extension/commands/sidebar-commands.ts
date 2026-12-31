@@ -1076,10 +1076,11 @@ async function handleOpenCollection(
       vscode.window.showInformationMessage(`"${basename(uri)}" is inside the collection "${shown.label}", which is already shown`);
     } else if (shown?.collection.source === 'workspace') {
       vscode.window.showInformationMessage(`"${shown.label}" is already shown from the workspace`);
-    } else if (await openedCollections.add(uri)) {
-      addedCount++;
-    } else {
+    } else if (openedCollections.has(uri)) {
       showFeedback(`"${shown?.label ?? basename(uri)}" is already open`);
+    } else {
+      await openedCollections.add(uri);
+      addedCount++;
     }
     lastOpened = uri;
   }
@@ -1089,7 +1090,7 @@ async function handleOpenCollection(
   }
 
   if (addedCount) {
-    showFeedback(addedCount > 1 ? 'Collections added to workspace' : 'Collection added to workspace');
+    showFeedback(addedCount > 1 ? 'Collections added' : 'Collection added');
   }
 
   if (notCollections.length) {

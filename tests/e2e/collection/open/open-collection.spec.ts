@@ -32,7 +32,7 @@ test.describe('Open collection', () => {
       await openCollectionFromDisk(sidebar, collectionPath);
 
       await test.step('Verify the success toast is shown', async () => {
-        await expect(buildCommonLocators(page).workbench.getNotificationToastByText('Collection added to workspace', true)).toBeVisible();
+        await expect(buildCommonLocators(page).workbench.getNotificationToastByText('Collection added', true)).toBeVisible();
       });
 
       await test.step('Verify the collection is listed in the sidebar', async () => {
