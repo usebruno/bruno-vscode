@@ -421,6 +421,7 @@ declare module 'fast-json-format' {
 }
 
 declare module 'tough-cookie' {
+  export function getPublicSuffix(domain: string): string | null;
   export class CookieJar {
     setCookieSync(cookie: string | Cookie, url: string, options?: object): Cookie;
     getCookiesSync(url: string, options?: object): Cookie[];
@@ -435,6 +436,10 @@ declare module 'tough-cookie' {
     domain?: string;
     path?: string;
     expires?: Date | string;
+    creation?: Date | string;
+    TTL(now?: number): number;
+    expiryTime(now?: Date): number | undefined;
+    canonicalizedDomain(): string;
     httpOnly?: boolean;
     secure?: boolean;
     sameSite?: string;

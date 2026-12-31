@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import find from 'lodash/find';
 import { useDispatch, useSelector } from 'react-redux';
-import { updateResponsePaneTab, updateResponseFormat, updateResponseViewTab } from 'providers/ReduxStore/slices/tabs';
+import { updateRequestPaneTab, updateResponsePaneTab, updateResponseFormat, updateResponseViewTab } from 'providers/ReduxStore/slices/tabs';
 import QueryResult from './QueryResult';
 import Overlay from './Overlay';
 import Placeholder from './Placeholder';
 import ResponseHeaders from './ResponseHeaders';
+import ResponseCookies from './ResponseCookies';
 import StatusCode from './StatusCode';
 import ResponseTime from './ResponseTime';
 import ResponseSize from './ResponseSize';
@@ -125,6 +126,11 @@ const ResponsePane = ({
         indicator: responseHeadersCount > 0 ? <sup className="ml-1 font-medium">{responseHeadersCount}</sup> : null
       },
       {
+        key: 'cookies',
+        label: 'Cookies',
+        indicator: null
+      },
+      {
         key: 'timeline',
         label: 'Timeline',
         indicator: timelineCount > 0 ? <sup className="ml-1 font-medium">{timelineCount}</sup> : null
@@ -167,6 +173,16 @@ const ResponsePane = ({
       }
       case 'headers': {
         return <ResponseHeaders headers={response.headers} />;
+      }
+      case 'cookies': {
+        return (
+          <ResponseCookies
+            key={item.uid}
+            item={item}
+            collection={collection}
+            onAddCookie={() => dispatch(updateRequestPaneTab({ uid: item.uid, requestPaneTab: 'cookies' }))}
+          />
+        );
       }
       case 'timeline': {
         return <Timeline item={item} collection={collection} />;

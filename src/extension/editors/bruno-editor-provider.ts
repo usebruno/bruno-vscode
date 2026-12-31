@@ -351,7 +351,9 @@ export class BrunoEditorProvider implements vscode.CustomTextEditorProvider {
         let result: unknown;
 
         if (hasHandler(channel)) {
-          result = await handleInvoke(channel, args || []);
+          // This provider also renders settings and variables views, which may not manage cookies
+          const canManageCookies = viewDataByWebview.get(webview)?.viewType === 'request';
+          result = await handleInvoke(channel, args || [], canManageCookies);
         } else {
           result = await this._handleLocalInvoke(channel, args || [], document);
         }

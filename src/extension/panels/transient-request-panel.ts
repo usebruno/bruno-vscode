@@ -413,7 +413,8 @@ function setupTransientPanel(
         let result: unknown;
 
         if (hasHandler(channel)) {
-          result = await handleInvoke(channel, args || []);
+          // This panel shows requests, so it may manage cookies
+          result = await handleInvoke(channel, args || [], true);
         } else {
           result = null;
         }
