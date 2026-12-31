@@ -31,6 +31,10 @@ test.describe('Open collection', () => {
 
       await openCollectionFromDisk(sidebar, collectionPath);
 
+      await test.step('Verify the success toast is shown', async () => {
+        await expect(buildCommonLocators(page).workbench.getNotificationToastByText('Collection added', true)).toBeVisible();
+      });
+
       await test.step('Verify the collection is listed in the sidebar', async () => {
         await expect(sidebarLoc.collectionName(name)).toBeVisible();
       });
@@ -40,7 +44,7 @@ test.describe('Open collection', () => {
         await expect(sidebarLoc.collectionItem('Ping')).toBeVisible();
       });
 
-      await test.step('Verify no error notification is shown', async () => {
+      await test.step('Verify no other notification is shown', async () => {
         await expect(buildCommonLocators(page).workbench.notificationToasts()).toHaveCount(0);
       });
     });
