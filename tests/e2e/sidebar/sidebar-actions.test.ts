@@ -27,6 +27,7 @@ import {
   newTransientRequest,
   openBrunoSidebar,
   openCollectionFromDisk,
+  openFile,
   openRequestEditor,
   openRequestTab,
   pasteIntoCollection,
@@ -490,7 +491,7 @@ async function verifyCollectionFunctionalities(page: Page, setup: Setup) {
         await expect(row).toHaveAttribute('aria-expanded', 'false');
       })
 
-      await test.step("Verify cloning", async () => {
+      const cloneName = await test.step("Verify cloning", async () => {
         // Clone copies the whole collection beside the original, shown as an opened collection with the same contents.
         const cloneName = await cloneCollection(sidebar, name, ctx.getCollection(name).location);
         await expandCollection(sidebar, cloneName);
@@ -503,8 +504,45 @@ async function verifyCollectionFunctionalities(page: Page, setup: Setup) {
           expect.arrayContaining(expectedTree(collection))
         );
 
-        // Cleanup the cloned collection
-        await removeCollection(sidebar, cloneName);
+        return cloneName;
+      })
+
+      await test.step("Verify removal asks what to do with the files", async () => {
+        // Cancel changes nothing, Remove from Bruno keeps the files, Move to Trash takes them off the disk too.
+        const cloneDir = path.join(ctx.getCollection(name).location, cloneName);
+        const cloneRow = sidebar.locators.collectionName(cloneName);
+
+        await removeCollection(sidebar, cloneName, 'Cancel');
+        await expect(cloneRow).toBeVisible();
+
+        await removeCollection(sidebar, cloneName, 'Remove from Bruno');
+        await expect(cloneRow).toBeHidden();
+        expect(fs.existsSync(cloneDir)).toBe(true);
+
+        await openCollectionFromDisk(sidebar, cloneDir);
+        await expect(cloneRow).toBeVisible();
+
+        // Cancelling the save prompt of a file in the collection stops the removal: its edits would be lost.
+        const { workbench } = buildCommonLocators(page);
+        const notes = path.join(cloneDir, 'notes.txt');
+        fs.writeFileSync(notes, '');
+        await openFile(page, notes);
+        await workbench.textEditor().click();
+        await page.keyboard.type('unsaved');
+
+        await sidebar.collectionAction(cloneName, 'remove');
+        await workbench.dialogButton('Move to Trash').click();
+        await expect(workbench.dialog()).toContainText('Do you want to save');
+        await workbench.dialogButton('Cancel').click();
+        await expect(workbench.dialog()).toBeHidden();
+        await expect(workbench.editorTab('notes.txt')).toBeVisible();
+        await expect(cloneRow).toBeVisible();
+        expect(fs.existsSync(notes)).toBe(true);
+
+        await closeAllEditors(page);
+        await removeCollection(sidebar, cloneName, 'Move to Trash');
+        await expect(cloneRow).toBeHidden();
+        expect(fs.existsSync(cloneDir)).toBe(false);
       })
 
       await test.step("Verify renaming", async () => {

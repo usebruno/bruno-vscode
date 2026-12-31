@@ -18,6 +18,9 @@ export type RequestKind = 'HTTP' | 'GraphQL' | 'WebSocket' | 'gRPC';
 export type CollectionAction =
   | 'new-request' | 'new-folder' | 'run' | 'settings' | 'clone' | 'export' | 'paste' | 'rename' | 'remove';
 
+/** The buttons of the question Remove asks. */
+export type RemoveAnswer = 'Remove from Bruno' | 'Move to Trash' | 'Cancel';
+
 /** Entries of a request or folder row's context menu. */
 export type ItemAction =
   | 'new-request' | 'new-folder' | 'run' | 'settings' | 'clone' | 'copy' | 'paste' | 'rename' | 'delete'
@@ -333,7 +336,7 @@ export class NativeSidebar {
   async collectionAction(name: string, action: CollectionAction): Promise<void> {
     const row = this.collectionRow(name);
     const confirmed = action === 'new-request' || action === 'new-folder' || action === 'rename' || action === 'clone' ? () => this.expectQuickInput()
-      : action === 'remove' ? () => expect(row).toBeHidden({ timeout: 5_000 })
+      : action === 'remove' ? () => this.page.locator('.monaco-dialog-box').waitFor({ timeout: 3_000 })
         : undefined;
 
     await this.clickContextMenuItem(row, MENU_TITLES[action], confirmed);
@@ -594,8 +597,17 @@ export class NativeSidebar {
     return cloneName;
   }
 
-  async removeCollection(name: string): Promise<void> {
+  /** Remove a collection through its menu, giving `answer` to the question about its files. */
+  async removeCollection(name: string, answer: RemoveAnswer = 'Remove from Bruno'): Promise<void> {
     await this.collectionAction(name, 'remove');
+
+    const dialog = this.page.locator('.monaco-dialog-box').filter({ hasText: `Remove "${name}"?` });
+    await dialog.getByRole('button', { name: answer, exact: true }).click();
+    await dialog.waitFor({ state: 'hidden', timeout: 15_000 });
+
+    if (answer !== 'Cancel') {
+      await this.collectionRow(name).waitFor({ state: 'hidden', timeout: 15_000 });
+    }
   }
 
   /** Rename through the collection menu; the row with the new name is there when this resolves. */
