@@ -190,7 +190,8 @@ export const browseFiles = async (
     canSelectFiles: true,
     canSelectFolders: false,
     canSelectMany: properties?.includes('multiSelections') ?? false,
-    filters: vscodeFilters
+    // An empty filters object makes the simple file dialog (remote, WSL, browser) list folders only.
+    ...(filters?.length && { filters: vscodeFilters })
   });
 
   if (!uris) {
