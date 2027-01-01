@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Frame } from '@playwright/test';
+import type { Frame, Page } from '@playwright/test';
 import { test, expect } from '../../utils/fixtures';
 import {
   openBrunoSidebar,
@@ -11,14 +11,15 @@ import {
   sendRequest
 } from '../../utils/page/actions';
 import { buildCommonLocators } from '../../utils/page/locators';
+import { answerFileDialog } from '../../utils/page/prompts';
 
 const TEST_SERVER = 'http://127.0.0.1:8081';
 
 /**
  * Switch the body to "File / Binary" mode and attach `filePath` to the first file row.
- * The picker opens a native dialog, so we intercept its `renderer:browse-files` IPC call.
+ * The fixture turns on the simple file dialog, the one a remote or WSL window shows.
  */
-async function attachFileBody(editor: Frame, filePath: string): Promise<void> {
+async function attachFileBody(page: Page, editor: Frame, filePath: string): Promise<void> {
   const body = buildCommonLocators(editor).requestBody;
 
   await openRequestPaneTab(editor, 'Body');
@@ -26,19 +27,8 @@ async function attachFileBody(editor: Frame, filePath: string): Promise<void> {
   await body.modeOption('file').click();
   await body.addFile().click();
 
-  await editor.evaluate((selected) => {
-    const ipc = (window as any).ipcRenderer;
-    const originalInvoke = ipc.invoke.bind(ipc);
-    ipc.invoke = async (channel: string, ...args: any[]) => {
-      if (channel === 'renderer:browse-files') {
-        ipc.invoke = originalInvoke; // restore after one use
-        return [selected];
-      }
-      return originalInvoke(channel, ...args);
-    };
-  }, filePath);
-
   await body.selectFile().click();
+  await answerFileDialog(page, filePath, 'file');
 
   // The row shows the file name once the pick lands in state
   await expect(body.selectedFileName()).toHaveText(path.basename(filePath), { timeout: 10_000 });
@@ -60,7 +50,7 @@ test.describe('Request body: File / Binary', () => {
     await createRequestByType(sidebar, collectionName, { name: requestName, url: `${TEST_SERVER}/raw-body`, method: 'POST' });
 
     const editor = await openRequest(page, sidebar, collectionName, requestName);
-    await attachFileBody(editor, payloadPath);
+    await attachFileBody(page, editor, payloadPath);
     await sendRequest(editor, 200);
 
     // Ask the server what arrived — a request with no body still comes back 200
