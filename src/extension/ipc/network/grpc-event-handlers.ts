@@ -11,6 +11,7 @@ import { getPreferences } from '../../store/preferences';
 import { getRuntimeVariables } from '../../store/runtime-variables';
 import { setAuthHeaders, applyWsseHeader } from './prepare-request';
 import { interpolateString } from './interpolate-string';
+import { serializeGrpcError } from './grpc-error';
 
 interface GrpcBody {
   mode?: string;
@@ -205,6 +206,12 @@ let grpcClient: GrpcClient | null = null;
 
 const createSendEvent = () => {
   return (eventName: string, ...args: unknown[]) => {
+    if (eventName === 'grpc:error') {
+      const [requestUid, collectionUid, data] = args as [string, string, { error?: unknown }];
+      sendToWebview(eventName, requestUid, collectionUid, { ...data, error: serializeGrpcError(data?.error) });
+      return;
+    }
+
     sendToWebview(eventName, ...args);
   };
 };
@@ -309,11 +316,10 @@ const registerGrpcEventHandlers = (): void => {
       return { success: true };
     } catch (error) {
       console.error('Error starting gRPC connection:', error);
+      sendEvent('grpc:error', request.uid, collection.uid, { error });
       if (error instanceof Error) {
-        sendEvent('grpc:error', request.uid, collection.uid, { error: error.message });
         throw error;
       }
-      sendEvent('grpc:error', request.uid, collection.uid, { error: String(error) });
       return { success: false, error: String(error) };
     }
   });
@@ -452,7 +458,7 @@ const registerGrpcEventHandlers = (): void => {
       return { success: true, methods: safeParseJSON(safeStringifyJSON(methods)) };
     } catch (error) {
       console.error('Error loading gRPC methods from reflection:', error);
-      return { success: false, error: (error as Error).message };
+      return { success: false, error: serializeGrpcError(error) };
     }
   });
 

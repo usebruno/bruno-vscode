@@ -280,6 +280,7 @@ const buildLocators = (frame: FrameLike) => ({
     messageEditor: () => frame.getByTestId('grpc-messages-container').locator('.CodeMirror-wrap').first(),
     messages: () => frame.getByTestId('grpc-messages-container').locator('.message-container'),
     addMessageButton: () => frame.getByTestId('grpc-add-message-button'),
+    refreshMethodsIcon: () => frame.getByTestId('refresh-methods-icon'),
     sendRequestButton: () => frame.getByTestId('grpc-send-request-button'),
     responseStatusCode: () => frame.getByTestId('grpc-response-status-code'),
     responseContent: () => frame.getByTestId('grpc-response-content'),
